@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Make suppression independent of delivery and test supported cleanup, interruption, leases and rebuilds after results."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T19:38:08Z
+      mode: "implement"
+      note: "Record owner-approved removal policy and verify the pinned runtime hard-delete boundary."
 ---
 
 # Remove responses by retention, withdrawal, and erasure
@@ -51,9 +56,11 @@ respondent's reference. Nothing is found.
 
 ## Progress
 
-- [ ] M1: A test on the pinned cohort removes one response and finds no trace of its answer,
-      its respondent, or its identifiers in any table of the `kiroku`, `keiro`, and `mondo`
-      schemas.
+- [x] M1 (2026-12-16): `mondo-workers-removal` uses a migrated database, real
+      workers and a loopback webhook. It verifies that the synthetic answer,
+      subject and stream identifiers are absent from all `kiroku`, `keiro` and
+      `mondo` base tables after two audited hard deletes. The scan also checks
+      the hexadecimal encoding PostgreSQL uses for byte columns.
 - [ ] M2: The removal routine exists with its audit record, its worklist, and its registry
       of drops. It resumes after an interruption and waits while Kiroku refuses a hard
       delete.
@@ -87,7 +94,7 @@ respondent's reference. Nothing is found.
   asynchronous path serves all three causes.
   Date: 2026-12-16
 
-- Decision (provisional): Erasing a person removes that person's invitations as well as
+- Decision (owner-approved): Erasing a person removes that person's invitations as well as
   their responses, and their request receipts. It does not touch instruments the person
   owns or drafted.
   Rationale: An invitation's stream holds the person's subject reference, so leaving it would
@@ -96,7 +103,7 @@ respondent's reference. Nothing is found.
   answer.
   Date: 2026-12-16
 
-- Decision (provisional): The retention period runs from the moment a response was submitted
+- Decision (owner-approved): The retention period runs from the moment a response was submitted
   or expired, and from the moment it was opened while it is still in progress.
   Rationale: The specification says a response past its retention period is removed and does
   not say from when. This rule leaves no response that retention never reaches.
@@ -113,11 +120,15 @@ respondent's reference. Nothing is found.
   Rationale: The failure this prevents is a table added later that silently keeps answers.
   Date: 2026-12-16
 
-- Decision: Alone, erasure is a route for the operator. No inbox consumer is built.
+- Decision (owner-approved): Alone, erasure is a route for the operator. No inbox consumer is built.
   Rationale: How erasure reaches Mondo is open decision 3 of the specification. The command
   behind the route is the port; a binding can later call it from a message.
   Date: 2026-12-16
 
+- Decision (owner-approved). Withdrawal immediately hides the response. A
+  configured webhook has at most one minute to deliver the answer-free notice.
+  Operator erasure takes priority over delivery.
+  Date: 2026-12-16
 
 Revision 2026-12-16 following the modeling review. Withdrawal is a Response
 decision. Policy or operator authority supplies the other causes. Use a durable
@@ -347,8 +358,8 @@ writer and both results tables. Register `Mondo.Removal.Worker` in
 `Mondo.Workers.Registry` to resume committed work. Retention and operator erasure
 never emit a withdrawal.
 
-Provisional delivery policy for owner review before M4: give a configured sink a
-bounded attempt to deliver the withdrawal fact before dropping its body. Keep it
+The approved delivery policy gives a configured sink up to one minute to
+deliver the withdrawal fact before dropping its body. Keep it
 unavailable to ordinary readers throughout. On disabled delivery, permanent failure
 or budget exhaustion, discard the mapping, record only an anonymous disposition and
 finish removal. Suppress stale pending facts and coordinate in-flight sends with
@@ -481,9 +492,8 @@ exit zero, the `removal` suite passes, and these hold. Together they are accepta
 - The catalog test fails when a table is added to the `mondo` schema and named in neither
   list, and passes when it is named.
 
-Reconcile the initiative's other open item while here: `docs/initial-spec.md` section 16,
-item 3, still says how erasure reaches Mondo is open. Leave the decision to the owner, and
-record in the MasterPlan what was built.
+The owner approved the standalone operator route in `docs/initial-spec.md`
+section 16. The Kikan binding remains open. Record in the MasterPlan what was built.
 
 
 ## Idempotence and Recovery
