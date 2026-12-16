@@ -53,9 +53,9 @@ and the module structure work, so that the next plan can start on the domain at 
 - [x] M1 (2026-12-16): Seihou applied the six-package seed. Build, both test suites
       (seven tests), OpenAPI freshness, Hurl doctor/validate/render and the bootstrap
       fixture plan passed. Both test suites passed again after aligning the Cabal defaults.
-- [ ] M2: The runtime cohort is verified against Hackage and pinned in `cabal.project`.
-      `just keiro-tool` installs the verified `keiro-dsl` into `.bin/`, and `just keiro-check`
-      passes on the seeded workspace.
+- [x] M2 (2026-12-16): The 21-package probe failed at 22:08:52 UTC and solved at
+      22:08:53 UTC on 2026-12-12. The workspace solved on that snapshot. Cabal installed
+      `keiro-dsl` 0.28.0.0 under `.bin/`, and the empty Language 6 workspace passed.
 - [ ] M3: `docs/adr/` and `docs/friction-log/` are validated OKF bundles, the boundary, cohort and
   dependency decisions
       exist, `mori.dhall` declares the packages and bundles, the ports-boundary check passes,
@@ -68,6 +68,8 @@ and the module structure work, so that the next plan can start on the domain at 
   Invitation needs a unique respondent reservation, and Response admission needs the
   current Instrument and Invitation state in the append transaction. The response path
   distinguishes skips from blanks, and removal suppresses reads and replay before deleting.
+- The Hackage upload for the last package in the probed cohort, `keiro-dsl`, gives
+  the exact index boundary. The immediately preceding second cannot select the release.
 
 
 ## Decision Log

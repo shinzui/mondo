@@ -1,4 +1,5 @@
-index-state: 2026-10-26T00:00:00Z
+-- See the published runtime cohort ADR in docs/adr/.
+index-state: 2026-12-12T22:08:53Z
 with-compiler: ghc-9.12.4
 packages:
   mondo-core
@@ -14,3 +15,26 @@ optional-packages:
 
 tests: True
 test-show-details: direct
+-- Shared release choices for the six packages as the runtime is added.
+constraints:
+  keiro ==0.28.0.0,
+  keiro-core ==0.28.0.0,
+  keiro-dsl ==0.28.0.0,
+  keiro-migrations ==0.28.0.0,
+  keiro-test-support ==0.28.0.0,
+  kiroku-store ==0.13.0.2,
+  kiroku-store-migrations ==0.7.3.0,
+  keiki ==0.9.1.0,
+  keiki-codec-json ==0.9.1.0,
+  pg-migrate ==1.2.0.0,
+  pg-migrate-cli ==1.2.0.0,
+  shibuya-core ==0.13.0.1,
+  settei ==0.3.0.0,
+  servant-health ==0.1.0.0,
+  openapi-hs ==5.0.0,
+  servant-openapi-hs ==5.1.0,
+  relay-pagination ==0.2.0.0,
+  relay-pagination-servant ==0.2.0.0,
+  relay-pagination-hasql ==0.2.0.0,
+  relay-pagination-conformance ==0.2.0.0,
+  ephemeral-pg ==0.3.1.0

@@ -1,4 +1,4 @@
-# Run from the repository root. Install the verified DSL release into .bin first.
+# Run from the repository root inside nix develop.
 build:
     cabal build all
 
@@ -20,7 +20,10 @@ create-database:
     )
     if [ "$exists" != "1" ]; then createdb -- "$PGDATABASE"; fi
 
-keiro-check:
+keiro-tool:
+    bash scripts/install-keiro-dsl
+
+keiro-check: keiro-tool
     mkdir -p .artifacts
     .bin/keiro-dsl check domain/mondo.keiro-workspace --min-language 6 --deny-warnings --coverage-report .artifacts/keiro-coverage.json --report-out .artifacts/keiro-check.json
 

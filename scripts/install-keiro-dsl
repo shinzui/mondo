@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+project="$root/cabal.project"
+tool_dir="$root/.bin"
+index_state=$(awk '$1 == "index-state:" { print $2 }' "$project")
+compiler=$(awk '$1 == "with-compiler:" { print $2 }' "$project")
+version=$(awk '$1 == "keiro-dsl" { sub(/^==/, "", $2); sub(/,$/, "", $2); print $2 }' "$project")
+: "${version:?Missing exact keiro-dsl constraint in cabal.project}"
+: "${index_state:?Missing index-state in cabal.project}"
+: "${compiler:?Missing with-compiler in cabal.project}"
+install_inputs=$(printf 'keiro-dsl %s\n%s %s\n' "$version" "$compiler" "$index_state")
+
+if [[ -x "$tool_dir/keiro-dsl" && -f "$tool_dir/keiro-dsl.inputs" ]] &&
+    [[ $(cat "$tool_dir/keiro-dsl.inputs") == "$install_inputs" ]]; then
+    exit 0
+fi
+
+mkdir -p "$tool_dir"
+scratch=$(mktemp -d)
+stage=$(mktemp -d "$tool_dir/.stage.XXXXXX")
+trap 'rm -rf -- "$scratch" "$stage"' EXIT
+cd "$scratch"
+
+install=(cabal install "keiro-dsl-$version"
+    --with-compiler="$compiler" --index-state="$index_state"
+    --installdir="$stage" --install-method=copy)
+if ! "${install[@]}" --dry-run; then
+    cabal update
+fi
+"${install[@]}"
+printf '%s\n' "$install_inputs" > "$stage/keiro-dsl.inputs"
+mv -f "$stage/keiro-dsl" "$tool_dir/keiro-dsl"
+mv -f "$stage/keiro-dsl.inputs" "$tool_dir/keiro-dsl.inputs"
