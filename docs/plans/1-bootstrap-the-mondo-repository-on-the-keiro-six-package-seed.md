@@ -56,10 +56,10 @@ and the module structure work, so that the next plan can start on the domain at 
 - [x] M2 (2026-12-16): The 21-package probe failed at 22:08:52 UTC and solved at
       22:08:53 UTC on 2026-12-12. The workspace solved on that snapshot. Cabal installed
       `keiro-dsl` 0.28.0.0 under `.bin/`, and the empty Language 6 workspace passed.
-- [ ] M3: `docs/adr/` and `docs/friction-log/` are validated OKF bundles, the boundary, cohort and
-  dependency decisions
-      exist, `mori.dhall` declares the packages and bundles, the ports-boundary check passes,
-      and `nix develop -c just check` runs every gate and exits zero.
+- [x] M3 (2026-12-16): `nix develop -c just check` passed in a fresh clone of
+      `bbebed8` with no project-local generator and left its Git status clean. Both
+      profiled bundles, the Mori inventory, the declared and resolved dependency
+      checks and the non-writing treefmt derivation passed.
 
 
 ## Surprises & Discoveries
@@ -115,7 +115,23 @@ and fixture checks promised to the next child.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+EP-1 is complete. The six-package seed builds and its seven health and schema
+tests pass. The generated schema has both health routes. Removing one route
+made the freshness check fail, and regeneration restored the file. Disposable
+Cabal files demonstrated rejection of a Kikan sublibrary imported through a
+conditional common stanza, an API dependency on server, and a workers
+dependency on API.
+
+Process Compose started the local PostgreSQL server and `just create-database`
+created `mondo`. `just fixture-with` printed `ready` and Hinagata reported
+`LeaseReleased`. The project-owned stop command shut down that instance.
+
+[ADR-1](../adr/mondo-bounded-context.md) preserves the agreed domain boundaries.
+[ADR-2](../adr/2-pin-the-runtime-cohort-to-published-releases.md) records the
+release solve. [ADR-3](../adr/3-keep-mondo-packages-free-of-kikan-bindings.md)
+records the dependency rule. Mori resolves the adopted decision and friction
+record by handle. FRIC-1 in `docs/friction-log/` was accepted with the portable
+hash-pinned registry expression.
 
 
 ## Context and Orientation

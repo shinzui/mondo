@@ -218,7 +218,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
-| 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | In Progress |
+| 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | Complete |
 | 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Not Started |
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Not Started |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Not Started |
@@ -445,10 +445,9 @@ below.
 
 ## Progress
 
-EP-1 is in progress. The bounded-context review and Seihou preview preceded generation.
-
-EP-2 awaits EP-1 acceptance. The owner approved single-organization deployments
-and operator-configured API tokens with optional agent delegation on 2026-12-16.
+EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 is eligible.
+The owner approved single-organization deployments and operator-configured API
+tokens with optional agent delegation.
 
 Three gates span the initiative.
 
