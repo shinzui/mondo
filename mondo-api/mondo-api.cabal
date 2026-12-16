@@ -1,0 +1,72 @@
+cabal-version: 3.4
+name: mondo-api
+version: 0.1.0.0
+synopsis: Typed questions asked of many respondents and the answers they give
+description: Initial api package for mondo; see docs/bootstrap-keiro.md.
+license: BSD-3-Clause
+license-file: LICENSE
+category: Web
+author: Nadeem Bitar
+maintainer: nadeem@gmail.com
+copyright: 2026 Nadeem Bitar
+build-type: Simple
+
+common warnings
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Werror=missing-fields
+    -Wincomplete-uni-patterns
+    -Wpartial-fields
+    -Wredundant-constraints
+
+common shared
+  default-language: GHC2024
+  default-extensions:
+    DeriveAnyClass
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+
+library
+  import: warnings, shared
+  hs-source-dirs: src
+  exposed-modules:
+    Mondo.Api
+    Mondo.Api.OpenApi
+
+  build-depends:
+    base >=4.21 && <4.22,
+    lens >=5.3 && <5.4,
+    mondo-core ==0.1.0.0,
+    openapi-hs >=5.0 && <5.1,
+    servant >=0.20.2 && <0.21,
+    servant-health >=0.1.0.0 && <0.2,
+    servant-openapi-hs >=5.1 && <5.2,
+
+executable mondo-openapi
+  import: warnings, shared
+  hs-source-dirs: app
+  main-is: OpenApiMain.hs
+  build-depends:
+    aeson >=2.2 && <2.4,
+    base >=4.21 && <4.22,
+    bytestring >=0.12 && <0.13,
+    mondo-api ==0.1.0.0,
+
+test-suite mondo-api-openapi
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: OpenApiTest.hs
+  build-depends:
+    aeson >=2.2 && <2.4,
+    base >=4.21 && <4.22,
+    mondo-api ==0.1.0.0,
+    openapi-hs >=5.0 && <5.1,
+    tasty >=1.4 && <1.6,
+    tasty-hunit >=0.10 && <0.11,

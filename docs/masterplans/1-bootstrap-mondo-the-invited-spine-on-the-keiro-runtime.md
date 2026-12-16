@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Define the bounded context, check both Jitsurei sources and Seihou ownership, and require results before removal."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T12:35:56Z
+      mode: "implement"
+      note: "Coordinate implementation and record acceptance evidence."
 ---
 
 # Bootstrap Mondo: the invited spine on the Keiro runtime
@@ -213,7 +218,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
-| 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | Not Started |
+| 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | In Progress |
 | 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Not Started |
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Not Started |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Not Started |
@@ -440,7 +445,7 @@ below.
 
 ## Progress
 
-No child plan has started. EP-1 is the first eligible plan and has no prerequisite.
+EP-1 is in progress. The bounded-context review and Seihou preview preceded generation.
 
 EP-2 awaits EP-1 and owner review of the provisional tenancy and identity choices. No
 implementation or runtime compliance is claimed.

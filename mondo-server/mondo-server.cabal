@@ -1,0 +1,63 @@
+cabal-version: 3.4
+name: mondo-server
+version: 0.1.0.0
+synopsis: Typed questions asked of many respondents and the answers they give
+description: Initial server package for mondo; see docs/bootstrap-keiro.md.
+license: BSD-3-Clause
+license-file: LICENSE
+category: Web
+author: Nadeem Bitar
+maintainer: nadeem@gmail.com
+copyright: 2026 Nadeem Bitar
+build-type: Simple
+
+common warnings
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Werror=missing-fields
+    -Wincomplete-uni-patterns
+    -Wpartial-fields
+    -Wredundant-constraints
+
+common shared
+  default-language: GHC2024
+  default-extensions:
+    DeriveAnyClass
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+
+library
+  import: warnings, shared
+  hs-source-dirs: src
+  exposed-modules:
+    Mondo.Server.App
+
+  build-depends:
+    base >=4.21 && <4.22,
+    mondo-api ==0.1.0.0,
+    mondo-core ==0.1.0.0,
+    servant-health >=0.1.0.0 && <0.2,
+    servant-server >=0.20.2 && <0.21,
+    wai >=3.2 && <3.3,
+
+test-suite mondo-server-health
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: HealthTest.hs
+  ghc-options:
+    -threaded
+    -rtsopts
+    -with-rtsopts=-N
+
+  build-depends:
+    base >=4.21 && <4.22,
+    mondo-server ==0.1.0.0,
+    servant-health:testkit >=0.1.0.0 && <0.2,
+    tasty >=1.4 && <1.6,

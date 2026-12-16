@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Specify seed ownership, profile adoption, Haskell defaults, fixture validation and clean checkout checks."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T12:35:56Z
+      mode: "implement"
+      note: "Apply and verify the Keiro repository seed and shared gates."
 ---
 
 # Bootstrap the Mondo repository on the Keiro six-package seed
@@ -45,9 +50,9 @@ and the module structure work, so that the next plan can start on the domain at 
 
 ## Progress
 
-- [ ] M1: The seed is applied and committed. `nix develop -c just build`,
-      `nix develop -c just test`, and `nix develop -c just openapi-check` pass on the six
-      packages.
+- [x] M1 (2026-12-16): Seihou applied the six-package seed. Build, both test suites
+      (seven tests), OpenAPI freshness, Hurl doctor/validate/render and the bootstrap
+      fixture plan passed. Both test suites passed again after aligning the Cabal defaults.
 - [ ] M2: The runtime cohort is verified against Hackage and pinned in `cabal.project`.
       `just keiro-tool` installs the verified `keiro-dsl` into `.bin/`, and `just keiro-check`
       passes on the seeded workspace.
@@ -59,7 +64,10 @@ and the module structure work, so that the next plan can start on the domain at 
 
 ## Surprises & Discoveries
 
-(None yet.)
+- The domain review confirmed that Instrument guards publication by draft sequence,
+  Invitation needs a unique respondent reservation, and Response admission needs the
+  current Instrument and Invitation state in the append transaction. The response path
+  distinguishes skips from blanks, and removal suppresses reads and replay before deleting.
 
 
 ## Decision Log

@@ -1,0 +1,41 @@
+cabal-version: 3.4
+name: mondo-migrations
+version: 0.1.0.0
+synopsis: Typed questions asked of many respondents and the answers they give
+description: Initial migrations package for mondo; see docs/bootstrap-keiro.md.
+license: BSD-3-Clause
+license-file: LICENSE
+category: Web
+author: Nadeem Bitar
+maintainer: nadeem@gmail.com
+copyright: 2026 Nadeem Bitar
+build-type: Simple
+
+common warnings
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Wincomplete-uni-patterns
+    -Wpartial-fields
+    -Wredundant-constraints
+
+common shared
+  default-language: GHC2024
+  default-extensions:
+    DeriveAnyClass
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+
+library
+  import: warnings, shared
+  hs-source-dirs: src
+  exposed-modules:
+    Mondo.Migrations
+
+  build-depends:
+    base >=4.21 && <4.22

@@ -1,0 +1,6 @@
+service mondo
+module Mondo
+layout collocated
+runtime-package mondo-core
+
+spec mondo/shared.keiro

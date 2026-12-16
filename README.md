@@ -73,9 +73,10 @@ as Mondo, without the macron.
 
 ## Status
 
-Specification stage. No runtime, API, or storage exists yet. The
-[initial specification](docs/initial-spec.md) owns the service contract and lists the
-decisions that are still open.
+The six-package Haskell workspace provides the health API, its OpenAPI document, and
+local PostgreSQL tooling. Build and test it with `nix develop -c just build` and
+`nix develop -c just test`. The [initial specification](docs/initial-spec.md) owns the
+service contract and lists the decisions that are still open.
 
 The need, the services that do not cover it, and the decision to build Mondo as an independent
 project are recorded in `mori://shinzui/kikan/okf/research/concepts/RES-8`. Kikan describes
