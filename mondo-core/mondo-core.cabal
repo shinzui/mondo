@@ -64,8 +64,14 @@ library
     Mondo.Postgres.Runner
     Mondo.Prelude
     Mondo.Receipt
+    Mondo.Response.Admission
     Mondo.Response.Answer
+    Mondo.Response.Command
+    Mondo.Response.Identity
+    Mondo.Response.Opening
+    Mondo.Response.Participation
     Mondo.Response.Path
+    Mondo.Response.Reservation
     Mondo.Subject
 
   other-modules:
@@ -82,6 +88,8 @@ library
     Mondo.Generated.Structural.Shape.InvitationDeadline
     Mondo.Generated.Structural.Shape.LinkDigest
     Mondo.Generated.Structural.Shape.RecipientReference
+    Mondo.Generated.Structural.Shape.ResponseSubject
+    Mondo.Generated.Structural.Shape.RunReference
     Mondo.Generated.StructuralConformance
     Mondo.Generated.StructuralProjections
     Mondo.Instrument.BehaviorHoles
@@ -115,6 +123,14 @@ library
     Mondo.InvitationView.ReadModelHoles
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
+    Mondo.Response.BehaviorHoles
+    Mondo.Response.Generated.BehaviorContract
+    Mondo.Response.Generated.Codec
+    Mondo.Response.Generated.Domain
+    Mondo.Response.Generated.EventStream
+    Mondo.Response.Generated.Harness
+    Mondo.Response.Generated.Projection
+    Mondo.Response.Generated.Transducer
 
   build-depends:
     aeson >=2.2 && <2.4,

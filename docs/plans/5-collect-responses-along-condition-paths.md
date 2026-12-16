@@ -60,8 +60,11 @@ one response and nothing else.
       the definition suite, including 100 cases checking that skipped answers cannot
       affect later path steps. The suite also checked clearing on branch changes,
       deliberate blanks, required questions and atomic patch rejection.
-- [ ] M2: A response is opened under an invitation, once, only while the invitation and the
-      instrument allow it, and opening alone establishes participation.
+- [x] M2 (2026-12-16): The guarded opening command established participation
+      under the invitation. Fifty concurrent opens elected one Response stream.
+      Delegation could not impersonate the invited subject. A missing
+      authoritative row failed closed, and replay recovered the existing
+      reservation. The generated harness passed all three opening witnesses.
 - [ ] M3: Answers are saved in part and read back from the response's own stream.
 - [ ] M4: A response is submitted once with its path, an ended invitation expires its
       response, and one fact is published per submission.

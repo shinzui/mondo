@@ -8,6 +8,7 @@ module Mondo.Generated.Conformance
 import Mondo.Generated.StructuralConformance qualified as StructuralConformance
 import Mondo.Instrument.Generated.Harness qualified as Instrument
 import Mondo.Invitation.Generated.Harness qualified as Invitation
+import Mondo.Response.Generated.Harness qualified as Response
 import Mondo.InstrumentStateLookup.Generated.ReadModelHarness qualified as InstrumentStateLookup
 import Mondo.InstrumentView.Generated.ReadModelHarness qualified as InstrumentView
 import Mondo.InvitationView.Generated.ReadModelHarness qualified as InvitationView
@@ -15,6 +16,8 @@ import Mondo.Instrument.Generated.BehaviorContract qualified as InstrumentBehavi
 import Mondo.Instrument.BehaviorHoles qualified as InstrumentBehaviorHoles
 import Mondo.Invitation.Generated.BehaviorContract qualified as InvitationBehaviorContract
 import Mondo.Invitation.BehaviorHoles qualified as InvitationBehaviorHoles
+import Mondo.Response.Generated.BehaviorContract qualified as ResponseBehaviorContract
+import Mondo.Response.BehaviorHoles qualified as ResponseBehaviorHoles
 import Data.Text qualified as Text
 
 runServiceConformanceChecks :: IO [(String, Bool)]
@@ -23,6 +26,7 @@ runServiceConformanceChecks =
     [("structural/" <> fact, passed) | (fact, passed) <- StructuralConformance.structuralConformanceAssertions]
     <> [("aggregate/Instrument/" <> fact, passed) | (fact, passed) <- Instrument.harnessAssertions]
     <> [("aggregate/Invitation/" <> fact, passed) | (fact, passed) <- Invitation.harnessAssertions]
+    <> [("aggregate/Response/" <> fact, passed) | (fact, passed) <- Response.harnessAssertions]
     <> [("readmodel/instrument_state_lookup/" <> fact, passed) | (fact, passed) <- InstrumentStateLookup.readModelFactResults]
     <> [("readmodel/instrument_view/" <> fact, passed) | (fact, passed) <- InstrumentView.readModelFactResults]
     <> [("readmodel/invitation_view/" <> fact, passed) | (fact, passed) <- InvitationView.readModelFactResults]
@@ -71,6 +75,12 @@ serviceConformanceFacts =
     , ("mapped-surface/private-event-payload/Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", "consumer-build:Invitation,consumer-build:catalog-projection:invitation_authority_writer:Invitation,consumer-build:catalog-projection:invitation_view_writer:Invitation,private-event-history:Invitation,projection-handler-review:catalog-projection:invitation_authority_writer:Invitation,projection-handler-review:catalog-projection:invitation_view_writer:Invitation,projection-rebuild:catalog-projection:invitation_authority_writer:Invitation:invitation_authority,projection-rebuild:catalog-projection:invitation_view_writer:Invitation:invitation_views")
     , ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", "consumer-build:Invitation,consumer-build:catalog-projection:invitation_authority_writer:Invitation,consumer-build:catalog-projection:invitation_view_writer:Invitation,private-event-history:Invitation,projection-handler-review:catalog-projection:invitation_authority_writer:Invitation,projection-handler-review:catalog-projection:invitation_view_writer:Invitation,projection-rebuild:catalog-projection:invitation_authority_writer:Invitation:invitation_authority,projection-rebuild:catalog-projection:invitation_view_writer:Invitation:invitation_views;projection-operation:group=invitation_authority;targets=invitation_identity,invitation_links;read-models=;replayable=yes")
     , ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", "consumer-build:Invitation,consumer-build:catalog-projection:invitation_authority_writer:Invitation,consumer-build:catalog-projection:invitation_view_writer:Invitation,private-event-history:Invitation,projection-handler-review:catalog-projection:invitation_authority_writer:Invitation,projection-handler-review:catalog-projection:invitation_view_writer:Invitation,projection-rebuild:catalog-projection:invitation_authority_writer:Invitation:invitation_authority,projection-rebuild:catalog-projection:invitation_view_writer:Invitation:invitation_views;projection-operation:group=invitation_views;targets=invitations;read-models=invitation_view;replayable=yes")
+    , ("mapped-surface/aggregate-command/Response/ResponseSubject/Response command OpenResponse .subject : ResponseSubject", "consumer-build:Response,consumer-build:catalog-projection:response_authority_writer:Response,private-event-history:Response,projection-handler-review:catalog-projection:response_authority_writer:Response,projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority")
+    , ("mapped-surface/private-event-payload/Response/ResponseSubject/Response event ResponseOpened .subject : ResponseSubject", "consumer-build:Response,consumer-build:catalog-projection:response_authority_writer:Response,private-event-history:Response,projection-handler-review:catalog-projection:response_authority_writer:Response,projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority")
+    , ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponseSubject/Response event ResponseOpened .subject : ResponseSubject", "consumer-build:Response,consumer-build:catalog-projection:response_authority_writer:Response,private-event-history:Response,projection-handler-review:catalog-projection:response_authority_writer:Response,projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority;projection-operation:group=response_authority;targets=response_state;read-models=;replayable=yes")
+    , ("mapped-surface/aggregate-command/Response/RunReference/Response command OpenResponse .runReference : RunReference", "consumer-build:Response,consumer-build:catalog-projection:response_authority_writer:Response,private-event-history:Response,projection-handler-review:catalog-projection:response_authority_writer:Response,projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority")
+    , ("mapped-surface/private-event-payload/Response/RunReference/Response event ResponseOpened .runReference : RunReference", "consumer-build:Response,consumer-build:catalog-projection:response_authority_writer:Response,private-event-history:Response,projection-handler-review:catalog-projection:response_authority_writer:Response,projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority")
+    , ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/RunReference/Response event ResponseOpened .runReference : RunReference", "consumer-build:Response,consumer-build:catalog-projection:response_authority_writer:Response,private-event-history:Response,projection-handler-review:catalog-projection:response_authority_writer:Response,projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority;projection-operation:group=response_authority;targets=response_state;read-models=;replayable=yes")
     ]
 
 runServiceBehaviorChecks :: IO [(String, Bool)]
@@ -78,4 +88,5 @@ runServiceBehaviorChecks =
   pure (
     [("aggregate/Instrument/behavior/" <> Text.unpack row, passed) | (row, passed) <- InstrumentBehaviorContract.behaviorConformanceRows (InstrumentBehaviorContract.behaviorCoverageReport InstrumentBehaviorHoles.behaviorWitnesses)]
     <> [("aggregate/Invitation/behavior/" <> Text.unpack row, passed) | (row, passed) <- InvitationBehaviorContract.behaviorConformanceRows (InvitationBehaviorContract.behaviorCoverageReport InvitationBehaviorHoles.behaviorWitnesses)]
+    <> [("aggregate/Response/behavior/" <> Text.unpack row, passed) | (row, passed) <- ResponseBehaviorContract.behaviorConformanceRows (ResponseBehaviorContract.behaviorCoverageReport ResponseBehaviorHoles.behaviorWitnesses)]
   )

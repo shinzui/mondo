@@ -5,6 +5,7 @@ import Data.Text qualified as Text
 import Keiki.Render.Mermaid (toMermaid)
 import Mondo.Instrument.Generated.Transducer (instrumentTransducer)
 import Mondo.Invitation.Generated.Transducer (invitationTransducer)
+import Mondo.Response.Generated.Transducer (responseTransducer)
 import System.Directory (doesFileExist, getCurrentDirectory)
 import System.FilePath (takeDirectory, (</>))
 
@@ -23,6 +24,12 @@ lifecycleDocument =
       "",
       "```mermaid",
       Text.stripEnd (toMermaid invitationTransducer),
+      "```",
+      "",
+      "## Response",
+      "",
+      "```mermaid",
+      Text.stripEnd (toMermaid responseTransducer),
       "```"
     ]
 

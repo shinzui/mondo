@@ -14,6 +14,7 @@ import Mondo.Instrument.Identity (InstrumentId)
 import Mondo.Instrument.Persistence (InstrumentAuthority (..), loadAuthorityShared)
 import Mondo.Invitation.Persistence
 import Mondo.Invitation.Types (deadlineTime, invitationDeadline)
+import Mondo.Response.Reservation qualified as Response
 import Mondo.Subject (Caller)
 
 data InvitationAdmission
@@ -58,24 +59,38 @@ checkOutstanding :: InvitationRow -> Tx.Transaction (Either InvitationAdmission 
 checkOutstanding row = do
   authority <- loadAuthorityShared row.instrumentId
   now <- databaseNow
+  reservation <- outstandingReservation row
   pure $ do
     live <- maybe (Left AdmissionNotFound) Right authority
     requireOpen live
     requireIssued row
     requireFuture now row.deadline
+    reservation
     pure live
 
 checkExpiration :: Maybe UTCTime -> InvitationRow -> Tx.Transaction (Either InvitationAdmission ())
 checkExpiration expected row = do
   authority <- loadAuthorityShared row.instrumentId
   now <- databaseNow
+  reservation <- outstandingReservation row
   pure $ do
     requireIssued row
+    reservation
     live <- maybe (Left AdmissionNotFound) Right authority
     case expected of
       Just instant | row.deadline == expected && now >= instant -> Right ()
       Nothing | live.state == "closed" -> Right ()
       _ -> Left AdmissionChanged
+
+-- Callers take the invitation lock before consulting the reservation.
+-- Opening, saving and submitting take the same lock in their append guards.
+outstandingReservation :: InvitationRow -> Tx.Transaction (Either InvitationAdmission ())
+outstandingReservation row =
+  Response.lookupReservation row.invitationId >>= \case
+    Response.Unreserved -> pure (Right ())
+    Response.Reserved response | response.state == Response.InProgress -> pure (Right ())
+    Response.Reserved _ -> pure (Left AdmissionEnded)
+    Response.ReservationUnavailable -> pure (Left AdmissionChanged)
 
 requireOwner :: Caller -> Maybe InstrumentAuthority -> Either InvitationAdmission InstrumentAuthority
 requireOwner caller = \case

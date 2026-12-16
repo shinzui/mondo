@@ -25,6 +25,11 @@ module Mondo.Generated.Nominals.Internal
   , mkQuestionId
   , questionIdText
   , unsafeQuestionIdFromLegacyText
+  , ResponseId
+  , parseResponseId
+  , mkResponseId
+  , responseIdText
+  , unsafeResponseIdFromLegacyText
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), withText)
@@ -158,3 +163,28 @@ questionIdText (QuestionId value) = value
 
 unsafeQuestionIdFromLegacyText :: Text -> QuestionId
 unsafeQuestionIdFromLegacyText = QuestionId
+
+newtype ResponseId = ResponseId Text
+  deriving stock (Generic, Eq, Ord, Show)
+
+instance CanonicalTypeName ResponseId
+
+instance ToJSON ResponseId where
+  toJSON = toJSON . responseIdText
+
+instance FromJSON ResponseId where
+  parseJSON = withText "ResponseId" (either (fail . T.unpack) pure . parseResponseId)
+
+parseResponseId :: Text -> Either Text ResponseId
+parseResponseId input = case validateIdDomainText (typeIdV7Domain "response") input of
+  Left reason -> Left (T.pack (show reason))
+  Right () -> Right (ResponseId input)
+
+mkResponseId :: Text -> Either Text ResponseId
+mkResponseId = parseResponseId
+
+responseIdText :: ResponseId -> Text
+responseIdText (ResponseId value) = value
+
+unsafeResponseIdFromLegacyText :: Text -> ResponseId
+unsafeResponseIdFromLegacyText = ResponseId

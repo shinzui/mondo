@@ -12,6 +12,10 @@ module Mondo.Bindings
     linkDigestFixtures,
     recipientReferenceBinding,
     recipientReferenceFixtures,
+    responseSubjectBinding,
+    responseSubjectFixtures,
+    runReferenceBinding,
+    runReferenceFixtures,
   )
 where
 
@@ -27,7 +31,8 @@ import Mondo.Generated.Structural.Shape.InvitationDeadline qualified as Shape
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (InstrumentTitle, instrumentTitleBinding)
 import Mondo.Invitation.Types (InvitationDeadline (..), LinkDigest (..), RecipientReference (..), invitationDeadline)
-import Mondo.Subject (SubjectRef, subjectRefBinding)
+import Mondo.Response.Identity (ResponseSubject (..), RunReference (..))
+import Mondo.Subject (SubjectRef, parseSubjectRef, subjectRefBinding)
 
 subjectRefFixtures :: NominalFixtureCases SubjectRef
 subjectRefFixtures = NominalFixtureCases (person :| [agent])
@@ -81,3 +86,19 @@ recipientReferenceFixtures =
     ( ("no recipient reference", RecipientReference Nothing)
         :| [("caller-defined Unicode reference", RecipientReference (Just "招待 10"))]
     )
+
+responseSubjectBinding :: StructuralBinding ResponseSubject (Maybe SubjectRef)
+responseSubjectBinding = StructuralBinding (.reference) ResponseSubject
+
+responseSubjectFixtures :: FixtureCases ResponseSubject
+responseSubjectFixtures =
+  FixtureCases
+    (("link holder", ResponseSubject Nothing) :| [("signed-in respondent", ResponseSubject (parseSubjectRef "person:respondent"))])
+
+runReferenceBinding :: StructuralBinding RunReference (Maybe Text)
+runReferenceBinding = StructuralBinding (.value) RunReference
+
+runReferenceFixtures :: FixtureCases RunReference
+runReferenceFixtures =
+  FixtureCases
+    (("no run reference", RunReference Nothing) :| [("caller-defined run reference", RunReference (Just "fixture-run-1"))])

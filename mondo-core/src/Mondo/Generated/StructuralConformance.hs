@@ -11,12 +11,15 @@ import Data.Proxy (Proxy (..))
 import Data.Text qualified as T
 import Keiki.Core (fieldWitnessAgrees)
 import Keiki.Shape (CanonicalTypeName (..))
+import Keiro.Codec.Nominal (nominalDomainRoundTrip, nominalFixtureCases, nominalFixtureDomain, nominalRepresentationRoundTrip, nominalToRepresentation)
 import Keiro.Codec.Structural (FixtureCases (..), bindingDomainRoundTrip, bindingShapeRoundTrip, bindingToShape)
 import Mondo.Generated.StructuralProjections qualified as StructuralProjections
 import Mondo.Bindings qualified as Bindings
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
 import Mondo.Instrument.Schedule (InstrumentDeadline)
 import Mondo.Invitation.Types (InvitationDeadline, LinkDigest, RecipientReference)
+import Mondo.Response.Identity (ResponseSubject, RunReference)
+import Mondo.Subject (SubjectRef)
 
 structuralConformanceAssertions :: [(String, Bool)]
 structuralConformanceAssertions =
@@ -25,11 +28,16 @@ structuralConformanceAssertions =
     , invitationDeadlineBindingAssertions
     , linkDigestBindingAssertions
     , recipientReferenceBindingAssertions
+    , responseSubjectBindingAssertions
+    , runReferenceBindingAssertions
     , definitionOpaqueAssertions
+    , subjectRefNominalAssertions
     , [("fixture coverage: mondo.InstrumentDeadline.v1", coverageInstrumentDeadline)]
     , [("fixture coverage: mondo.InvitationDeadline.v1", coverageInvitationDeadline)]
     , [("fixture coverage: mondo.LinkDigest.v1", coverageLinkDigest)]
     , [("fixture coverage: mondo.RecipientReference.v1", coverageRecipientReference)]
+    , [("fixture coverage: mondo.ResponseSubject.v1", coverageResponseSubject)]
+    , [("fixture coverage: mondo.RunReference.v1", coverageRunReference)]
     , structuralProjectionAssertions
     ]
 
@@ -91,6 +99,41 @@ recipientReferenceBindingAssertions =
   where
     cases = fixtureCases Bindings.recipientReferenceFixtures
 
+responseSubjectBindingAssertions :: [(String, Bool)]
+responseSubjectBindingAssertions =
+  ("fixture labels: mondo.ResponseSubject.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.ResponseSubject.v1", canonicalTypeName (Proxy @ResponseSubject) == "mondo.ResponseSubject.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.ResponseSubject.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.responseSubjectBinding value)
+      , ("binding shape round-trip: mondo.ResponseSubject.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.responseSubjectBinding (bindingToShape Bindings.responseSubjectBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Bindings.responseSubjectFixtures
+
+runReferenceBindingAssertions :: [(String, Bool)]
+runReferenceBindingAssertions =
+  ("fixture labels: mondo.RunReference.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.RunReference.v1", canonicalTypeName (Proxy @RunReference) == "mondo.RunReference.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.RunReference.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.runReferenceBinding value)
+      , ("binding shape round-trip: mondo.RunReference.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.runReferenceBinding (bindingToShape Bindings.runReferenceBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Bindings.runReferenceFixtures
+
+subjectRefNominalAssertions :: [(String, Bool)]
+subjectRefNominalAssertions =
+  [ ("nominal domain law: SubjectRef", all (nominalDomainRoundTrip Bindings.subjectRefBinding . nominalFixtureDomain) cases)
+  , ("nominal representation law: SubjectRef", all (\fixture -> let domainValue = nominalFixtureDomain fixture in nominalRepresentationRoundTrip Bindings.subjectRefBinding (nominalToRepresentation Bindings.subjectRefBinding domainValue)) cases)
+  , ("nominal canonical identity: SubjectRef", canonicalTypeName (Proxy @SubjectRef) == "mondo.SubjectRef.v1")
+  ]
+  where
+    cases = NonEmpty.toList (nominalFixtureCases Bindings.subjectRefFixtures)
+
 definitionOpaqueAssertions :: [(String, Bool)]
 definitionOpaqueAssertions =
   ("opaque boundary fixtures: mondo.instrument-definition.json@1", validFixtureLabels cases) :
@@ -115,6 +158,16 @@ coverageRecipientReference :: Bool
 coverageRecipientReference = any isNothing shapes && any isJust shapes
   where
     shapes = map (bindingToShape Bindings.recipientReferenceBinding . snd) (NonEmpty.toList (fixtureCases Bindings.recipientReferenceFixtures))
+
+coverageResponseSubject :: Bool
+coverageResponseSubject = any isNothing shapes && any isJust shapes
+  where
+    shapes = map (bindingToShape Bindings.responseSubjectBinding . snd) (NonEmpty.toList (fixtureCases Bindings.responseSubjectFixtures))
+
+coverageRunReference :: Bool
+coverageRunReference = any isNothing shapes && any isJust shapes
+  where
+    shapes = map (bindingToShape Bindings.runReferenceBinding . snd) (NonEmpty.toList (fixtureCases Bindings.runReferenceFixtures))
 
 structuralProjectionAssertions :: [(String, Bool)]
 structuralProjectionAssertions =

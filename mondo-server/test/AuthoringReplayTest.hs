@@ -1,6 +1,8 @@
 module Main (main) where
 
-import Control.Monad (unless)
+import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (throwIO)
+import Control.Monad (forM, unless)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, getCurrentTime)
 import Hasql.Decoders qualified as Decode
@@ -28,6 +30,11 @@ import Mondo.Invitation.Timer (cancelInvitationTimers)
 import Mondo.Invitation.Types (RecipientReference (..), invitationDeadline)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
 import Mondo.Postgres.Runner (runStore)
+import Mondo.Response.Admission qualified as Response
+import Mondo.Response.Identity qualified as Response
+import Mondo.Response.Opening qualified as Response
+import Mondo.Response.Participation qualified as Response
+import Mondo.Response.Reservation qualified as Response (lookupReservation)
 import Mondo.Subject (Caller (..), SubjectKind (..), SubjectRef, parseSubjectRef)
 import System.Environment (setEnv)
 
@@ -83,6 +90,7 @@ main =
         _ -> fail "Authority replay changed the revision or enqueued a second fact."
 
       verifyInvitationReplay config owner created.instrumentId
+      verifyResponseReservation config owner created.instrumentId
 
 verifyInvitationReplay :: AppConfig -> SubjectRef -> InstrumentId -> IO ()
 verifyInvitationReplay config owner instrument = do
@@ -124,6 +132,62 @@ timerResidue =
       "SELECT status, payload='{}'::jsonb AND correlation_id LIKE 'timer_%', (SELECT count(*) FROM mondo.timer_targets) FROM keiro.keiro_timers"
       Encode.noParams
       (Decode.singleRow ((,,) <$> Decode.column (Decode.nonNullable Decode.text) <*> Decode.column (Decode.nonNullable Decode.bool) <*> (fromIntegral <$> Decode.column (Decode.nonNullable Decode.int8))))
+
+verifyResponseReservation :: AppConfig -> SubjectRef -> InstrumentId -> IO ()
+verifyResponseReservation config owner instrument = do
+  respondent <- maybe (fail "Invalid fixture respondent.") pure (parseSubjectRef "person:response-recipient")
+  invitation <- mintInvitationId >>= either (fail . Text.unpack) pure
+  command <- mintCommandId >>= either (fail . Text.unpack) pure
+  at <- getCurrentTime
+  let dataToInvite = InviteSubjectData invitation instrument 1 Attributed False respondent Person (invitationDeadline Nothing) owner command at
+      direct = Response.SubjectAccess (Caller respondent Person Nothing False) invitation
+      delegated = Response.SubjectAccess (Caller owner Agent (Just respondent) False) invitation
+      status = runStore config.store (runTransaction (Response.lookupReservation invitation))
+      open actor = Response.openResponse config actor Response.ViaApi (Response.RunReference Nothing) (const (pure (Right ())))
+  invited <- runInvitationCommand config (InviteSubject dataToInvite) (pure (Right () :: Either () ()))
+  unless (invited == InvitationAccepted) (fail "Response fixture invitation failed.")
+  before <- status
+  unless (fmap Response.participation before == Right Response.NotStarted) (fail "Invitation already showed participation.")
+  rejected <- open delegated
+  unless (rejected == Left Response.RespondentInvitationMissing) (fail "A delegated caller impersonated the recipient.")
+  completions <- forM ([1 .. 50] :: [Int]) $ \_ -> do
+    result <- newEmptyMVar
+    _ <- forkFinally (open direct) (putMVar result)
+    pure result
+  opened <- traverse (\result -> takeMVar result >>= either throwIO pure) completions
+  response <- case [identifier | Right (Response.Opened identifier) <- opened] of
+    [identifier] | all (matches identifier) opened -> pure identifier
+    _ -> fail "Concurrent opens did not elect one Response stream."
+  counted <- runStore config.store (runTransaction countResponseStreams)
+  unless (counted == Right 1) (fail "A competing response left a stream behind.")
+  after <- status
+  unless (fmap Response.participation after == Right Response.InProgress) (fail "Response opening did not establish participation.")
+
+  lost <- runStore config.store (runTransaction (Tx.sql "DELETE FROM mondo.response_state"))
+  either (fail . show) pure lost
+  refused <- open direct
+  unless (refused == Left Response.ResponseAdmissionUnavailable) (fail "A missing response state admitted a new open.")
+
+  group <- either (fail . show) pure (mkRebuildGroupId "response_authority")
+  runId <- either (fail . Text.unpack) pure (mkRebuildRunId "response-replay-test")
+  let options = defaultRebuildOptions (RebuildRequest runId "test" "Preserve the unique response reservation" (GlobalPosition 0))
+  rebuilt <- runStore config.store (startCatalogRebuild config.catalog group options)
+  case rebuilt of
+    Right (Right report) | report.runStatus == RebuildRunPromoted -> pure ()
+    _ -> fail "Response authority rebuild failed."
+  recovered <- open direct
+  unless (recovered == Right (Response.AlreadyOpen response)) (fail "Replay lost the existing reservation.")
+  where
+    matches identifier = \case
+      Right (Response.Opened actual) -> actual == identifier
+      Right (Response.AlreadyOpen actual) -> actual == identifier
+      _ -> False
+
+countResponseStreams :: Tx.Transaction Int
+countResponseStreams =
+  Tx.statement () $
+    preparable "SELECT count(*) FROM kiroku.streams WHERE category='response'" Encode.noParams $
+      fromIntegral <$> Decode.singleRow (Decode.column (Decode.nonNullable Decode.int8))
 
 countFacts :: Tx.Transaction Int
 countFacts =

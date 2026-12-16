@@ -7,3 +7,4 @@ spec mondo/instrument.keiro
 spec mondo/invitation.keiro
 spec mondo/read-side.keiro
 spec mondo/contract.keiro
+spec mondo/response.keiro

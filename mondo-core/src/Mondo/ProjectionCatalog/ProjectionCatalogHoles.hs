@@ -9,6 +9,8 @@ module Mondo.ProjectionCatalog.ProjectionCatalogHoles
     applyInvitationViewWriterLive,
     applyInvitationViewWriterReplay,
     invitationViewWriterIdempotencyKey,
+    applyResponseAuthorityWriterLive,
+    applyResponseAuthorityWriterReplay,
   )
 where
 
@@ -29,6 +31,8 @@ import Mondo.Invitation.Generated.Codec (invitationCodec)
 import Mondo.Invitation.Generated.Domain (InvitationEvent)
 import Mondo.Invitation.Persistence (applyInvitationAuthority)
 import Mondo.InvitationView.ReadModelHoles (applyInvitationView)
+import Mondo.Response.Generated.Domain (ResponseEvent)
+import Mondo.Response.Reservation (applyResponseState)
 import Mondo.Subject (subjectKindText, subjectRefText)
 
 applyInstrumentStateWriterLive :: InstrumentEvent -> RecordedEvent -> Tx.Transaction ()
@@ -120,3 +124,9 @@ applyInvitationViewWriterReplay event _ = applyInvitationView event
 
 invitationViewWriterIdempotencyKey :: RecordedEvent -> EventId
 invitationViewWriterIdempotencyKey = (.eventId)
+
+applyResponseAuthorityWriterLive :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
+applyResponseAuthorityWriterLive = applyResponseAuthorityWriterReplay
+
+applyResponseAuthorityWriterReplay :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
+applyResponseAuthorityWriterReplay event _ = applyResponseState event

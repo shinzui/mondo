@@ -10,6 +10,7 @@ module Mondo.Generated.ReplayAudit (auditTargets) where
 
 import Mondo.Instrument.Generated.EventStream qualified as Instrument
 import Mondo.Invitation.Generated.EventStream qualified as Invitation
+import Mondo.Response.Generated.EventStream qualified as Response
 import Keiro.ReplayAudit (AuditTarget (..), SomeAuditTarget (..), streamInCategory)
 import Keiro.Stream qualified as Stream
 
@@ -26,5 +27,11 @@ auditTargets =
         { eventStream = Invitation.invitationEventStream
         , category = Stream.categoryText Invitation.invitationCategory
         , mkStream = streamInCategory (Stream.categoryText Invitation.invitationCategory)
+        }
+  , SomeAuditTarget
+      AuditTarget
+        { eventStream = Response.responseEventStream
+        , category = Stream.categoryText Response.responseCategory
+        , mkStream = streamInCategory (Stream.categoryText Response.responseCategory)
         }
   ]

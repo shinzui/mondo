@@ -27,6 +27,8 @@ other-modules:
     Mondo.Generated.Structural.Shape.InvitationDeadline
     Mondo.Generated.Structural.Shape.LinkDigest
     Mondo.Generated.Structural.Shape.RecipientReference
+    Mondo.Generated.Structural.Shape.ResponseSubject
+    Mondo.Generated.Structural.Shape.RunReference
     Mondo.Generated.StructuralConformance
     Mondo.Generated.StructuralProjections
     Mondo.Instrument.BehaviorHoles
@@ -59,6 +61,14 @@ other-modules:
     Mondo.InvitationView.ReadModelHoles
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
+    Mondo.Response.BehaviorHoles
+    Mondo.Response.Generated.BehaviorContract
+    Mondo.Response.Generated.Codec
+    Mondo.Response.Generated.Domain
+    Mondo.Response.Generated.EventStream
+    Mondo.Response.Generated.Harness
+    Mondo.Response.Generated.Projection
+    Mondo.Response.Generated.Transducer
 
 build-depends:
     , aeson
@@ -85,4 +95,5 @@ consumer-modules:
     Mondo.Instrument.Schedule
     Mondo.Instrument.Title
     Mondo.Invitation.Types
+    Mondo.Response.Identity
     Mondo.Subject

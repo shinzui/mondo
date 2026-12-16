@@ -170,3 +170,23 @@ readmodel invitation_view {
   group = invitation_views
   targets = [ invitations ]
 }
+
+target response_state {
+  schema = "mondo"
+  table = "response_state"
+  reset = clear
+}
+
+rebuild-group response_authority {
+  targets = [ response_state ]
+  order = [ response_state ]
+}
+
+projection-owner response_authority_writer {
+  source = aggregate Response
+  delivery = inline
+  group = response_authority
+  targets = [ response_state ]
+  order = 10
+  replay = explicit
+}

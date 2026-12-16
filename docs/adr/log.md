@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+* **Decision**: Record ADR-15 for the durable response reservation and rebuild.
+
 * **Decision**: Record ADR-14 for pure answer validation and path computation.
 
 * **Decision**: Record ADR-13 for one-time invitation link credentials and voluntary disclosure.

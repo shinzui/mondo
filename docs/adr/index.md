@@ -13,6 +13,7 @@ okf_version: "0.2"
 - [Pin invitations to a fixed audience and revision](12-pin-invitations-to-a-fixed-audience-and-revision.md) - Each Invitation stream owns one respondent's eligibility and keeps the revision recorded at issuance.
 - [Deliver invitation links once](13-deliver-invitation-links-once.md) - Mondo issues a 256-bit credential once and uses its digest to authenticate link holders.
 - [Validate answers against the pinned revision](14-validate-answers-against-the-pinned-revision.md) - Pure answer validation and path computation check each save against immutable question domains.
+- [Reserve one response per invitation](15-reserve-one-response-per-invitation.md) - A durable reservation binds the snapshot-free response stream to the invitation throughout replay.
 - [Pin the runtime cohort to published releases](2-pin-the-runtime-cohort-to-published-releases.md) - Mondo resolves its runtime and the Keiro DSL on GHC 9.12.4 against one verified Hackage snapshot.
 - [Keep Mondo packages free of Kikan bindings](3-keep-mondo-packages-free-of-kikan-bindings.md) - Mondo owns its service ports and checks the six packages for Kikan service dependencies.
 - [Identify instruments and commands in separate domains](4-identify-instruments-and-commands-in-separate-domains.md) - Each instrument owns one Keiro stream and a UUIDv7 TypeID distinct from its commands.

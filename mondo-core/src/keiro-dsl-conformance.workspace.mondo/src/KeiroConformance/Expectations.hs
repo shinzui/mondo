@@ -43,7 +43,13 @@ expectedServiceConformanceFacts =
     ("mapped-surface/aggregate-command/Invitation/RecipientReference/Invitation command InviteLinkHolder .recipientReference : RecipientReference", invitationConsequences),
     ("mapped-surface/private-event-payload/Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences),
     ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences <> invitationAuthorityTarget),
-    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences <> invitationViewTarget)
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences <> invitationViewTarget),
+    ("mapped-surface/aggregate-command/Response/ResponseSubject/Response command OpenResponse .subject : ResponseSubject", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/ResponseSubject/Response event ResponseOpened .subject : ResponseSubject", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponseSubject/Response event ResponseOpened .subject : ResponseSubject", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/aggregate-command/Response/RunReference/Response command OpenResponse .runReference : RunReference", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/RunReference/Response event ResponseOpened .runReference : RunReference", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/RunReference/Response event ResponseOpened .runReference : RunReference", responseConsequences <> responseAuthorityTarget)
   ]
 
 mappedConsequences :: String
@@ -88,3 +94,14 @@ invitationAuthorityTarget = ";projection-operation:group=invitation_authority;ta
 
 invitationViewTarget :: String
 invitationViewTarget = ";projection-operation:group=invitation_views;targets=invitations;read-models=invitation_view;replayable=yes"
+
+responseConsequences :: String
+responseConsequences =
+  "consumer-build:Response,"
+    <> "consumer-build:catalog-projection:response_authority_writer:Response,"
+    <> "private-event-history:Response,"
+    <> "projection-handler-review:catalog-projection:response_authority_writer:Response,"
+    <> "projection-rebuild:catalog-projection:response_authority_writer:Response:response_authority"
+
+responseAuthorityTarget :: String
+responseAuthorityTarget = ";projection-operation:group=response_authority;targets=response_state;read-models=;replayable=yes"

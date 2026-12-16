@@ -1,0 +1,62 @@
+language keiro-dsl 6
+context mondo
+
+mapped structural value ResponseSubject {
+  haskell package=mondo-core module=Mondo.Response.Identity type=ResponseSubject
+  binding = "Mondo.Bindings.responseSubjectBinding"
+  binding-version = "1"
+  canonical-type = "mondo.ResponseSubject.v1"
+  fixtures = "Mondo.Bindings.responseSubjectFixtures"
+  wire Optional SubjectRef
+}
+
+mapped structural value RunReference {
+  haskell package=mondo-core module=Mondo.Response.Identity type=RunReference
+  binding = "Mondo.Bindings.runReferenceBinding"
+  binding-version = "1"
+  canonical-type = "mondo.RunReference.v1"
+  fixtures = "Mondo.Bindings.runReferenceFixtures"
+  wire Optional Text
+}
+
+enum ResponseRejection {
+  InvalidResponseRevision=invalid-response-revision
+}
+
+enum ResponseNoOp {
+  ResponseUnchanged=response-unchanged
+}
+
+aggregate Response
+  domain-outcomes rejection=ResponseRejection no-op=ResponseNoOp
+  regs
+    saveCount Natural = 0
+  states Missing InProgress
+
+  command OpenResponse {
+    responseId:ResponseId instrumentId:InstrumentId revisionNumber:Natural identityPolicy:IdentityPolicy
+    respondentKind:RespondentKind subject:ResponseSubject collectionMode:CollectionMode runReference:RunReference
+    commandId:CommandId openedAt:Time
+  }
+  event ResponseOpened = fields(OpenResponse)
+
+  Missing -- OpenResponse -->
+    guard cmd.revisionNumber > 0
+    outcome accepted
+    emit ResponseOpened
+    goto InProgress
+
+  Missing -- OpenResponse -->
+    guard cmd.revisionNumber == 0
+    outcome rejected ResponseRejection.InvalidResponseRevision
+    goto Missing
+
+  InProgress -- OpenResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto InProgress
+
+  wire kind=ctorName fields=camelCase schemaVersion=1
+
+operation OpenResponse
+  command on Response
+    stream from responseId via responseStream

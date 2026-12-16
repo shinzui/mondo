@@ -14,11 +14,15 @@ import Data.Char (isPrint)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Keiki.Shape (CanonicalTypeName (..))
 import Keiro.Codec.Nominal (NominalBinding (..))
 import Mondo.Generated.Nominals (SubjectKind (..), subjectKindText)
 
 newtype SubjectRef = SubjectRef Text
   deriving stock (Eq, Ord, Show)
+
+instance CanonicalTypeName SubjectRef where
+  canonicalTypeName _ = "mondo.SubjectRef.v1"
 
 parseSubjectRef :: Text -> Maybe SubjectRef
 parseSubjectRef raw

@@ -110,3 +110,13 @@ stateDiagram-v2
     InvitationExpiredState --> InvitationExpiredState : ExpireInvitation / ε<br/>u: (keep)<br/>g: ExpireInvitation
     InvitationExpiredState --> InvitationExpiredState : ExpireInvitationOnClose / ε<br/>u: (keep)<br/>g: ExpireInvitationOnClose
 ```
+
+## Response
+
+```mermaid
+stateDiagram-v2
+    [*] --> ResponseMissing
+    ResponseMissing --> ResponseInProgress : OpenResponse / ResponseOpened<br/>u: (keep)<br/>g: (OpenResponse &amp;&amp; OpenResponse.revisionNumber ＞ 0)
+    ResponseMissing --> ResponseMissing : OpenResponse / ε<br/>u: (keep)<br/>g: (OpenResponse &amp;&amp; OpenResponse.revisionNumber == 0)
+    ResponseInProgress --> ResponseInProgress : OpenResponse / ε<br/>u: (keep)<br/>g: OpenResponse
+```

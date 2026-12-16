@@ -33,3 +33,8 @@ mapped structural value InstrumentDeadline {
   fixtures = "Mondo.Bindings.deadlineFixtures"
   wire Optional Time
 }
+
+id ResponseId prefix=response
+
+enum RespondentKind { PersonRespondent=person AgentRespondent=agent LinkRespondent=link-holder }
+enum CollectionMode { ViaForm=form ViaApi=api ViaConversation=conversation }

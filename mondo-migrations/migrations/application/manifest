@@ -6,3 +6,4 @@
 0006-store-opaque-timer-targets.sql
 0007-index-invitation-fact-deliveries.sql
 0008-store-invitation-query-view.sql
+0009-reserve-responses-and-store-state.sql
