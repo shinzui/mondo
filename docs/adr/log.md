@@ -1,0 +1,13 @@
+# Bundle Update Log
+
+## 2026-12-16
+
+* **Decision**: Record ADR-3 and the dependency check for the six packages.
+
+
+* **Decision**: Record ADR-2 and the Hackage trial solve for the runtime cohort.
+
+
+* **Adoption**: Adopt ADR-1 in place and preserve its accepted decision and links.
+
+* **Adoption**: Adopt the `architecture-decision-records` profile (`documentation.architectureDecisions`) from https://raw.githubusercontent.com/shinzui/okf-profiles/v0.23.0/package.dhall sha256:a3343fd47e2cc51907ae81ccaec2f3957e048e37545df7ecb0bcac8604d4cab0.

@@ -1,3 +1,17 @@
+---
+type: Architecture Decision Record
+title: Keep structured questioning in one Mondo bounded context
+description: Instrument, Invitation and Response own separate invariants inside one service and one database.
+docId: ADR-1
+status: Accepted
+date: 2026-12-16
+generated:
+  by: process:okf-adoption
+  at: 2026-12-16T12:41:07Z
+timestamp: 2026-12-16T12:41:07Z
+originatingPlan: docs/masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md
+---
+
 # Keep structured questioning in one Mondo bounded context
 
 Accepted on 2026-12-16 for the [invited service](../masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md).

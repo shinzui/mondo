@@ -3,6 +3,40 @@ let Schema =
       https://raw.githubusercontent.com/shinzui/mori-schema/b8e715402b0f2174763590946d4573d32d292ca0/package.dhall
         sha256:04ed841410adb9a6c574b903aa10633127b3f0ba4344a242f434f6482a5f6886
 
+let dependency =
+      \(name : Text) -> \(source : Schema.DependencySource) -> \(scope : Schema.DependencyScope) -> \(bounds : Text) ->
+        Schema.Dependency.WithAugmentation
+          { name = name
+          , extraDocs = [] : List Schema.DocRef.Type
+          , localPathOverride = None Text
+          , kind = None Schema.DependencyKind
+          , source = Some source
+          , scope = Some scope
+          , versionConstraint = Some bounds
+          }
+
+let released =
+      \(name : Text) -> \(bounds : Text) ->
+        dependency name Schema.DependencySource.Hackage Schema.DependencyScope.Regular bounds
+
+let local =
+      \(name : Text) ->
+        dependency name Schema.DependencySource.Local Schema.DependencyScope.Regular "==0.1.0.0"
+
+let testDependency =
+      \(name : Text) -> \(bounds : Text) ->
+        dependency name Schema.DependencySource.Hackage Schema.DependencyScope.Test bounds
+
+let package =
+      \(name : Text) -> \(kind : Schema.PackageType) -> \(dependencies : List Schema.Dependency) ->
+        Schema.Package::{
+        , name = name
+        , path = Some name
+        , type = kind
+        , language = Schema.Language.Haskell
+        , dependencies = dependencies
+        }
+
 in  Schema.Project::{
     , project = Schema.ProjectIdentity::{
       , name = "mondo"
@@ -12,7 +46,7 @@ in  Schema.Project::{
       , language = Schema.Language.Haskell
       , lifecycle = Schema.Lifecycle.Experimental
       , description = Some
-          "Mondo (問答) — typed questions asked of many respondents and the answers they give: instruments, revisions, invitations, and responses for members, agents, customers, and public visitors. An independent project that joins Kikan through a binding. Specification stage."
+          "Mondo (問答) — typed questions asked of many respondents and the answers they give: instruments, revisions, invitations, and responses for members, agents, customers, and public visitors. An independent project that joins Kikan through a binding. Invited API in development."
       , domains = [ "Structured Input", "Surveys", "Forms" ]
       , owners = [ "shinzui" ]
       }
@@ -21,6 +55,63 @@ in  Schema.Project::{
         , name = "mondo"
         , github = Some "shinzui/mondo"
         , localPath = Some "."
+        }
+      ]
+    , packages =
+      [ package "mondo-core" Schema.PackageType.Library
+          [ released "ekmett/lens:lens" ">=5.3 && <5.4" ]
+      , package "mondo-api" Schema.PackageType.Library
+          [ local "mondo-core"
+          , released "ekmett/lens:lens" ">=5.3 && <5.4"
+          , released "haskell-servant/servant:servant" ">=0.20.2 && <0.21"
+          , released "haskell/aeson:aeson" ">=2.2 && <2.4"
+          , released "haskell/bytestring:bytestring" ">=0.12 && <0.13"
+          , released "shinzui/openapi-hs:openapi-hs" ">=5.0 && <5.1"
+          , released "shinzui/servant-health:servant-health" ">=0.1.0.0 && <0.2"
+          , released "shinzui/servant-openapi-hs:servant-openapi-hs" ">=5.1 && <5.2"
+          , testDependency "tasty" ">=1.4 && <1.6"
+          , testDependency "tasty-hunit" ">=0.10 && <0.11"
+          ]
+      , package "mondo-server" Schema.PackageType.Application
+          [ local "mondo-core"
+          , local "mondo-api"
+          , released "haskell-servant/servant:servant-server" ">=0.20.2 && <0.21"
+          , released "shinzui/servant-health:servant-health" ">=0.1.0.0 && <0.2"
+          , released "yesodweb/wai:wai" ">=3.2 && <3.3"
+          , testDependency "tasty" ">=1.4 && <1.6"
+          ]
+      , package "mondo-workers" Schema.PackageType.Worker [ local "mondo-core" ]
+      , package "mondo-migrations" Schema.PackageType.Tool ([] : List Schema.Dependency)
+      , package "mondo-client" Schema.PackageType.Client [ local "mondo-api" ]
+      ]
+    , apis =
+      [ Schema.Api::{
+        , name = "mondo-api"
+        , type = Schema.ApiType.OpenAPI
+        , specPath = "docs/openapi.json"
+        , owner = "mondo-api"
+        , ownerRef = Some Schema.MoriRef::{
+          , namespace = "shinzui"
+          , name = "mondo"
+          , kind = Some Schema.MoriArtifactKind.Package
+          , key = Some "mondo-api"
+          }
+        }
+      ]
+    , okfBundles =
+      [ Schema.OkfBundle::{
+        , name = "adrs"
+        , path = "docs/adr"
+        , okfVersion = "0.2"
+        , profile = Some "docs/adr/profile.dhall"
+        , description = Some "Mondo architecture decisions"
+        }
+      , Schema.OkfBundle::{
+        , name = "friction-log"
+        , path = "docs/friction-log"
+        , okfVersion = "0.2"
+        , profile = Some "docs/friction-log/profile.dhall"
+        , description = Some "Friction met while implementing plans"
         }
       ]
     , docs =

@@ -77,3 +77,15 @@ fixture-load $target $name="bootstrap":
 
 fixture-with $name="bootstrap":
     bash scripts/keiro-test-env db with --fixture "$name" -- bash -euo pipefail -c 'value=$(psql -X -tAc "SELECT value FROM hinagata_bootstrap.marker WHERE id = 1"); test "$value" = ready; printf "%s\n" "$value"'
+
+ports-boundary-check:
+    scripts/check-ports-boundary.sh
+
+okf-check:
+    okf validate docs/adr --strict --profile docs/adr/profile.dhall --profile-enforce --log-enforce
+    okf validate docs/friction-log --strict --profile docs/friction-log/profile.dhall --profile-enforce --log-enforce
+
+fmt-check:
+    nix build ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).treefmt" --no-link --no-write-lock-file
+
+check: ports-boundary-check keiro-check build test openapi-check test-tools api-validate api-render fixture-plan fmt-check okf-check

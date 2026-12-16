@@ -447,8 +447,8 @@ below.
 
 EP-1 is in progress. The bounded-context review and Seihou preview preceded generation.
 
-EP-2 awaits EP-1 and owner review of the provisional tenancy and identity choices. No
-implementation or runtime compliance is claimed.
+EP-2 awaits EP-1 acceptance. The owner approved single-organization deployments
+and operator-configured API tokens with optional agent delegation on 2026-12-16.
 
 Three gates span the initiative.
 
@@ -515,18 +515,18 @@ These findings from research on 2026-12-16 affect more than one child plan.
   does not.
   Date: 2026-12-16
 
-- Decision (provisional, open decision 7): Alone, a caller authenticates with an API token
+- Decision (owner-approved for the invited service, open decision 7): Alone, a caller authenticates with an API token
   the operator configures. A token names a subject, says whether it is a person or an agent,
   and may name the person an agent acts for.
   Rationale: The specification's section 14 already names API tokens for the standalone
-  column. The port is fixed; only the adapter is provisional.
+  column. The adapter implements the standalone identity port.
   Date: 2026-12-16
 
-- Decision (provisional, open decision 8): One deployment serves one organization. No stream
+- Decision (owner-approved for the invited service, open decision 8): One deployment serves one organization. No stream
   name, table, or route carries a tenant key.
   Rationale: The specification describes a standalone deployment as Mondo and its database.
-  This is the answer that is hardest to change later, so EP-2 must not start until the owner
-  has seen it.
+  A tenant key would run through stream names, tables and routes. The owner approved
+  the single-organization model before EP-2.
   Date: 2026-12-16
 
 - Decision (provisional, open decision 1): The identity policy type has three values, and
