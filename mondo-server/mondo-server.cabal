@@ -37,14 +37,21 @@ library
   hs-source-dirs: src
   exposed-modules:
     Mondo.Server.App
+    Mondo.Server.Boot
+    Mondo.Server.Config
 
   build-depends:
     base >=4.21 && <4.22,
     mondo-api ==0.1.0.0,
     mondo-core ==0.1.0.0,
+    pg-migrate ^>=1.2.0.0,
     servant-health >=0.1.0.0 && <0.2,
     servant-server >=0.20.2 && <0.21,
+    settei ^>=0.3.0.0,
+    text >=2.1 && <2.2,
+    unix >=2.8 && <2.9,
     wai >=3.2 && <3.3,
+    warp >=3.4 && <3.5,
 
 test-suite mondo-server-health
   import: warnings, shared
@@ -61,3 +68,16 @@ test-suite mondo-server-health
     mondo-server ==0.1.0.0,
     servant-health:testkit >=0.1.0.0 && <0.2,
     tasty >=1.4 && <1.6,
+
+executable mondo-server
+  import: warnings, shared
+  hs-source-dirs: app
+  main-is: Main.hs
+  ghc-options:
+    -threaded
+    -rtsopts
+
+  build-depends:
+    base,
+    mondo-migrations,
+    mondo-server,

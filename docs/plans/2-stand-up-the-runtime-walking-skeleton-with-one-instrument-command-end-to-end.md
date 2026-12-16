@@ -65,9 +65,12 @@ how a write becomes a row that a query returns.
       Bare invocation stopped with a usage error. The isolated migration suite
       confirmed schema ownership and refused a mismatched checksum. Editing SQL
       in a disposable checkout also changed the checksum printed by the rebuilt CLI.
-- [ ] M3: Configuration resolves through Settei with working diagnostics, and both
-      executables acquire the store, validate the event stream and the projection catalog,
-      and refuse to start when a migration is missing.
+- [x] M3 (2026-12-16): The server and worker resolved configuration and shared one
+      catalog contract. On an isolated empty database both refused startup and
+      named pending migrations. On migrated PostgreSQL the server reported ready
+      and returned 503 while draining. Static configuration description skipped
+      a missing YAML file, explanation redacted secrets, and checking an unknown
+      key returned exit 4. The full repository check and repeated scaffold passed.
 - [ ] M4: `POST /instruments` and `GET /instruments/{id}` work for an authenticated caller
       through the receipt seam, and fifty concurrent copies of one request create one
       instrument.

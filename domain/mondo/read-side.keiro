@@ -1,0 +1,76 @@
+language keiro-dsl 6
+context mondo
+
+target instrument_state {
+  schema = "mondo"
+  table = "instrument_state"
+  reset = clear
+}
+
+rebuild-group instrument_authority {
+  targets = [ instrument_state ]
+  order = [ instrument_state ]
+}
+
+projection-owner instrument_state_writer {
+  source = aggregate Instrument
+  delivery = inline
+  group = instrument_authority
+  targets = [ instrument_state ]
+  order = 10
+  replay = explicit
+}
+
+readmodel instrument_state_lookup {
+  columns {
+    instrument_id text required
+    owner_subject text required
+    identity_policy text required
+  }
+  version = 1
+  shape = "fnv1a:c3aa87cff9317a5a"
+  freshness = immediate
+  group = instrument_authority
+  targets = [ instrument_state ]
+}
+
+target instruments {
+  schema = "mondo"
+  table = "instruments"
+  reset = clear
+}
+
+rebuild-group instrument_views {
+  targets = [ instruments ]
+  order = [ instruments ]
+}
+
+projection-owner instrument_writer {
+  source = aggregate Instrument
+  delivery = subscription
+  group = instrument_views
+  targets = [ instruments ]
+  order = 20
+  subscription = "mondo-instrument-projection"
+  dedup = "mondo-instrument-projection-v1"
+  checkpoint-on-missing = from-beginning
+  replay = explicit
+}
+
+readmodel instrument_view {
+  columns {
+    instrument_id text required
+    owner_subject text required
+    drafter_subject text required
+    drafter_kind text required
+    title text required
+    identity_policy text required
+    state text required
+    created_at timestamptz required
+  }
+  version = 1
+  shape = "fnv1a:d75c7010518da867"
+  freshness = wait-for-head category "instrument"
+  group = instrument_views
+  targets = [ instruments ]
+}

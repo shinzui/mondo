@@ -20,6 +20,7 @@ other-modules:
     Mondo.Generated.NominalProjections
     Mondo.Generated.Nominals
     Mondo.Generated.Nominals.Internal
+    Mondo.Generated.ProjectionCatalog
     Mondo.Generated.ReplayAudit
     Mondo.Instrument.BehaviorHoles
     Mondo.Instrument.Generated.BehaviorContract
@@ -29,13 +30,24 @@ other-modules:
     Mondo.Instrument.Generated.Harness
     Mondo.Instrument.Generated.Projection
     Mondo.Instrument.Generated.Transducer
+    Mondo.InstrumentStateLookup.Generated.ReadModel
+    Mondo.InstrumentStateLookup.Generated.ReadModelHarness
+    Mondo.InstrumentStateLookup.Generated.ReadModelTable
+    Mondo.InstrumentStateLookup.ReadModelHoles
+    Mondo.InstrumentView.Generated.ReadModel
+    Mondo.InstrumentView.Generated.ReadModelHarness
+    Mondo.InstrumentView.Generated.ReadModelTable
+    Mondo.InstrumentView.ReadModelHoles
+    Mondo.ProjectionCatalog.ProjectionCatalogHoles
 
 build-depends:
     , aeson
     , base
     , effectful-core
+    , hasql-transaction
     , keiki
     , keiro
+    , kiroku-store
     , mondo-core
     , text
     , time

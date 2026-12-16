@@ -16,9 +16,10 @@ import Keiki.Core (RegFile)
 import Keiro.EventStream (EventStream (..))
 import Keiro.Inspection.Aggregate (AggregateInspectors, SomeAggregateInspector (..), aggregateInspector, displayViaStateCodec)
 import Keiro.Inspection.Aggregate qualified
-import Keiro.Projection.Catalog (ValidatedProjectionCatalog, Validation (..), emptyProjectionCatalog, validateProjectionCatalog)
+import Keiro.Projection.Catalog (ValidatedProjectionCatalog)
 import Keiro.ReplayAudit (SomeAuditTarget)
 import Keiro.Stream (categoryText)
+import Mondo.Generated.ProjectionCatalog (validatedProjectionCatalog)
 import Mondo.Generated.ReplayAudit (auditTargets)
 import Mondo.Instrument.Generated.EventStream qualified as Instrument
 
@@ -36,9 +37,7 @@ inspectionAuditTargets :: [SomeAuditTarget]
 inspectionAuditTargets = auditTargets
 
 inspectionProjectionCatalog :: ValidatedProjectionCatalog
-inspectionProjectionCatalog = case validateProjectionCatalog emptyProjectionCatalog of
-  Success catalog -> catalog
-  Failure diagnostics -> error ("keiro-dsl generated an invalid empty projection catalog: " <> show diagnostics)
+inspectionProjectionCatalog = validatedProjectionCatalog
 
 -- The aggregate's own state codec when its definition declares one (snapshot
 -- aggregates), otherwise the vertex label.

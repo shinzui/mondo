@@ -6,8 +6,10 @@ module-root: (none)
 layout: collocated
 naming-edition idiomatic-v2
 member mondo/instrument.keiro
+member mondo/read-side.keiro
 member mondo/shared.keiro
 source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/instrument.keiro","sourceForm":"declared"}
+source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/read-side.keiro","sourceForm":"declared"}
 source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/shared.keiro","sourceForm":"declared"}
 semantic-contract {"languageSupport":"stable","languageVersion":6,"runtimeSemantics":"keiro-dsl/runtime-semantics/5"}
 module {"kind":"generated","path":"Mondo/Generated/BehaviorSourceMap.hs","roleFamily":"BehaviorSourceMap","roleOwnerKind":"context","roleOwnerName":"context mondo behavior source map"}
@@ -16,6 +18,8 @@ module {"kind":"generated","path":"Mondo/Generated/Nominals/Internal.hs","roleFa
 module {"kind":"generated","path":"Mondo/Generated/NominalProjections.hs","roleFamily":"NominalProjections","roleOwnerKind":"context","roleOwnerName":"context mondo nominal scalar projection facade"}
 module {"kind":"hole","path":"Mondo/Bindings.hs","roleFamily":"Bindings","roleOwnerKind":"consumer","roleOwnerName":"consumer binding skeleton Mondo.Bindings"}
 module {"kind":"generated","path":"Mondo/Generated/ReplayAudit.hs","roleFamily":"ReplayAudit","roleOwnerKind":"context","roleOwnerName":"context mondo replay-audit assembly"}
+module {"kind":"generated","path":"Mondo/Generated/ProjectionCatalog.hs","roleFamily":"ProjectionCatalog","roleOwnerKind":"projection-catalog","roleOwnerName":"projection-catalog mondo"}
+module {"kind":"hole","path":"Mondo/ProjectionCatalog/ProjectionCatalogHoles.hs","roleFamily":"ProjectionCatalogHoles","roleOwnerKind":"projection-catalog","roleOwnerName":"projection-catalog mondo"}
 module {"kind":"generated","path":"Mondo/Generated/Inspection.hs","roleFamily":"Inspection","roleOwnerKind":"context","roleOwnerName":"context mondo inspection catalog"}
 module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Domain.hs","roleFamily":"Domain","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
 module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Codec.hs","roleFamily":"Codec","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
@@ -25,6 +29,14 @@ module {"kind":"hole","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/
 module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/EventStream.hs","roleFamily":"EventStream","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
 module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Projection.hs","roleFamily":"Projection","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
 module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Harness.hs","roleFamily":"Harness","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentStateLookup/Generated/ReadModelTable.hs","roleFamily":"ReadModelTable","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_state_lookup (line 72)"}
+module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentStateLookup/Generated/ReadModel.hs","roleFamily":"ReadModel","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_state_lookup (line 72)"}
+module {"kind":"hole","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentStateLookup/ReadModelHoles.hs","roleFamily":"ReadModelHoles","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_state_lookup (line 72)"}
+module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentStateLookup/Generated/ReadModelHarness.hs","roleFamily":"ReadModelHarness","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_state_lookup (line 72)"}
+module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentView/Generated/ReadModelTable.hs","roleFamily":"ReadModelTable","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_view (line 108)"}
+module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentView/Generated/ReadModel.hs","roleFamily":"ReadModel","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_view (line 108)"}
+module {"kind":"hole","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentView/ReadModelHoles.hs","roleFamily":"ReadModelHoles","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_view (line 108)"}
+module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentView/Generated/ReadModelHarness.hs","roleFamily":"ReadModelHarness","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_view (line 108)"}
 module {"kind":"generated","path":"Mondo/Generated/Conformance.hs","roleFamily":"Conformance","roleOwnerKind":"context","roleOwnerName":"context mondo service conformance facade"}
 nominal-mapping {"bindingSymbol":"Mondo.Bindings.instrumentTitleBinding","bindingVersion":"1","canonicalType":"mondo.InstrumentTitle.v1","category":"scalar","fixtureSymbol":"Mondo.Bindings.instrumentTitleFixtures","initialSymbol":null,"mode":"nominal","module":"Mondo.Instrument.Title","package":"mondo-core","representation":"Text","schema":1,"specName":"InstrumentTitle","type":"InstrumentTitle"}
 nominal-mapping {"bindingSymbol":"Mondo.Bindings.subjectRefBinding","bindingVersion":"1","canonicalType":"mondo.SubjectRef.v1","category":"scalar","fixtureSymbol":"Mondo.Bindings.subjectRefFixtures","initialSymbol":null,"mode":"nominal","module":"Mondo.Subject","package":"mondo-core","representation":"Text","schema":1,"specName":"SubjectRef","type":"SubjectRef"}
@@ -43,4 +55,20 @@ binding {"kind":"fixtures","mappedName":"SubjectRef","module":"Mondo.Bindings","
 behavior {"aggregate":"Instrument","command":"CreateInstrument","evidence":"generated-authoritative","key":"behavior-v1-34f95b08d6c69f1d","kind":"live-transition","outputs":[],"owner":"mondo/instrument.keiro","source":"Missing"}
 behavior {"aggregate":"Instrument","command":"CreateInstrument","evidence":"generated-authoritative","key":"behavior-v1-84a053b566bea44a","kind":"live-transition","outputs":[{"command":"CreateInstrument","ownership":"generated-command-identity"}],"owner":"mondo/instrument.keiro","source":"Missing"}
 behavior {"aggregate":"Instrument","command":"CreateInstrument","evidence":"generated-authoritative","key":"behavior-v1-e84c5172efff895d","kind":"live-transition","outputs":[],"owner":"mondo/instrument.keiro","source":"Draft"}
+projection-catalog-fact cursor|instrument_state_lookup|none|72
+projection-catalog-fact cursor|instrument_view|mondo-instrument-projection|108
+projection-catalog-fact delivery|instrument_state_writer|inline|63
+projection-catalog-fact delivery|instrument_writer|subscription|96
+projection-catalog-fact freshness|instrument_state_lookup|immediate|72
+projection-catalog-fact freshness|instrument_view|wait-for-head:category:instrument|108
+projection-catalog-fact group|instrument_authority|instrument_state|instrument_state|58
+projection-catalog-fact group|instrument_views|instruments|instruments|91
+projection-catalog-fact owner|instrument_state_writer|aggregate:Instrument|instrument_authority|instrument_state|10||||explicit|63
+projection-catalog-fact owner|instrument_writer|aggregate:Instrument|instrument_views|instruments|20|mondo-instrument-projection|mondo-instrument-projection-v1|from-beginning|explicit|96
+projection-catalog-fact query|instrument_state_lookup|instrument_authority|instrument_state|instrument_state|72
+projection-catalog-fact query|instrument_view|instrument_views|instruments|instruments|108
+projection-catalog-fact supply|instrument_state_lookup|instrument_state_writer|instrument_authority|instrument_state|72|63
+projection-catalog-fact supply|instrument_view|instrument_writer|instrument_views|instruments|108|96
+projection-catalog-fact target|instrument_state|mondo|instrument_state|clear||52
+projection-catalog-fact target|instruments|mondo|instruments|clear||85
 semantic-impact {"declarations":[],"mappedSurfaceEvidenceVersion":1,"serviceInventory":[]}

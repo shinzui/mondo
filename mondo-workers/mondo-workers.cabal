@@ -35,8 +35,25 @@ library
   import: warnings, shared
   hs-source-dirs: src
   exposed-modules:
+    Mondo.Workers.Boot
+    Mondo.Workers.Config
     Mondo.Workers.Registry
 
   build-depends:
     base >=4.21 && <4.22,
     mondo-core ==0.1.0.0,
+    pg-migrate ^>=1.2.0.0,
+    unix >=2.8 && <2.9,
+
+executable mondo-worker
+  import: warnings, shared
+  hs-source-dirs: app
+  main-is: Main.hs
+  ghc-options:
+    -threaded
+    -rtsopts
+
+  build-depends:
+    base,
+    mondo-migrations,
+    mondo-workers,

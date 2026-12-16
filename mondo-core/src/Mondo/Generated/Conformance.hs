@@ -6,6 +6,8 @@ module Mondo.Generated.Conformance
   ) where
 
 import Mondo.Instrument.Generated.Harness qualified as Instrument
+import Mondo.InstrumentStateLookup.Generated.ReadModelHarness qualified as InstrumentStateLookup
+import Mondo.InstrumentView.Generated.ReadModelHarness qualified as InstrumentView
 import Mondo.Instrument.Generated.BehaviorContract qualified as InstrumentBehaviorContract
 import Mondo.Instrument.BehaviorHoles qualified as InstrumentBehaviorHoles
 import Data.Text qualified as Text
@@ -14,6 +16,8 @@ runServiceConformanceChecks :: IO [(String, Bool)]
 runServiceConformanceChecks =
   pure (
     [("aggregate/Instrument/" <> fact, passed) | (fact, passed) <- Instrument.harnessAssertions]
+    <> [("readmodel/instrument_state_lookup/" <> fact, passed) | (fact, passed) <- InstrumentStateLookup.readModelFactResults]
+    <> [("readmodel/instrument_view/" <> fact, passed) | (fact, passed) <- InstrumentView.readModelFactResults]
   )
 
 serviceConformanceFacts :: [(String, String)]

@@ -2,6 +2,9 @@
 
 ## 2026-12-16
 
+* **Decision**: Record ADR-6 for the Instrument projection owners and rebuild groups.
+
+
 * **Decision**: Record ADR-5 and supersede ADR-2 with the compatible Effectful releases.
 
 

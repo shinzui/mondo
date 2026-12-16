@@ -1,0 +1,193 @@
+module Mondo.App.Settings
+  ( SecretText,
+    revealSecret,
+    Limits (..),
+    Settings (..),
+    settingsConfig,
+    settingsValidators,
+    environmentKeys,
+    keyOf,
+    loadSettings,
+  )
+where
+
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.IO qualified as Text
+import Options.Applicative qualified as Options
+import Settei
+import Settei.Env
+import Settei.Kubernetes qualified as Kubernetes
+import Settei.Optparse
+import Settei.Yaml qualified as Yaml
+import System.Exit qualified as Exit
+import System.IO (stderr)
+
+newtype SecretText = SecretText Text
+
+revealSecret :: SecretText -> Text
+revealSecret (SecretText value) = value
+
+data Limits = Limits
+  { questions :: !Int,
+    options :: !Int,
+    textAnswerCharacters :: !Int,
+    audience :: !Int,
+    requestBytes :: !Int
+  }
+  deriving stock (Eq, Show)
+
+data Settings = Settings
+  { databaseUrl :: !SecretText,
+    poolSize :: !Int,
+    schema :: !Text,
+    telemetryEndpoint :: !(Maybe Text),
+    receiptKey :: !SecretText,
+    receiptHours :: !Int,
+    viewWaitMillis :: !Int,
+    limits :: !Limits
+  }
+
+settingsConfig :: Config Settings
+settingsConfig =
+  Settings
+    <$> secret "database.url" "PostgreSQL connection URL"
+    <*> defaultSetting "database.pool-size" "Database pool connections" boundedIntegralDecoder 8
+    <*> defaultSetting "database.schema" "Application-owned PostgreSQL schema" textDecoder "mondo"
+    <*> optional (publicSetting (keyOf "telemetry.endpoint") "OTLP HTTP endpoint" textDecoder)
+    <*> secret "receipts.fingerprint-key" "Secret used to fingerprint command input"
+    <*> defaultSetting "receipts.hours" "Hours to retain accepted command receipts" boundedIntegralDecoder 24
+    <*> defaultSetting "query.wait-ms" "Maximum wait for the view after an append" boundedIntegralDecoder 1000
+    <*> ( Limits
+            <$> defaultSetting "limits.questions" "Questions in a revision" boundedIntegralDecoder 200
+            <*> defaultSetting "limits.options" "Options in one closed question" boundedIntegralDecoder 100
+            <*> defaultSetting "limits.text-characters" "Characters in one text answer" boundedIntegralDecoder 10000
+            <*> defaultSetting "limits.audience" "Subjects in an issuance request" boundedIntegralDecoder 1000
+            <*> defaultSetting "limits.request-bytes" "Bytes in an HTTP request body" boundedIntegralDecoder 1048576
+        )
+
+settingsValidators :: (a -> Settings) -> [Validator a]
+settingsValidators project =
+  [ check
+      (InvariantRule "database-credentials")
+      [keyOf "database.url"]
+      "Provide an explicit, non-empty PostgreSQL connection string."
+      (not . Text.null . Text.strip . revealSecret . (.databaseUrl) . project),
+    check
+      (InvariantRule "owned-schema")
+      [keyOf "database.schema"]
+      "The migrations own the mondo schema."
+      ((== "mondo") . (.schema) . project),
+    check
+      (InvariantRule "receipt-key-length")
+      [keyOf "receipts.fingerprint-key"]
+      "Configure a fingerprint key of at least 32 characters."
+      ((>= 32) . Text.length . revealSecret . (.receiptKey) . project),
+    check
+      (InvariantRule "positive-limits")
+      (map keyOf positiveKeys)
+      "The pool size, wait, retry window and limits must be positive."
+      ( \input ->
+          let settings = project input
+              limits = settings.limits
+           in all
+                (> 0)
+                [ settings.poolSize,
+                  settings.receiptHours,
+                  settings.viewWaitMillis,
+                  limits.questions,
+                  limits.options,
+                  limits.textAnswerCharacters,
+                  limits.audience,
+                  limits.requestBytes
+                ]
+      )
+  ]
+  where
+    positiveKeys =
+      [ "database.pool-size",
+        "receipts.hours",
+        "query.wait-ms",
+        "limits.questions",
+        "limits.options",
+        "limits.text-characters",
+        "limits.audience",
+        "limits.request-bytes"
+      ]
+
+secret :: Text -> Text -> Config SecretText
+secret name description = required (secretSetting (keyOf name) description (SecretText <$> textDecoder))
+
+defaultSetting :: Text -> Text -> Decoder a -> a -> Config a
+defaultSetting name description decoder value =
+  withDefault (publicSetting (keyOf name) description decoder) (constantDefault (RuleName name) description value)
+
+keyOf :: Text -> Key
+keyOf = either (error . show) id . parseKey
+
+environmentKeys :: [(Text, Text)]
+environmentKeys =
+  [ ("DATABASE_URL", "database.url"),
+    ("MONDO_DATABASE_POOL_SIZE", "database.pool-size"),
+    ("MONDO_SCHEMA", "database.schema"),
+    ("OTEL_EXPORTER_OTLP_ENDPOINT", "telemetry.endpoint"),
+    ("MONDO_RECEIPT_FINGERPRINT_KEY", "receipts.fingerprint-key"),
+    ("MONDO_RECEIPT_HOURS", "receipts.hours"),
+    ("MONDO_QUERY_WAIT_MS", "query.wait-ms"),
+    ("MONDO_LIMIT_QUESTIONS", "limits.questions"),
+    ("MONDO_LIMIT_OPTIONS", "limits.options"),
+    ("MONDO_LIMIT_TEXT_CHARACTERS", "limits.text-characters"),
+    ("MONDO_LIMIT_AUDIENCE", "limits.audience"),
+    ("MONDO_LIMIT_REQUEST_BYTES", "limits.request-bytes")
+  ]
+
+loadSettings :: String -> Config a -> [Validator a] -> [(Text, Text)] -> IO (Maybe a)
+loadSettings description config rules envKeys = do
+  (options, secretDirectories) <- Options.execParser parser
+  let env =
+        either (error . Text.unpack . renderEnvErrorsText) id $
+          bindings [binding (EnvName name) (keyOf key) | (name, key) <- envKeys]
+      contract = deploymentContract (ContractInputs (inputBindings env) [] Nothing) config
+  case prepareDiagnostic options.diagnosticMode (describe config) (Just contract) of
+    DiagnosticRendered output -> Text.putStr output >> pure Nothing
+    DiagnosticRejected message -> failWith 4 message
+    DiagnosticNeedsRuntime mode -> do
+      files <- traverse loadYaml options.configPaths
+      mounted <- traverse loadSecrets secretDirectories
+      environment <- readEnvironmentSource env
+      let sources = files <> mounted <> cliSources "command line" options.overrides <> [environment]
+          result = resolve (ResolveOptions RejectUnknownKeys) sources config
+          validation = either (error . Text.unpack . renderValidatorErrorsText) id (validators config rules)
+      case validatedDiagnostic mode (validate validation result) of
+        DiagnosticFailure message -> failWith 4 message
+        DiagnosticOutput output -> Text.putStr output >> pure Nothing
+        DiagnosticContinue settings -> pure (Just settings)
+  where
+    parser =
+      Options.info
+        (((,) <$> setteiOptions <*> Options.many secretsOption) Options.<**> Options.helper)
+        (Options.fullDesc <> Options.failureCode 2 <> Options.progDesc description)
+
+    secretsOption =
+      Options.strOption (Options.long "secrets-dir" <> Options.metavar "DIR" <> Options.help "Read mounted database and receipt secrets")
+
+loadYaml :: FilePath -> IO Source
+loadYaml file = do
+  result <- Yaml.readYamlSource (Yaml.yamlSourceOptions "Mondo configuration") file
+  either (failWith 3 . const "Unable to read a YAML configuration source.") pure result
+
+loadSecrets :: FilePath -> IO Source
+loadSecrets directory = do
+  let reference = kubernetesRef SecretObject Nothing "mondo-runtime" Nothing
+      options = Kubernetes.mountedDirectoryOptions "Mondo runtime secrets" reference
+      keys =
+        either (error . Text.unpack . Kubernetes.renderKubernetesErrorsText) id $
+          Kubernetes.fileBindings
+            [ Kubernetes.fileBinding "database-url" (keyOf "database.url"),
+              Kubernetes.fileBinding "receipt-fingerprint-key" (keyOf "receipts.fingerprint-key")
+            ]
+  result <- Kubernetes.readMountedDirectorySource options keys directory
+  either (failWith 3 . const "Unable to read a mounted Mondo secret source.") pure result
+
+failWith :: Int -> Text -> IO a
+failWith code message = Text.hPutStrLn stderr message >> Exit.exitWith (Exit.ExitFailure code)
