@@ -1,0 +1,8 @@
+rei {
+  create {
+    default-parent intention_01m9yktkcqeeha0t7qkz1x47dn
+    title-prefix 問答
+    default-context 私的
+    default-category "個人/施策"
+  }
+}
