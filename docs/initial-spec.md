@@ -1,7 +1,7 @@
 ---
 title: "Mondo (問答) — Initial Specification"
 type: service-spec
-status: initial specification; independent project decided; boundary proposed; implementation pending
+status: initial specification; independent project and runtime decided; boundary proposed; implementation pending
 canonical: mori://shinzui/mondo/docs/initial-spec
 ---
 
@@ -18,13 +18,15 @@ This document was drafted on 2026-12-16. It specifies intended behavior. No runt
 storage, or integration exists. Names written in `code` are provisional until a plan in this
 repository ratifies them.
 
-Two things are decided. The project owner decided both on 2026-12-16, and
-`mori://shinzui/kikan/okf/research/concepts/RES-8` records them:
+Three things are decided. The project owner decided all three on 2026-12-16, and
+`mori://shinzui/kikan/okf/research/concepts/RES-8` records the first two:
 
 - Mondo is an independent project. Its core has no Kikan dependency, and it joins the Kikan
   platform (`mori://shinzui/kikan`) through a binding (section 14).
 - A decision that chooses the next question runs on `mori://shinzui/shikumi`, linked
   in-process (section 8).
+- Mondo is built on the Keiro runtime, `mori://shinzui/keiro` on `mori://shinzui/kiroku`
+  (section 17).
 
 Everything else here is a proposal. Kikan has not accepted the boundary in section 2, and
 section 16 lists the decisions that are still open.
@@ -267,6 +269,9 @@ they were.
   access to the store can undo a confidential policy, the text says so.
 - Under the confidential and anonymous policies, no published fact, no measurement, and no
   read that leaves Mondo carries a respondent's identity together with an answer.
+- Under the confidential policy, the record that a respondent submitted and the record of
+  what was answered cannot be joined inside the store either: not by an identifier, not by
+  their order, and not by their times (section 17.3).
 - An instrument has a minimum group size. A count or a breakdown for a smaller group is
   withheld from results, from a program's read, and from published facts.
 - An instrument states whether free-text answers may be quoted to a reader of results under
@@ -284,6 +289,7 @@ a write, so the boundary is narrow.
 - The public endpoint is a separate origin. It receives no session cookies. It offers two
   operations, reading the form and submitting it, and no read of any response or result.
 - Limits on rate, size, and number of fields apply before storage and before any other work.
+  A refused submission creates nothing in the store (section 17.4).
   A caller over a limit gets the same refusal whether or not the instrument exists.
 - A submission carries an idempotency key. A replay is recorded once.
 - A submission that fails the automation check is dropped and counted. It becomes no response
@@ -360,7 +366,7 @@ budget is spent.
   period is then the only removal, and the policy text says so.
 - Responses hold personal data. Errors and logs never contain an answer.
 
-How erasure reaches Mondo, and how a response is removed from an event-sourced store, are open
+Section 17.2 says how a response is removed from the store. How erasure reaches Mondo is open
 (section 16).
 
 ## 14. Ports and the Kikan binding
@@ -431,14 +437,16 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
 
 ## 16. Open decisions
 
-1. **Confidentiality.** How answers are stored with no readable link to the respondent while
-   Mondo still knows who has submitted, what an operator can learn, and what a confidential
-   response may publish into Kikan. Kikan has no rule for the last.
+1. **Confidentiality.** How answers are stored with no readable link to the respondent, on a
+   log that keeps order and time (section 17.3), while Mondo still knows who has submitted
+   and a respondent can still resume; what an operator can learn; and what a confidential
+   response may publish into Kikan. Kikan has no rule for the last. No confidential
+   instrument is built before this is settled.
 2. **The public boundary.** The automation check and what it costs a visitor's privacy, the
    limits, and whether a visitor's submission may ever cause a model call.
-3. **Erasure and withdrawal.** How erasure reaches Mondo, alone and in Kikan, and how a
-   response is removed from an event-sourced store. Kikan's request is
-   `mori://shinzui/kikan/okf/improvement-requests/concepts/IR-21`.
+3. **Erasure and withdrawal.** How erasure reaches Mondo, alone and in Kikan. Kikan's request
+   is `mori://shinzui/kikan/okf/improvement-requests/concepts/IR-21`. Section 17.2 settles how
+   a response is removed once the request arrives.
 4. **References.** The canonical reference to an instrument, a revision, and a response. Mondo
    introduces no private scheme. A scheme in Kikan's shared vocabulary needs Kikan's approval.
 5. **One service or two.** Whether the public endpoint is a second deployable of one service
@@ -460,9 +468,82 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
 
 ## 17. Implementation shape
 
-Nothing is decided beyond section 1. Linking Shikumi in-process implies Haskell. The expected
-shape is an event-sourced service on `mori://shinzui/keiro` and `mori://shinzui/kiroku`, the
-runtime its siblings use, which is a library and not a Kikan binding. The expected packages are
-a domain core, an API contract, a server, workers, a client, migrations, a separate executable
-for the public endpoint, and the Kikan binding. This repository records the actual choices in
-its own plans and decision records.
+### 17.1 Runtime
+
+Mondo is a Haskell service on the Keiro runtime: `mori://shinzui/keiro`, an event-sourcing
+framework and workflow engine, over the `mori://shinzui/kiroku` event store in PostgreSQL.
+Linking Shikumi in-process already implied Haskell.
+
+Keiro is a library under the BSD 3-Clause license. It is not a running service and not a Kikan
+binding, so building on it keeps the core free of Kikan (section 14). Jinmyaku specifies its
+standalone core on the same runtime (`mori://shinzui/jinmyaku/docs/initial-spec`, section 9).
+
+The runtime supplies what several sections require. Each capability below is shipped and
+marked experimental. Versions are chosen from current releases when implementation starts.
+
+| Need | Section | Keiro capability |
+|---|---|---|
+| A command applied once, against the current state | 11 | The transactional command cycle, `mori://shinzui/keiro/okf/capabilities/concepts/CAP-3` |
+| A fact recorded durably with the change that caused it, and delivered with retries | 12 | The transactional outbox, `mori://shinzui/keiro/okf/capabilities/concepts/CAP-9` |
+| Deadlines, expiry, and retention periods | 6, 7, 13 | Durable timers, `mori://shinzui/keiro/okf/capabilities/concepts/CAP-7` |
+| An erasure request from another service, handled once | 13 | The idempotent inbox, `mori://shinzui/keiro/okf/capabilities/concepts/CAP-10` |
+| Progress and counts for each question | 11 | Registered read models, `mori://shinzui/keiro/okf/capabilities/concepts/CAP-5` |
+
+### 17.2 Streams and removal
+
+An append-only log does not forget on its own. Section 13 requires that a response past its
+retention period, a withdrawn response, and an erased person's responses are removed and not
+hidden. Three rules make that possible.
+
+1. **Each response is its own stream.** Anything that must be removable alone has a stream of
+   its own. How instruments and invitations are divided into streams is an implementation
+   decision.
+2. **A response is removed by a hard delete of its stream.** Kiroku's
+   `Kiroku.Store.Lifecycle.hardDeleteStream` purges the events a stream owns
+   (`mori://shinzui/kiroku/okf/capabilities/concepts/CAP-8`, shipped and marked experimental).
+   It removes only events that no other stream links, so no other stream links or copies an
+   answer. A response stream takes no snapshot, or its snapshot is removed with it.
+3. **Removal is a routine that can be resumed.** Kiroku refuses a hard delete while a
+   history-retention lease is active, for example while a projection replays
+   (`mori://shinzui/kiroku/okf/capabilities/concepts/CAP-21`). The routine first makes the data
+   invisible to every query, then removes every row derived from the response and corrects the
+   counts, then deletes the streams from a worklist. It can be run again after an interruption,
+   and it leaves an audit row that names no removed data.
+
+Shiori set this pattern on the same runtime in `mori://shinzui/shiori/okf/adrs/concepts/ADR-7`,
+and verified that afterwards no row of a Kiroku or Keiro table held the erased text. Mondo
+follows it.
+
+Whether a partial save is an event or a row beside the stream is an implementation decision.
+Either way it is removed with the response.
+
+### 17.3 Confidentiality on an ordered log
+
+An event store keeps a position and a time for every event, and the runtime keeps correlation
+identifiers, source-event identity, and trace context beside them. Under the confidential
+policy each of these is a second channel. If the event that marks an invitation as answered
+and the events that hold the answers are written together, anyone who can read the store can
+pair them and undo the policy.
+
+For a confidential instrument the two records therefore:
+
+- share no identifier, including a request key, a correlation identifier, and a trace context;
+- are not written in one transaction;
+- cannot be paired by their positions in the log or by their times.
+
+How this is done is open decision 1. Delaying or batching one of the two writes, and a token
+that only the respondent holds, are candidates. The attributed policy has nothing to keep
+apart, and the anonymous policy records no respondent at all.
+
+### 17.4 The public endpoint
+
+The public endpoint is a separate executable. It applies the limits and the automation check
+of section 10 before it issues a command, so a refused submission reaches no aggregate, creates
+no stream, and publishes no fact. An accepted submission is one command that creates one
+response stream.
+
+### 17.5 Packages
+
+The expected packages are a domain core, an API contract, a server, workers, a client,
+migrations, the public endpoint, and the Kikan binding. This repository records the actual
+choices in its own plans and decision records.
