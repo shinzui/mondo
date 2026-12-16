@@ -55,8 +55,10 @@ No one can answer yet. This plan produces the invitation that a response is open
 
 ## Progress
 
-- [ ] M1: The `Invitation` aggregate is declared, generated, and proven by the domain
-      harness.
+- [x] M1 (2026-12-16): The generated aggregate uses `snapshotPolicy = Never`.
+      All 51 concrete behavior witnesses passed, including a stale expiry after
+      extending and a replacement after explicitly revoking the first credential.
+      The symbolic classifier verified 42 and left 9 unverified.
 - [ ] M2: Inviting a list of subjects creates one invitation per subject, only for an open
       instrument, and a second call creates none.
 - [ ] M3: A link is issued, resolved, replaced, and revoked, and every refusal of a token is
@@ -69,7 +71,10 @@ No one can answer yet. This plan produces the invitation that a response is open
 
 ## Surprises & Discoveries
 
-(None yet.)
+- The deadline is a structural register with a presence flag and an instant.
+  The released checker supports projections in guards and whole-value
+  assignments to registers. The generated coverage ledger records the register
+  even though the generated event stream disables snapshots.
 
 
 ## Decision Log

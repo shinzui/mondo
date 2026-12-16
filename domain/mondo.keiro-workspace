@@ -4,5 +4,6 @@ runtime-package mondo-core
 
 spec mondo/shared.keiro
 spec mondo/instrument.keiro
+spec mondo/invitation.keiro
 spec mondo/read-side.keiro
 spec mondo/contract.keiro

@@ -52,3 +52,61 @@ stateDiagram-v2
     InstrumentClosedState --> InstrumentClosedState : SetDeadline / ε<br/>u: (keep)<br/>g: SetDeadline
     InstrumentClosedState --> InstrumentClosedState : CloseInstrument / ε<br/>u: (keep)<br/>g: CloseInstrument
 ```
+
+## Invitation
+
+```mermaid
+stateDiagram-v2
+    [*] --> InvitationMissing
+    InvitationMissing --> InvitationIssued : InviteSubject / SubjectInvited<br/>u: deadline := InviteSubject.deadline, (keep)<br/>g: InviteSubject
+    InvitationMissing --> InvitationIssued : InviteLinkHolder / LinkHolderInvited<br/>u: activeLink := True, lastLinkNumber := InviteLinkHolder.linkNumber, linkHolder := True, deadline := InviteLinkHolder.deadline, (keep)<br/>g: (InviteLinkHolder &amp;&amp; InviteLinkHolder.linkNumber == 1)
+    InvitationMissing --> InvitationMissing : InviteLinkHolder / ε<br/>u: (keep)<br/>g: (InviteLinkHolder &amp;&amp; !(InviteLinkHolder.linkNumber == 1))
+    InvitationMissing --> InvitationMissing : IssueLink / ε<br/>u: (keep)<br/>g: IssueLink
+    InvitationMissing --> InvitationMissing : RevokeLink / ε<br/>u: (keep)<br/>g: RevokeLink
+    InvitationMissing --> InvitationMissing : RevokeInvitation / ε<br/>u: (keep)<br/>g: RevokeInvitation
+    InvitationMissing --> InvitationMissing : ExtendDeadline / ε<br/>u: (keep)<br/>g: ExtendDeadline
+    InvitationMissing --> InvitationMissing : DeclineInvitation / ε<br/>u: (keep)<br/>g: DeclineInvitation
+    InvitationMissing --> InvitationMissing : ExpireInvitation / ε<br/>u: (keep)<br/>g: ExpireInvitation
+    InvitationMissing --> InvitationMissing : ExpireInvitationOnClose / ε<br/>u: (keep)<br/>g: ExpireInvitationOnClose
+    InvitationIssued --> InvitationIssued : InviteSubject / ε<br/>u: (keep)<br/>g: InviteSubject
+    InvitationIssued --> InvitationIssued : InviteLinkHolder / ε<br/>u: (keep)<br/>g: InviteLinkHolder
+    InvitationIssued --> InvitationIssued : IssueLink / ε<br/>u: (keep)<br/>g: (IssueLink &amp;&amp; linkHolder == False)
+    InvitationIssued --> InvitationIssued : IssueLink / ε<br/>u: (keep)<br/>g: (IssueLink &amp;&amp; (linkHolder == True &amp;&amp; !(IssueLink.linkNumber == (lastLinkNumber + 1))))
+    InvitationIssued --> InvitationIssued : IssueLink / LinkIssued<br/>u: activeLink := True, lastLinkNumber := IssueLink.linkNumber, (keep)<br/>g: (IssueLink &amp;&amp; (linkHolder == True &amp;&amp; IssueLink.linkNumber == (lastLinkNumber + 1)))
+    InvitationIssued --> InvitationIssued : RevokeLink / LinkRevoked<br/>u: activeLink := False, (keep)<br/>g: (RevokeLink &amp;&amp; (activeLink == True &amp;&amp; RevokeLink.linkNumber == lastLinkNumber))
+    InvitationIssued --> InvitationIssued : RevokeLink / ε<br/>u: (keep)<br/>g: (RevokeLink &amp;&amp; (activeLink == False &#124;&#124; !(RevokeLink.linkNumber == lastLinkNumber)))
+    InvitationIssued --> InvitationRevokedState : RevokeInvitation / InvitationRevoked<br/>u: activeLink := False, (keep)<br/>g: RevokeInvitation
+    InvitationIssued --> InvitationIssued : ExtendDeadline / InvitationDeadlineExtended<br/>u: deadline := ExtendDeadline.deadline, (keep)<br/>g: (ExtendDeadline &amp;&amp; (((deadline./enabled == True &amp;&amp; ExtendDeadline.deadline./enabled == True) &amp;&amp; ExtendDeadline.changedAt ＜ deadline./instant) &amp;&amp; ExtendDeadline.deadline./instant ＞ deadline./instant))
+    InvitationIssued --> InvitationIssued : ExtendDeadline / ε<br/>u: (keep)<br/>g: (ExtendDeadline &amp;&amp; (((deadline./enabled == False &#124;&#124; ExtendDeadline.deadline./enabled == False) &#124;&#124; ExtendDeadline.changedAt ＞= deadline./instant) &#124;&#124; ExtendDeadline.deadline./instant ＜= deadline./instant))
+    InvitationIssued --> InvitationDeclinedState : DeclineInvitation / InvitationDeclined<br/>u: activeLink := False, (keep)<br/>g: DeclineInvitation
+    InvitationIssued --> InvitationExpiredState : ExpireInvitation / InvitationExpired<br/>u: activeLink := False, (keep)<br/>g: (ExpireInvitation &amp;&amp; ((deadline./enabled == True &amp;&amp; ExpireInvitation.expectedDeadline == deadline./instant) &amp;&amp; ExpireInvitation.changedAt ＞= deadline./instant))
+    InvitationIssued --> InvitationIssued : ExpireInvitation / ε<br/>u: (keep)<br/>g: (ExpireInvitation &amp;&amp; ((deadline./enabled == False &#124;&#124; !(ExpireInvitation.expectedDeadline == deadline./instant)) &#124;&#124; ExpireInvitation.changedAt ＜ deadline./instant))
+    InvitationIssued --> InvitationExpiredState : ExpireInvitationOnClose / InvitationExpiredOnClose<br/>u: activeLink := False, (keep)<br/>g: ExpireInvitationOnClose
+    InvitationDeclinedState --> InvitationDeclinedState : InviteSubject / ε<br/>u: (keep)<br/>g: InviteSubject
+    InvitationDeclinedState --> InvitationDeclinedState : InviteLinkHolder / ε<br/>u: (keep)<br/>g: InviteLinkHolder
+    InvitationDeclinedState --> InvitationDeclinedState : IssueLink / ε<br/>u: (keep)<br/>g: IssueLink
+    InvitationDeclinedState --> InvitationDeclinedState : RevokeLink / ε<br/>u: (keep)<br/>g: RevokeLink
+    InvitationDeclinedState --> InvitationDeclinedState : RevokeInvitation / ε<br/>u: (keep)<br/>g: RevokeInvitation
+    InvitationDeclinedState --> InvitationDeclinedState : ExtendDeadline / ε<br/>u: (keep)<br/>g: ExtendDeadline
+    InvitationDeclinedState --> InvitationDeclinedState : DeclineInvitation / ε<br/>u: (keep)<br/>g: DeclineInvitation
+    InvitationDeclinedState --> InvitationDeclinedState : ExpireInvitation / ε<br/>u: (keep)<br/>g: ExpireInvitation
+    InvitationDeclinedState --> InvitationDeclinedState : ExpireInvitationOnClose / ε<br/>u: (keep)<br/>g: ExpireInvitationOnClose
+    InvitationRevokedState --> InvitationRevokedState : InviteSubject / ε<br/>u: (keep)<br/>g: InviteSubject
+    InvitationRevokedState --> InvitationRevokedState : InviteLinkHolder / ε<br/>u: (keep)<br/>g: InviteLinkHolder
+    InvitationRevokedState --> InvitationRevokedState : IssueLink / ε<br/>u: (keep)<br/>g: IssueLink
+    InvitationRevokedState --> InvitationRevokedState : RevokeLink / ε<br/>u: (keep)<br/>g: RevokeLink
+    InvitationRevokedState --> InvitationRevokedState : RevokeInvitation / ε<br/>u: (keep)<br/>g: RevokeInvitation
+    InvitationRevokedState --> InvitationRevokedState : ExtendDeadline / ε<br/>u: (keep)<br/>g: ExtendDeadline
+    InvitationRevokedState --> InvitationRevokedState : DeclineInvitation / ε<br/>u: (keep)<br/>g: DeclineInvitation
+    InvitationRevokedState --> InvitationRevokedState : ExpireInvitation / ε<br/>u: (keep)<br/>g: ExpireInvitation
+    InvitationRevokedState --> InvitationRevokedState : ExpireInvitationOnClose / ε<br/>u: (keep)<br/>g: ExpireInvitationOnClose
+    InvitationExpiredState --> InvitationExpiredState : InviteSubject / ε<br/>u: (keep)<br/>g: InviteSubject
+    InvitationExpiredState --> InvitationExpiredState : InviteLinkHolder / ε<br/>u: (keep)<br/>g: InviteLinkHolder
+    InvitationExpiredState --> InvitationExpiredState : IssueLink / ε<br/>u: (keep)<br/>g: IssueLink
+    InvitationExpiredState --> InvitationExpiredState : RevokeLink / ε<br/>u: (keep)<br/>g: RevokeLink
+    InvitationExpiredState --> InvitationExpiredState : RevokeInvitation / ε<br/>u: (keep)<br/>g: RevokeInvitation
+    InvitationExpiredState --> InvitationExpiredState : ExtendDeadline / ε<br/>u: (keep)<br/>g: ExtendDeadline
+    InvitationExpiredState --> InvitationExpiredState : DeclineInvitation / ε<br/>u: (keep)<br/>g: DeclineInvitation
+    InvitationExpiredState --> InvitationExpiredState : ExpireInvitation / ε<br/>u: (keep)<br/>g: ExpireInvitation
+    InvitationExpiredState --> InvitationExpiredState : ExpireInvitationOnClose / ε<br/>u: (keep)<br/>g: ExpireInvitationOnClose
+```

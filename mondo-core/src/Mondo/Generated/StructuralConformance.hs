@@ -9,18 +9,28 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing)
 import Data.Proxy (Proxy (..))
 import Data.Text qualified as T
+import Keiki.Core (fieldWitnessAgrees)
 import Keiki.Shape (CanonicalTypeName (..))
 import Keiro.Codec.Structural (FixtureCases (..), bindingDomainRoundTrip, bindingShapeRoundTrip, bindingToShape)
+import Mondo.Generated.StructuralProjections qualified as StructuralProjections
 import Mondo.Bindings qualified as Bindings
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
 import Mondo.Instrument.Schedule (InstrumentDeadline)
+import Mondo.Invitation.Types (InvitationDeadline, LinkDigest, RecipientReference)
 
 structuralConformanceAssertions :: [(String, Bool)]
 structuralConformanceAssertions =
   concat
     [ instrumentDeadlineBindingAssertions
+    , invitationDeadlineBindingAssertions
+    , linkDigestBindingAssertions
+    , recipientReferenceBindingAssertions
     , definitionOpaqueAssertions
     , [("fixture coverage: mondo.InstrumentDeadline.v1", coverageInstrumentDeadline)]
+    , [("fixture coverage: mondo.InvitationDeadline.v1", coverageInvitationDeadline)]
+    , [("fixture coverage: mondo.LinkDigest.v1", coverageLinkDigest)]
+    , [("fixture coverage: mondo.RecipientReference.v1", coverageRecipientReference)]
+    , structuralProjectionAssertions
     ]
 
 validFixtureLabels :: NonEmpty.NonEmpty (T.Text, value) -> Bool
@@ -42,6 +52,45 @@ instrumentDeadlineBindingAssertions =
   where
     cases = fixtureCases Bindings.deadlineFixtures
 
+invitationDeadlineBindingAssertions :: [(String, Bool)]
+invitationDeadlineBindingAssertions =
+  ("fixture labels: mondo.InvitationDeadline.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.InvitationDeadline.v1", canonicalTypeName (Proxy @InvitationDeadline) == "mondo.InvitationDeadline.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.InvitationDeadline.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.invitationDeadlineBinding value)
+      , ("binding shape round-trip: mondo.InvitationDeadline.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.invitationDeadlineBinding (bindingToShape Bindings.invitationDeadlineBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Bindings.invitationDeadlineFixtures
+
+linkDigestBindingAssertions :: [(String, Bool)]
+linkDigestBindingAssertions =
+  ("fixture labels: mondo.LinkDigest.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.LinkDigest.v1", canonicalTypeName (Proxy @LinkDigest) == "mondo.LinkDigest.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.LinkDigest.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.linkDigestBinding value)
+      , ("binding shape round-trip: mondo.LinkDigest.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.linkDigestBinding (bindingToShape Bindings.linkDigestBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Bindings.linkDigestFixtures
+
+recipientReferenceBindingAssertions :: [(String, Bool)]
+recipientReferenceBindingAssertions =
+  ("fixture labels: mondo.RecipientReference.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.RecipientReference.v1", canonicalTypeName (Proxy @RecipientReference) == "mondo.RecipientReference.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.RecipientReference.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.recipientReferenceBinding value)
+      , ("binding shape round-trip: mondo.RecipientReference.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.recipientReferenceBinding (bindingToShape Bindings.recipientReferenceBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Bindings.recipientReferenceFixtures
+
 definitionOpaqueAssertions :: [(String, Bool)]
 definitionOpaqueAssertions =
   ("opaque boundary fixtures: mondo.instrument-definition.json@1", validFixtureLabels cases) :
@@ -55,3 +104,20 @@ coverageInstrumentDeadline :: Bool
 coverageInstrumentDeadline = any isNothing shapes && any isJust shapes
   where
     shapes = map (bindingToShape Bindings.deadlineBinding . snd) (NonEmpty.toList (fixtureCases Bindings.deadlineFixtures))
+
+coverageInvitationDeadline :: Bool
+coverageInvitationDeadline = True
+
+coverageLinkDigest :: Bool
+coverageLinkDigest = True
+
+coverageRecipientReference :: Bool
+coverageRecipientReference = any isNothing shapes && any isJust shapes
+  where
+    shapes = map (bindingToShape Bindings.recipientReferenceBinding . snd) (NonEmpty.toList (fixtureCases Bindings.recipientReferenceFixtures))
+
+structuralProjectionAssertions :: [(String, Bool)]
+structuralProjectionAssertions =
+  [ ("projection witness agreement: mondo.InvitationDeadline.v1/enabled", all (\(_, owner) -> fieldWitnessAgrees StructuralProjections.invitationDeadlineEnabledWitness (\referenceOwner -> StructuralProjections.invitationDeadlineEnabledGet referenceOwner) owner) (NonEmpty.toList (fixtureCases Bindings.invitationDeadlineFixtures)))
+  , ("projection witness agreement: mondo.InvitationDeadline.v1/instant", all (\(_, owner) -> fieldWitnessAgrees StructuralProjections.invitationDeadlineInstantWitness (\referenceOwner -> StructuralProjections.invitationDeadlineInstantGet referenceOwner) owner) (NonEmpty.toList (fixtureCases Bindings.invitationDeadlineFixtures)))
+  ]

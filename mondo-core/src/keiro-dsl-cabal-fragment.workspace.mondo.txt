@@ -24,7 +24,11 @@ other-modules:
     Mondo.Generated.ReplayAudit
     Mondo.Generated.Structural.NominalLeaves
     Mondo.Generated.Structural.Shape.InstrumentDeadline
+    Mondo.Generated.Structural.Shape.InvitationDeadline
+    Mondo.Generated.Structural.Shape.LinkDigest
+    Mondo.Generated.Structural.Shape.RecipientReference
     Mondo.Generated.StructuralConformance
+    Mondo.Generated.StructuralProjections
     Mondo.Instrument.BehaviorHoles
     Mondo.Instrument.Generated.BehaviorContract
     Mondo.Instrument.Generated.Codec
@@ -41,12 +45,21 @@ other-modules:
     Mondo.InstrumentView.Generated.ReadModelHarness
     Mondo.InstrumentView.Generated.ReadModelTable
     Mondo.InstrumentView.ReadModelHoles
+    Mondo.Invitation.BehaviorHoles
+    Mondo.Invitation.Generated.BehaviorContract
+    Mondo.Invitation.Generated.Codec
+    Mondo.Invitation.Generated.Domain
+    Mondo.Invitation.Generated.EventStream
+    Mondo.Invitation.Generated.Harness
+    Mondo.Invitation.Generated.Projection
+    Mondo.Invitation.Generated.Transducer
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
 
 build-depends:
     , aeson
     , base
+    , bytestring
     , effectful-core
     , hasql-transaction
     , keiki
@@ -67,4 +80,5 @@ consumer-modules:
     Mondo.Instrument.DefinitionFixtures
     Mondo.Instrument.Schedule
     Mondo.Instrument.Title
+    Mondo.Invitation.Types
     Mondo.Subject

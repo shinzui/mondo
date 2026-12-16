@@ -52,6 +52,7 @@ library
     Mondo.Instrument.Schedule
     Mondo.Instrument.Title
     Mondo.Integration.Producer
+    Mondo.Invitation.Types
     Mondo.Postgres.Pool
     Mondo.Postgres.Runner
     Mondo.Prelude
@@ -69,7 +70,11 @@ library
     Mondo.Generated.ReplayAudit
     Mondo.Generated.Structural.NominalLeaves
     Mondo.Generated.Structural.Shape.InstrumentDeadline
+    Mondo.Generated.Structural.Shape.InvitationDeadline
+    Mondo.Generated.Structural.Shape.LinkDigest
+    Mondo.Generated.Structural.Shape.RecipientReference
     Mondo.Generated.StructuralConformance
+    Mondo.Generated.StructuralProjections
     Mondo.Instrument.BehaviorHoles
     Mondo.Instrument.DefinitionFixtures
     Mondo.Instrument.Generated.BehaviorContract
@@ -87,6 +92,14 @@ library
     Mondo.InstrumentView.Generated.ReadModelHarness
     Mondo.InstrumentView.Generated.ReadModelTable
     Mondo.InstrumentView.ReadModelHoles
+    Mondo.Invitation.BehaviorHoles
+    Mondo.Invitation.Generated.BehaviorContract
+    Mondo.Invitation.Generated.Codec
+    Mondo.Invitation.Generated.Domain
+    Mondo.Invitation.Generated.EventStream
+    Mondo.Invitation.Generated.Harness
+    Mondo.Invitation.Generated.Projection
+    Mondo.Invitation.Generated.Transducer
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
 

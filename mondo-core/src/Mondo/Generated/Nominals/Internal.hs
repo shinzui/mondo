@@ -15,6 +15,11 @@ module Mondo.Generated.Nominals.Internal
   , mkInstrumentId
   , instrumentIdText
   , unsafeInstrumentIdFromLegacyText
+  , InvitationId
+  , parseInvitationId
+  , mkInvitationId
+  , invitationIdText
+  , unsafeInvitationIdFromLegacyText
   , QuestionId
   , parseQuestionId
   , mkQuestionId
@@ -103,6 +108,31 @@ instrumentIdText (InstrumentId value) = value
 
 unsafeInstrumentIdFromLegacyText :: Text -> InstrumentId
 unsafeInstrumentIdFromLegacyText = InstrumentId
+
+newtype InvitationId = InvitationId Text
+  deriving stock (Generic, Eq, Ord, Show)
+
+instance CanonicalTypeName InvitationId
+
+instance ToJSON InvitationId where
+  toJSON = toJSON . invitationIdText
+
+instance FromJSON InvitationId where
+  parseJSON = withText "InvitationId" (either (fail . T.unpack) pure . parseInvitationId)
+
+parseInvitationId :: Text -> Either Text InvitationId
+parseInvitationId input = case validateIdDomainText (typeIdV7Domain "invitation") input of
+  Left reason -> Left (T.pack (show reason))
+  Right () -> Right (InvitationId input)
+
+mkInvitationId :: Text -> Either Text InvitationId
+mkInvitationId = parseInvitationId
+
+invitationIdText :: InvitationId -> Text
+invitationIdText (InvitationId value) = value
+
+unsafeInvitationIdFromLegacyText :: Text -> InvitationId
+unsafeInvitationIdFromLegacyText = InvitationId
 
 newtype QuestionId = QuestionId Text
   deriving stock (Generic, Eq, Ord, Show)

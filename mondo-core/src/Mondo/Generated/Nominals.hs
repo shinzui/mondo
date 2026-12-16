@@ -22,6 +22,14 @@ module Mondo.Generated.Nominals
   , instrumentNoOpText
   , InstrumentRejection (..)
   , instrumentRejectionText
+  , InvitationId
+  , parseInvitationId
+  , mkInvitationId
+  , invitationIdText
+  , InvitationNoOp (..)
+  , invitationNoOpText
+  , InvitationRejection (..)
+  , invitationRejectionText
   , QuestionId
   , parseQuestionId
   , mkQuestionId
@@ -36,7 +44,7 @@ import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Keiki.Shape (CanonicalTypeName)
-import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, DeliveryId, mkDeliveryId, parseDeliveryId, deliveryIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText)
+import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, DeliveryId, mkDeliveryId, parseDeliveryId, deliveryIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, InvitationId, mkInvitationId, parseInvitationId, invitationIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText)
 import Keiki.Core (FieldProjection (..), FieldWitness, ExactFieldProjection (..), exactFieldWitness)
 import Data.List.NonEmpty (NonEmpty (..))
 import Keiki.ProjectionDomain (finiteProjectionDomain)
@@ -111,6 +119,34 @@ instrumentRejectionText = \case
   IdentityPolicyFixed -> "identity-policy-fixed"
   InvalidSettings -> "invalid-settings"
   InstrumentNotOpen -> "instrument-not-open"
+
+
+
+data InvitationNoOp = InvitationUnchanged | InvitationDeadlineNotDue
+  deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
+  deriving anyclass (ToJSON, FromJSON)
+
+instance CanonicalTypeName InvitationNoOp
+
+invitationNoOpText :: InvitationNoOp -> Text
+invitationNoOpText = \case
+  InvitationUnchanged -> "invitation-unchanged"
+  InvitationDeadlineNotDue -> "invitation-deadline-not-due"
+
+data InvitationRejection = InvitationNotFound | InvitationAlreadyExists | InvitationEnded | LinkNotAllowed | InvalidLinkSequence | InvalidInvitationDeadline
+  deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
+  deriving anyclass (ToJSON, FromJSON)
+
+instance CanonicalTypeName InvitationRejection
+
+invitationRejectionText :: InvitationRejection -> Text
+invitationRejectionText = \case
+  InvitationNotFound -> "invitation-not-found"
+  InvitationAlreadyExists -> "invitation-already-exists"
+  InvitationEnded -> "invitation-ended"
+  LinkNotAllowed -> "link-not-allowed"
+  InvalidLinkSequence -> "invalid-link-sequence"
+  InvalidInvitationDeadline -> "invalid-invitation-deadline"
 
 
 

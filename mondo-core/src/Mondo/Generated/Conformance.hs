@@ -7,10 +7,13 @@ module Mondo.Generated.Conformance
 
 import Mondo.Generated.StructuralConformance qualified as StructuralConformance
 import Mondo.Instrument.Generated.Harness qualified as Instrument
+import Mondo.Invitation.Generated.Harness qualified as Invitation
 import Mondo.InstrumentStateLookup.Generated.ReadModelHarness qualified as InstrumentStateLookup
 import Mondo.InstrumentView.Generated.ReadModelHarness qualified as InstrumentView
 import Mondo.Instrument.Generated.BehaviorContract qualified as InstrumentBehaviorContract
 import Mondo.Instrument.BehaviorHoles qualified as InstrumentBehaviorHoles
+import Mondo.Invitation.Generated.BehaviorContract qualified as InvitationBehaviorContract
+import Mondo.Invitation.BehaviorHoles qualified as InvitationBehaviorHoles
 import Data.Text qualified as Text
 
 runServiceConformanceChecks :: IO [(String, Bool)]
@@ -18,6 +21,7 @@ runServiceConformanceChecks =
   pure (
     [("structural/" <> fact, passed) | (fact, passed) <- StructuralConformance.structuralConformanceAssertions]
     <> [("aggregate/Instrument/" <> fact, passed) | (fact, passed) <- Instrument.harnessAssertions]
+    <> [("aggregate/Invitation/" <> fact, passed) | (fact, passed) <- Invitation.harnessAssertions]
     <> [("readmodel/instrument_state_lookup/" <> fact, passed) | (fact, passed) <- InstrumentStateLookup.readModelFactResults]
     <> [("readmodel/instrument_view/" <> fact, passed) | (fact, passed) <- InstrumentView.readModelFactResults]
   )
@@ -40,10 +44,24 @@ serviceConformanceFacts =
     , ("mapped-surface/projection-event-consumer/catalog-projection:instrument_state_writer:Instrument/InstrumentDeadline/Instrument event InstrumentOpened .deadline : InstrumentDeadline", "consumer-build:Instrument,consumer-build:catalog-projection:instrument_state_writer:Instrument,consumer-build:catalog-projection:instrument_writer:Instrument,private-event-history:Instrument,projection-handler-review:catalog-projection:instrument_state_writer:Instrument,projection-handler-review:catalog-projection:instrument_writer:Instrument,projection-rebuild:catalog-projection:instrument_state_writer:Instrument:instrument_authority,projection-rebuild:catalog-projection:instrument_writer:Instrument:instrument_views;projection-operation:group=instrument_authority;targets=instrument_drafts,instrument_state,question_domains,revisions;read-models=instrument_state_lookup;replayable=yes")
     , ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/InstrumentDeadline/Instrument event InstrumentDeadlineSet .deadline : InstrumentDeadline", "consumer-build:Instrument,consumer-build:catalog-projection:instrument_state_writer:Instrument,consumer-build:catalog-projection:instrument_writer:Instrument,private-event-history:Instrument,projection-handler-review:catalog-projection:instrument_state_writer:Instrument,projection-handler-review:catalog-projection:instrument_writer:Instrument,projection-rebuild:catalog-projection:instrument_state_writer:Instrument:instrument_authority,projection-rebuild:catalog-projection:instrument_writer:Instrument:instrument_views;projection-operation:group=instrument_views;targets=instruments;read-models=instrument_view;replayable=yes")
     , ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/InstrumentDeadline/Instrument event InstrumentOpened .deadline : InstrumentDeadline", "consumer-build:Instrument,consumer-build:catalog-projection:instrument_state_writer:Instrument,consumer-build:catalog-projection:instrument_writer:Instrument,private-event-history:Instrument,projection-handler-review:catalog-projection:instrument_state_writer:Instrument,projection-handler-review:catalog-projection:instrument_writer:Instrument,projection-rebuild:catalog-projection:instrument_state_writer:Instrument:instrument_authority,projection-rebuild:catalog-projection:instrument_writer:Instrument:instrument_views;projection-operation:group=instrument_views;targets=instruments;read-models=instrument_view;replayable=yes")
+    , ("mapped-surface/aggregate-command/Invitation/InvitationDeadline/Invitation command ExtendDeadline .deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/aggregate-command/Invitation/InvitationDeadline/Invitation command InviteLinkHolder .deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/aggregate-command/Invitation/InvitationDeadline/Invitation command InviteSubject .deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event InvitationDeadlineExtended .deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event LinkHolderInvited .deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event SubjectInvited .deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/snapshot-register/Invitation/InvitationDeadline/Invitation register deadline : InvitationDeadline", "consumer-build:Invitation,private-event-history:Invitation,snapshot-hydration:Invitation")
+    , ("mapped-surface/aggregate-command/Invitation/LinkDigest/Invitation command InviteLinkHolder .digest : LinkDigest", "consumer-build:Invitation,private-event-history:Invitation")
+    , ("mapped-surface/aggregate-command/Invitation/LinkDigest/Invitation command IssueLink .digest : LinkDigest", "consumer-build:Invitation,private-event-history:Invitation")
+    , ("mapped-surface/private-event-payload/Invitation/LinkDigest/Invitation event LinkHolderInvited .digest : LinkDigest", "consumer-build:Invitation,private-event-history:Invitation")
+    , ("mapped-surface/private-event-payload/Invitation/LinkDigest/Invitation event LinkIssued .digest : LinkDigest", "consumer-build:Invitation,private-event-history:Invitation")
+    , ("mapped-surface/aggregate-command/Invitation/RecipientReference/Invitation command InviteLinkHolder .recipientReference : RecipientReference", "consumer-build:Invitation,private-event-history:Invitation")
+    , ("mapped-surface/private-event-payload/Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", "consumer-build:Invitation,private-event-history:Invitation")
     ]
 
 runServiceBehaviorChecks :: IO [(String, Bool)]
 runServiceBehaviorChecks =
   pure (
     [("aggregate/Instrument/behavior/" <> Text.unpack row, passed) | (row, passed) <- InstrumentBehaviorContract.behaviorConformanceRows (InstrumentBehaviorContract.behaviorCoverageReport InstrumentBehaviorHoles.behaviorWitnesses)]
+    <> [("aggregate/Invitation/behavior/" <> Text.unpack row, passed) | (row, passed) <- InvitationBehaviorContract.behaviorConformanceRows (InvitationBehaviorContract.behaviorCoverageReport InvitationBehaviorHoles.behaviorWitnesses)]
   )

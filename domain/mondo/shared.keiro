@@ -2,6 +2,7 @@ language keiro-dsl 6
 context mondo
 
 id InstrumentId prefix=instrument
+id InvitationId prefix=invitation
 id CommandId prefix=command
 id QuestionId prefix=question
 id DeliveryId prefix=delivery

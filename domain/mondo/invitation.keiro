@@ -1,0 +1,380 @@
+language keiro-dsl 6
+context mondo
+
+mapped refined LinkDigest {
+  haskell package=mondo-core module=Mondo.Invitation.Types type=LinkDigest
+  binding = "Mondo.Bindings.linkDigestBinding"
+  binding-version = "1"
+  canonical-type = "mondo.LinkDigest.v1"
+  fixtures = "Mondo.Bindings.linkDigestFixtures"
+  wire base16-bytes
+}
+
+mapped structural record InvitationDeadline {
+  haskell package=mondo-core module=Mondo.Invitation.Types type=InvitationDeadline
+  binding = "Mondo.Bindings.invitationDeadlineBinding"
+  binding-version = "1"
+  canonical-type = "mondo.InvitationDeadline.v1"
+  fixtures = "Mondo.Bindings.invitationDeadlineFixtures"
+  initial = "Mondo.Bindings.initialInvitationDeadline"
+  wire object constructor=InvitationDeadline unknown-fields=reject {
+    enabled as "enabled" : Bool required
+    instant as "instant" : Time required
+  }
+}
+
+mapped structural value RecipientReference {
+  haskell package=mondo-core module=Mondo.Invitation.Types type=RecipientReference
+  binding = "Mondo.Bindings.recipientReferenceBinding"
+  binding-version = "1"
+  canonical-type = "mondo.RecipientReference.v1"
+  fixtures = "Mondo.Bindings.recipientReferenceFixtures"
+  wire Optional Text
+}
+
+enum InvitationRejection {
+  InvitationNotFound=invitation-not-found
+  InvitationAlreadyExists=invitation-already-exists
+  InvitationEnded=invitation-ended
+  LinkNotAllowed=link-not-allowed
+  InvalidLinkSequence=invalid-link-sequence
+  InvalidInvitationDeadline=invalid-invitation-deadline
+}
+
+enum InvitationNoOp {
+  InvitationUnchanged=invitation-unchanged
+  InvitationDeadlineNotDue=invitation-deadline-not-due
+}
+
+aggregate Invitation
+  domain-outcomes rejection=InvitationRejection no-op=InvitationNoOp
+  regs
+    deadline InvitationDeadline = initial
+    linkHolder Bool = False
+    lastLinkNumber Natural = 0
+    activeLink Bool = False
+  states Missing Issued DeclinedState RevokedState ExpiredState
+
+  command InviteSubject {
+    invitationId:InvitationId instrumentId:InstrumentId revisionNumber:Natural identityPolicy:IdentityPolicy voluntary:Bool
+    subject:SubjectRef subjectKind:SubjectKind deadline:InvitationDeadline issuer:SubjectRef
+    commandId:CommandId changedAt:Time
+  }
+  event SubjectInvited = fields(InviteSubject)
+
+  command InviteLinkHolder {
+    invitationId:InvitationId instrumentId:InstrumentId revisionNumber:Natural identityPolicy:IdentityPolicy voluntary:Bool
+    recipientReference:RecipientReference deadline:InvitationDeadline issuer:SubjectRef
+    linkNumber:Natural digest:LinkDigest linkExpiresAt:Time commandId:CommandId changedAt:Time
+  }
+  event LinkHolderInvited = fields(InviteLinkHolder)
+
+  command IssueLink {
+    invitationId:InvitationId linkNumber:Natural digest:LinkDigest linkExpiresAt:Time issuer:SubjectRef commandId:CommandId changedAt:Time
+  }
+  event LinkIssued = fields(IssueLink)
+
+  command RevokeLink {
+    invitationId:InvitationId linkNumber:Natural issuer:SubjectRef commandId:CommandId changedAt:Time
+  }
+  event LinkRevoked = fields(RevokeLink)
+
+  command RevokeInvitation {
+    invitationId:InvitationId issuer:SubjectRef commandId:CommandId changedAt:Time
+  }
+  event InvitationRevoked = fields(RevokeInvitation)
+
+  command ExtendDeadline {
+    invitationId:InvitationId deadline:InvitationDeadline issuer:SubjectRef commandId:CommandId changedAt:Time
+  }
+  event InvitationDeadlineExtended = fields(ExtendDeadline)
+
+  command DeclineInvitation {
+    invitationId:InvitationId commandId:CommandId changedAt:Time
+  }
+  event InvitationDeclined = fields(DeclineInvitation)
+
+  command ExpireInvitation {
+    invitationId:InvitationId expectedDeadline:Time commandId:CommandId changedAt:Time
+  }
+  event InvitationExpired = fields(ExpireInvitation)
+
+  command ExpireInvitationOnClose {
+    invitationId:InvitationId commandId:CommandId changedAt:Time
+  }
+  event InvitationExpiredOnClose = fields(ExpireInvitationOnClose)
+
+  Missing -- InviteSubject -->
+    outcome accepted
+    write deadline := cmd.deadline
+    emit SubjectInvited
+    goto Issued
+
+  Missing -- InviteLinkHolder -->
+    guard cmd.linkNumber == 1
+    outcome accepted
+    write deadline := cmd.deadline
+    write linkHolder := true
+    write lastLinkNumber := cmd.linkNumber
+    write activeLink := true
+    emit LinkHolderInvited
+    goto Issued
+
+  Missing -- InviteLinkHolder -->
+    guard cmd.linkNumber != 1
+    outcome rejected InvitationRejection.InvalidLinkSequence
+    goto Missing
+
+  Missing -- IssueLink -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Missing -- RevokeLink -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Missing -- RevokeInvitation -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Missing -- ExtendDeadline -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Missing -- DeclineInvitation -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Missing -- ExpireInvitation -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Missing -- ExpireInvitationOnClose -->
+    outcome rejected InvitationRejection.InvitationNotFound
+    goto Missing
+
+  Issued -- InviteSubject -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto Issued
+
+  Issued -- InviteLinkHolder -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto Issued
+
+  Issued -- IssueLink -->
+    guard reg.linkHolder == false
+    outcome rejected InvitationRejection.LinkNotAllowed
+    goto Issued
+
+  Issued -- IssueLink -->
+    guard reg.linkHolder == true && cmd.linkNumber != reg.lastLinkNumber + 1
+    outcome rejected InvitationRejection.InvalidLinkSequence
+    goto Issued
+
+  Issued -- IssueLink -->
+    guard reg.linkHolder == true && cmd.linkNumber == reg.lastLinkNumber + 1
+    outcome accepted
+    write lastLinkNumber := cmd.linkNumber
+    write activeLink := true
+    emit LinkIssued
+    goto Issued
+
+  Issued -- RevokeLink -->
+    guard reg.activeLink == true && cmd.linkNumber == reg.lastLinkNumber
+    outcome accepted
+    write activeLink := false
+    emit LinkRevoked
+    goto Issued
+
+  Issued -- RevokeLink -->
+    guard reg.activeLink == false || cmd.linkNumber != reg.lastLinkNumber
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto Issued
+
+  Issued -- RevokeInvitation -->
+    outcome accepted
+    write activeLink := false
+    emit InvitationRevoked
+    goto RevokedState
+
+  Issued -- ExtendDeadline -->
+    guard reg.deadline.enabled == true && cmd.deadline.enabled == true && cmd.changedAt < reg.deadline.instant && cmd.deadline.instant > reg.deadline.instant
+    outcome accepted
+    write deadline := cmd.deadline
+    emit InvitationDeadlineExtended
+    goto Issued
+
+  Issued -- ExtendDeadline -->
+    guard reg.deadline.enabled == false || cmd.deadline.enabled == false || cmd.changedAt >= reg.deadline.instant || cmd.deadline.instant <= reg.deadline.instant
+    outcome rejected InvitationRejection.InvalidInvitationDeadline
+    goto Issued
+
+  Issued -- DeclineInvitation -->
+    outcome accepted
+    write activeLink := false
+    emit InvitationDeclined
+    goto DeclinedState
+
+  Issued -- ExpireInvitation -->
+    guard reg.deadline.enabled == true && cmd.expectedDeadline == reg.deadline.instant && cmd.changedAt >= reg.deadline.instant
+    outcome accepted
+    write activeLink := false
+    emit InvitationExpired
+    goto ExpiredState
+
+  Issued -- ExpireInvitation -->
+    guard reg.deadline.enabled == false || cmd.expectedDeadline != reg.deadline.instant || cmd.changedAt < reg.deadline.instant
+    outcome no-op InvitationNoOp.InvitationDeadlineNotDue
+    goto Issued
+
+  Issued -- ExpireInvitationOnClose -->
+    outcome accepted
+    write activeLink := false
+    emit InvitationExpiredOnClose
+    goto ExpiredState
+
+  DeclinedState -- InviteSubject -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto DeclinedState
+
+  DeclinedState -- InviteLinkHolder -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto DeclinedState
+
+  DeclinedState -- IssueLink -->
+    outcome rejected InvitationRejection.InvitationEnded
+    goto DeclinedState
+
+  DeclinedState -- RevokeLink -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto DeclinedState
+
+  DeclinedState -- RevokeInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto DeclinedState
+
+  DeclinedState -- ExtendDeadline -->
+    outcome rejected InvitationRejection.InvitationEnded
+    goto DeclinedState
+
+  DeclinedState -- DeclineInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto DeclinedState
+
+  DeclinedState -- ExpireInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto DeclinedState
+
+  DeclinedState -- ExpireInvitationOnClose -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto DeclinedState
+
+  RevokedState -- InviteSubject -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto RevokedState
+
+  RevokedState -- InviteLinkHolder -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto RevokedState
+
+  RevokedState -- IssueLink -->
+    outcome rejected InvitationRejection.InvitationEnded
+    goto RevokedState
+
+  RevokedState -- RevokeLink -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto RevokedState
+
+  RevokedState -- RevokeInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto RevokedState
+
+  RevokedState -- ExtendDeadline -->
+    outcome rejected InvitationRejection.InvitationEnded
+    goto RevokedState
+
+  RevokedState -- DeclineInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto RevokedState
+
+  RevokedState -- ExpireInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto RevokedState
+
+  RevokedState -- ExpireInvitationOnClose -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto RevokedState
+
+  ExpiredState -- InviteSubject -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto ExpiredState
+
+  ExpiredState -- InviteLinkHolder -->
+    outcome rejected InvitationRejection.InvitationAlreadyExists
+    goto ExpiredState
+
+  ExpiredState -- IssueLink -->
+    outcome rejected InvitationRejection.InvitationEnded
+    goto ExpiredState
+
+  ExpiredState -- RevokeLink -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto ExpiredState
+
+  ExpiredState -- RevokeInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto ExpiredState
+
+  ExpiredState -- ExtendDeadline -->
+    outcome rejected InvitationRejection.InvitationEnded
+    goto ExpiredState
+
+  ExpiredState -- DeclineInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto ExpiredState
+
+  ExpiredState -- ExpireInvitation -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto ExpiredState
+
+  ExpiredState -- ExpireInvitationOnClose -->
+    outcome no-op InvitationNoOp.InvitationUnchanged
+    goto ExpiredState
+
+  wire kind=ctorName fields=camelCase schemaVersion=1
+
+operation InviteSubject
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation InviteLinkHolder
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation IssueLink
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation RevokeLink
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation RevokeInvitation
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation ExtendDeadline
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation DeclineInvitation
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation ExpireInvitation
+  command on Invitation
+    stream from invitationId via invitationStream
+
+operation ExpireInvitationOnClose
+  command on Invitation
+    stream from invitationId via invitationStream

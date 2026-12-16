@@ -22,10 +22,12 @@ import Keiro.Stream (categoryText)
 import Mondo.Generated.ProjectionCatalog (validatedProjectionCatalog)
 import Mondo.Generated.ReplayAudit (auditTargets)
 import Mondo.Instrument.Generated.EventStream qualified as Instrument
+import Mondo.Invitation.Generated.EventStream qualified as Invitation
 
 aggregateInspectorCatalog :: [SomeAggregateInspector]
 aggregateInspectorCatalog =
   [ SomeAggregateInspector (aggregateInspector (categoryText Instrument.instrumentCategory) Instrument.instrumentEventStream Instrument.instrumentCategory (displayFoldedState Instrument.instrumentEventStreamDef))
+  , SomeAggregateInspector (aggregateInspector (categoryText Invitation.invitationCategory) Invitation.invitationEventStream Invitation.invitationCategory (displayFoldedState Invitation.invitationEventStreamDef))
   ]
 
 aggregateInspectors :: AggregateInspectors

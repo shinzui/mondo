@@ -18,7 +18,20 @@ expectedServiceConformanceFacts =
     ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/Definition/Instrument event DraftReplaced .definition : Definition", mappedConsequences <> viewTarget),
     ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/Definition/Instrument event RevisionPublished .definition : Definition", mappedConsequences <> viewTarget),
     ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/InstrumentDeadline/Instrument event InstrumentDeadlineSet .deadline : InstrumentDeadline", mappedConsequences <> viewTarget),
-    ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/InstrumentDeadline/Instrument event InstrumentOpened .deadline : InstrumentDeadline", mappedConsequences <> viewTarget)
+    ("mapped-surface/projection-event-consumer/catalog-projection:instrument_writer:Instrument/InstrumentDeadline/Instrument event InstrumentOpened .deadline : InstrumentDeadline", mappedConsequences <> viewTarget),
+    ("mapped-surface/aggregate-command/Invitation/InvitationDeadline/Invitation command ExtendDeadline .deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/aggregate-command/Invitation/InvitationDeadline/Invitation command InviteLinkHolder .deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/aggregate-command/Invitation/InvitationDeadline/Invitation command InviteSubject .deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event InvitationDeadlineExtended .deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event LinkHolderInvited .deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event SubjectInvited .deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/snapshot-register/Invitation/InvitationDeadline/Invitation register deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/aggregate-command/Invitation/LinkDigest/Invitation command InviteLinkHolder .digest : LinkDigest", invitationConsequences),
+    ("mapped-surface/aggregate-command/Invitation/LinkDigest/Invitation command IssueLink .digest : LinkDigest", invitationConsequences),
+    ("mapped-surface/private-event-payload/Invitation/LinkDigest/Invitation event LinkHolderInvited .digest : LinkDigest", invitationConsequences),
+    ("mapped-surface/private-event-payload/Invitation/LinkDigest/Invitation event LinkIssued .digest : LinkDigest", invitationConsequences),
+    ("mapped-surface/aggregate-command/Invitation/RecipientReference/Invitation command InviteLinkHolder .recipientReference : RecipientReference", invitationConsequences),
+    ("mapped-surface/private-event-payload/Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences)
   ]
 
 mappedConsequences :: String
@@ -37,3 +50,9 @@ authorityTarget = ";projection-operation:group=instrument_authority;targets=inst
 
 viewTarget :: String
 viewTarget = ";projection-operation:group=instrument_views;targets=instruments;read-models=instrument_view;replayable=yes"
+
+invitationConsequences :: String
+invitationConsequences = "consumer-build:Invitation,private-event-history:Invitation"
+
+invitationDeadlineConsequences :: String
+invitationDeadlineConsequences = invitationConsequences <> ",snapshot-hydration:Invitation"
