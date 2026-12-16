@@ -1,7 +1,7 @@
 ---
 title: "Mondo (問答) — Initial Specification"
 type: service-spec
-status: initial specification; independent project and runtime decided; boundary proposed; implementation pending
+status: initial specification; independent project, runtime and invited model decided; Kikan boundary proposed; implementation pending
 canonical: mori://shinzui/mondo/docs/initial-spec
 ---
 
@@ -18,8 +18,8 @@ This document was drafted on 2026-12-16. It specifies intended behavior. No runt
 storage, or integration exists. Names written in `code` are provisional until a plan in this
 repository ratifies them.
 
-Three things are decided. The project owner decided all three on 2026-12-16, and
-`mori://shinzui/kikan/okf/research/concepts/RES-8` records the first two:
+The following decisions apply as of 2026-12-16.
+`mori://shinzui/kikan/okf/research/concepts/RES-8` records the first two.
 
 - Mondo is an independent project. Its core has no Kikan dependency, and it joins the Kikan
   platform (`mori://shinzui/kikan`) through a binding (section 14).
@@ -27,8 +27,12 @@ Three things are decided. The project owner decided all three on 2026-12-16, and
   in-process (section 8).
 - Mondo is built on the Keiro runtime, `mori://shinzui/keiro` on `mori://shinzui/kiroku`
   (section 17).
+- The [invited service](adr/mondo-bounded-context.md) has three aggregates.
+  Instrument owns the definition, Invitation owns eligibility and Response owns
+  participation. Progress totals overlap (section 11). Removal is a resumable
+  procedure that preserves single use of a surviving invitation (section 17.2).
 
-Everything else here is a proposal. Kikan has not accepted the boundary in section 2, and
+Other behavior remains proposed. Kikan has not accepted the boundary in section 2, and
 section 16 lists the decisions that are still open.
 
 ### 1.1 Why a separate service
@@ -108,8 +112,14 @@ an API first. A web form is one way to answer. A conversation with an agent is a
 
 ## 3. Domain model
 
-An **instrument** is a set of typed questions with an owner, one identity policy, and a state:
-`draft`, `open`, or `closed`. An open instrument accepts responses. A closed one accepts none.
+We use **instrument** in the sense of a data collection instrument. It defines the
+questions to ask and the kinds of answers to accept. A landing page form asking for an email address and a survey with
+conditional follow-ups use the same model. “Questionnaire” describes one use, and “form”
+often describes how someone sees the questions. **Instrument** is the domain name across
+all these uses, independent of how the questions reach the respondent.
+
+An instrument has an owner, one identity policy and a state of `draft`, `open` or `closed`.
+An open instrument accepts responses. A closed one accepts none.
 
 A **revision** is one published state of an instrument: its questions, their answer domains,
 its conditions, its decision programs with the model and settings pinned to them, and its
@@ -117,8 +127,8 @@ consent text. Revisions are numbered and never change. One revision is current.
 
 A **question** has an identifier that is stable across revisions, a prompt, an answer domain,
 and a flag that says whether an answer is required. The identifier names one meaning and one
-answer domain, so that counts stay comparable across revisions. Changing the domain makes a
-new question.
+answer domain, so that counts stay comparable across revisions. Changing either the meaning or the domain
+requires a new question identifier.
 
 An **invitation** asks one respondent to answer one instrument, usually by a deadline. It is
 tied to the revision that was current when it was issued.
@@ -140,7 +150,12 @@ each branch was taken.
 
 An **identity policy** is `attributed`, `confidential`, or `anonymous` (section 9).
 
-Each of these has an opaque identifier. The prefixes are provisional.
+The invited service has three aggregates. Each aggregate owns the decisions that must
+agree for one identity. Instrument owns the definition and publication lifecycle.
+Invitation owns eligibility for a particular revision. Response owns participation
+and the answers. The [bounded-context decision](adr/mondo-bounded-context.md) explains
+the boundaries. Aggregate identities are opaque. A revision is located by instrument
+and revision number. Progress and paths have no independent identity.
 
 ## 4. Questions and answer domains
 
@@ -182,12 +197,19 @@ A closed domain can be counted. An open domain cannot.
 - The caller supplies the audience as a list of subjects. The list is fixed when the
   invitations are issued. Someone who joins a team afterwards is not added silently.
 - Only an invited respondent can open an instrument that is not public.
-- A respondent has at most one invitation to an instrument.
+- A known respondent has at most one invitation to an instrument. A subject reference
+  or a supplied recipient reference identifies the respondent for this rule. Without
+  either, Mondo cannot recognize the same person across separately issued links.
 - An invitation link is unguessable, expires, and can be revoked. It opens that invitation's
   response and nothing else. An unknown, an expired, and a revoked link all get the same
   answer. Mondo stores a digest of the link and not the link.
-- An invitation records whether the respondent has been asked, has started, or has submitted.
-  Who may read that record depends on the identity policy.
+- Issuing the invitation means the respondent was asked. Opening a response marks the start
+  of participation, even if no answer has been saved. Viewing the invitation or consent
+  text does not count. Only a response can be submitted or withdrawn. On the attributed
+  path a reader sees invitation status and participation together under the identity policy.
+- Decline, revocation and expiry end outstanding eligibility. A submission that commits
+  first stands. Revoking a link can still prevent future access through that credential.
+  Removing the response never entitles the invitation holder to start again.
 - An instrument can be marked voluntary. Declining it, or not answering, is then reported for
   no individual respondent.
 - Mondo does not deliver an invitation. It records the invitation, returns the link, and
@@ -197,8 +219,8 @@ A closed domain can be counted. An open domain cannot.
 
 - A response is saved in part and can be resumed on another device by the same subject or the
   same link.
-- A response is submitted once. Submitting it again changes nothing. A submitted response does
-  not change.
+- A response can be submitted once. Repeating submission changes nothing. The
+  answers and path are then fixed. Withdrawal remains possible.
 - A response that is not submitted by the deadline expires and is left out of results.
 - A response from an agent names the agent as respondent and the agent's run as provenance. It
   is never counted as a person's.
@@ -329,9 +351,15 @@ Answering:
 Queries:
 
 - **Definition**: an instrument and any of its revisions.
-- **My invitations**: the invitations of the authenticated subject, with their state.
-- **Progress**: how many respondents were asked, have started, and have submitted, and under
-  the attributed policy who.
+- **My invitations**: the authenticated subject's invitations, with eligibility and
+  participation shown separately.
+- **Progress**: how many were asked, how many of those started and how many of those
+  submitted. The totals overlap. With three invitations, one unfinished
+  response and one submitted response, the totals are three, two and one. On the
+  attributed path count only retained, visible records. An expired response still
+  counts as started. Withdrawal or removal excludes the response from started and
+  submitted. A surviving invitation still counts as asked. Apply the identity, voluntary
+  and minimum group rules before disclosing counts or names.
 - **Results**: counts for each closed question and the answers to each open one, for one
   revision or across revisions, under the identity policy and the minimum group size.
 - **One response**: its answers, its path, and the evidence behind each model decision.
@@ -496,8 +524,8 @@ retention period, a withdrawn response, and an erased person's responses are rem
 hidden. Three rules make that possible.
 
 1. **Each response is its own stream.** Anything that must be removable alone has a stream of
-   its own. How instruments and invitations are divided into streams is an implementation
-   decision.
+   its own. The invited service also gives each instrument and each invitation
+   its own stream.
 2. **A response is removed by a hard delete of its stream.** Kiroku's
    `Kiroku.Store.Lifecycle.hardDeleteStream` purges the events a stream owns
    (`mori://shinzui/kiroku/okf/capabilities/concepts/CAP-8`, shipped and marked experimental).
@@ -514,8 +542,14 @@ Shiori set this pattern on the same runtime in `mori://shinzui/shiori/okf/adrs/c
 and verified that afterwards no row of a Kiroku or Keiro table held the erased text. Mondo
 follows it.
 
-Whether a partial save is an event or a row beside the stream is an implementation decision.
-Either way it is removed with the response.
+In the invited service a partial save is an event removed with the response. Removal
+is the common procedure for retention, withdrawal and person erasure. It uses an
+application audit record and temporary worklist. A removal identifier lets the operator
+check completion. The procedure needs no fourth aggregate or stream. When an invitation
+survives, keep its key as evidence that it cannot be used again.
+That reveals prior use. No response reference, answers, outcome, dates or reason for
+removal remain in the reservation. Erasing the invitation also
+clears that reservation.
 
 ### 17.3 Confidentiality on an ordered log
 

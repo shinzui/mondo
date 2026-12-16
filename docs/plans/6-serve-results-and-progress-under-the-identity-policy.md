@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "Cover small cells, voluntary progress, revision scope and direct reads during removal."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Test threshold and pagination rules on live submitted responses and supply the removal acceptance surfaces."
 ---
 
 # Serve results and progress under the identity policy
@@ -99,6 +111,13 @@ policy cannot be read through these routes by accident.
   Date: 2026-12-16
 
 
+Revision 2026-12-16 following the modeling review. Derive progress from invitations
+and responses. Use overlapping totals because a respondent who submits was
+also asked and started. Keep the current state of each row separate from totals.
+
+Revision 2026-12-16. Supply real readers before deletion testing and enforce visibility
+at the requested scope, including small cells, direct reads and subsequent pages.
+
 ## Outcomes & Retrospective
 
 (To be filled during and after implementation.)
@@ -106,17 +125,18 @@ policy cannot be read through these routes by accident.
 
 ## Context and Orientation
 
+See the [bounded-context decision](../adr/mondo-bounded-context.md).
+Results are derived from the submitted path and its pinned revision.
+
 The repository root is the working directory for every command. This plan is the sixth child
 of
 [`docs/masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md`](../masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md)
 and starts only when
 [`docs/plans/5-collect-responses-along-condition-paths.md`](5-collect-responses-along-condition-paths.md)
-is complete. It shares one artifact with
-[`docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md`](7-remove-responses-by-retention-withdrawal-and-erasure.md):
-the list of tables that removal must clean. If that plan is already implemented when this one
-starts, add a drop for each table this plan creates to `Mondo.Removal.removalDrops` in
-`mondo-core` in the same change, and its catalog test will fail until you do. If it is not,
-that plan inventories these tables when it runs.
+is complete. This plan delivers the results and progress queries, their projection
+targets and the rebuild proof required by
+[the removal plan](7-remove-responses-by-retention-withdrawal-and-erasure.md).
+That plan must exercise the actual readers and register both new tables.
 
 What exists when this plan starts, and what this plan uses of it:
 
@@ -128,8 +148,9 @@ What exists when this plan starts, and what this plan uses of it:
   response, instrument, revision, respondent kind, subject, state, times, and the submitted
   path. Its projection writer and rebuild group are declared in
   `domain/mondo/read-side.keiro`.
-- The table `mondo.invitations`, a read model of invitations with their state, and
-  `mondo.response_identity`, which joins an invitation to its response.
+- The invitation view `mondo.invitations`, current eligibility in
+  `mondo.invitation_identity` and EP-5's `Mondo.Response.Participation` over
+  `mondo.response_identity` and `mondo.response_state`.
 - `mondo.revisions` and `mondo.instrument_state`, which holds each instrument's identity
   policy, minimum group size, and voluntary flag.
 - `Mondo.Subject.Caller`, which carries a subject, its kind, and the person an agent acts
@@ -149,18 +170,18 @@ The service contract is [`docs/initial-spec.md`](../initial-spec.md). Sections 4
   individual.
 - A **program** is an agent that acts for a person. It reads with that person's authority.
 - A **read model** is a table that queries read; a **projection writer** fills it from
-  events; a **rebuild** empties it and fills it again from the whole history.
+  events; a **rebuild** regenerates a whole group through the projection catalog.
 
 Standards to read, resolved with `mori path <uri>`:
 `mori://shinzui/keiro-runtime-patterns/docs/keiro-read-models-and-projections`,
-`.../docs/keiro-projection-catalogs`, `.../docs/keiki-exact-projection-domains`,
-`.../docs/kiroku-transactions-and-projections`, and
+`mori://shinzui/keiro-runtime-patterns/docs/keiro-projection-catalogs`,
+`mori://shinzui/keiro-runtime-patterns/docs/keiki-exact-projection-domains`,
+`mori://shinzui/keiro-runtime-patterns/docs/kiroku-transactions-and-projections`, and
 `mori://shinzui/haskell-jitsurei/docs/api-relay-pagination`. The Keiro guide for the read
-side of the DSL is `docs/user/keiro-dsl-queues-and-read-models.md` in `mori://shinzui/keiro`;
-no document URI is registered for it yet.
+side of the DSL is `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-30`.
 
 ADRs in `docs/adr/` when this plan starts cover the cohort pin, the ports boundary, caller
-identity, authorization, request receipts, the three streams, revisions and question
+identity, authorization, request receipts, the three business streams, revisions and question
 identity, the fact contract, link tokens, and validating answers outside the aggregate. Read
 them. This plan writes an ADR for results by aggregation and for the read rules of the
 identity policy.
@@ -187,17 +208,22 @@ Declare both as targets of the existing response projection writer in
 `domain/mondo/read-side.keiro`, in the same rebuild group as `mondo.responses`. On
 `AnswersSaved` the writer upserts or deletes one row per entry. On `ResponseSubmitted` it
 inserts the path steps and deletes the answer rows of skipped questions. On `ResponseExpired`
-it deletes the response's rows from both tables. Every query in this plan joins
-`mondo.responses` and takes only responses whose state is submitted, so the working answers
-of a response in progress are never counted.
+it deletes the response's rows from both tables. Every answer read requires both a submitted
+`mondo.responses` view and a live
+`mondo.response_identity` reservation with submitted `mondo.response_state`.
+Use one consistent database snapshot for authorization, selection, threshold and data.
+Progress starts from all live invitations, including those without responses.
+Honor catalog fencing and ordered, idempotent delivery. Never checkpoint failed writes.
 
 Add a workers test that drives several responses through saving, changing answers,
-submitting, and expiring, records both tables, rebuilds the group, and compares.
+submitting, and expiring, records both tables, rebuilds the group, and compares. Redeliver an older
+save after submission. It cannot restore a skipped answer or move a cursor backward.
 
 **Milestone 2: results.** Add `mondo-core/src/Mondo/Results/Policy.hs`. It defines what a
 reader may see as a function of the identity policy, the minimum group size, and the size of
 the group in question. Under the attributed policy it allows individual answers with their
-respondent and allows aggregates for a group at or above the minimum. Under any other policy
+respondent and allows aggregates for a group at or above the minimum, subject to the cell rule
+below. Under any other policy
 it allows nothing. Every handler in this plan calls it and none decides visibility itself.
 
 Add `mondo-core/src/Mondo/Results/Query.hs` and the read model declarations for the queries.
@@ -211,15 +237,47 @@ the number of answers. When the number of submitted responses in scope is below 
 group size the whole result is marked withheld and carries no counts. When the number of
 responses in which one question was asked is below it, that question is marked withheld.
 
-`openAnswers` returns the answers to one open question in pages, each with its response
-and, under the attributed policy, its respondent.
+Across revisions count only responses whose definition contained the question.
+Keep the actual revision on each row. Count multiple choice once per selected option.
+Apply the threshold before pagination to each requested group, including answer
+buckets, blank and skipped counts, number and date summaries and progress states.
+Provisionally withhold the whole affected breakdown if any nonzero cell is below
+the minimum. Omit totals and page metadata that would reconstruct a suppressed cell.
+A withdrawn response must change the threshold decision on the next read.
 
-**Milestone 3: progress.** Add `Mondo.Results.Progress`. `instrumentProgress` counts the
-instrument's invitations by state. `instrumentInvitations` lists them in pages with the
-respondent and state. On a voluntary instrument the list contains only invitations whose
-state is submitted, and the counts for every other state are replaced by one count of
-respondents who have not submitted, withheld when it is below the minimum group size and
-not zero.
+`openAnswers` returns the answers to one open question in pages, each with its response
+and, under the attributed policy, its respondent. Apply the same revision,
+question and minimum checks even on a direct call. Use Relay connections with stable
+ordering and queries scoped to the authorized instrument and revision filter. Use explicit revision
+parameters on continuation requests. Validate scope
+independently on each request. Use a unique tie-breaker and walk duplicate sort
+values both ways through `relay-pagination-conformance`. Exempt only pagination
+400s from problem details, using `RelayPageError`. Across revisions the set of
+distinct questions can grow without bound, so page these results as well. Distinguish person, agent
+and link holder in attributed reads.
+
+**Milestone 3: progress.** Add `Mondo.Results.Progress`. Start with one row per
+visible invitation in `mondo.invitation_identity`. Left join the reservation and
+current response state in the same snapshot. Apply EP-5's `Mondo.Response.Participation`.
+Never depend on the timing of an answer projection. `instrumentInvitations` pages
+these rows with the permitted respondent, `invitationState` and `participation`.
+`instrumentProgress` computes three overlapping totals before pagination.
+
+| Total | Count once per invitation |
+|---|---|
+| `asked` | Every invitation in scope, including declined, revoked and expired invitations |
+| `started` | A visible response in progress, submitted or expired, even with no saved answers |
+| `submitted` | A visible submitted response |
+
+Always require `submitted ≤ started ≤ asked`. In EP-7 a withdrawn or removed
+response contributes to neither response count. A surviving invitation still counts
+as asked. Exclude a suppressed or erased invitation from all three counts.
+
+Apply the visibility policy to both totals and pages. For a voluntary instrument
+name only submitted respondents. Replace the other detail, including the started
+total, with one count of those who have not submitted. Withhold a small nonzero
+count and any totals or breakdowns that would reveal it by subtraction. Never leak
+the unfiltered count in page metadata.
 
 **Milestone 4: one response, and the read for a program.** `GET /responses/{id}` returns one
 response to a caller with `ReadResults` on its instrument: the revision's questions as
@@ -228,13 +286,14 @@ and the run reference when the respondent is an agent. A response in progress or
 `404 response_not_found` on this route; a respondent reads their own unfinished response
 through the routes of `docs/plans/5-collect-responses-along-condition-paths.md`.
 
-`GET /instruments/{id}/responses` is the bounded read. It requires a revision, or uses the
-current one, and names the revision it read in its answer. It returns submitted responses of
+`GET /instruments/{id}/responses` is the bounded read. It requires a revision, or fixes the
+current one on the first page and requires that revision on subsequent pages, and names the
+revision it read in its answer. It returns submitted responses of
 that revision in pages of at most 200, each with its answers and path. Authority comes from
 `Mondo.Subject.callerOwner`: an agent that acts for a person reads with that person's
 permission, and an agent that acts for no one reads only instruments it owns. When the
 number of submitted responses of that revision is below the minimum group size the read is
-withheld as a whole. The answer marks each response as a person's or an agent's, so that a
+withheld as a whole. The answer marks each response as a person’s, an agent’s or a link holder’s, so that a
 program never counts an agent's response as a person's.
 
 **Milestone 5: the HTTP slice.** Add `Mondo.Results.Api` and `Mondo.Results.Handler` with:
@@ -246,8 +305,9 @@ program never counts an agent's response as a person's.
 
 Each needs `ReadResults` and answers `404 instrument_not_found` or `404 response_not_found`
 to a caller without it, so that a member who does not own an instrument learns nothing about
-it. Each answer carries the time of the newest event the read model has applied, so a client
-can tell how current it is. Regenerate `docs/openapi.json`, extend `mondo-client`, add
+it. Report freshness from the durable cursor of each participating view. A timestamp
+alone cannot establish that multiple projections have caught up. Regenerate `docs/openapi.json`,
+extend `mondo-client`, add
 `tests/api/results.hurl` as the suite `results`, and write the ADR.
 
 
@@ -273,8 +333,8 @@ nix develop -c ./scripts/http-conformance
 nix develop -c just check
 ```
 
-Results for an instrument with a scale question and a conditional text follow-up, after
-three submissions:
+Result payload excerpt for a scale question and a conditional text follow-up after
+three submissions, omitting the pagination envelope:
 
 ```bash
 curl -s "http://127.0.0.1:8080/instruments/$INSTRUMENT/results?revision=1" \
@@ -307,17 +367,25 @@ Intention: intention_01m9yp1pqterkam6e98prekvdy
 The plan is accepted when `nix develop -c just check` and `nix develop -c ./scripts/http-conformance`
 exit zero and the `results` suite shows:
 
-- With three subjects invited, one submitted, one started, and one untouched, progress
-  reports asked 1, started 1, and submitted 1, and the invitation list names each.
+- With disclosure allowed, invite three subjects. One submits, one opens without
+  saving and one only reads consent. Assert `asked = 3`, `started = 2` and
+  `submitted = 1`. All three invitations are issued. The rows show `submitted`,
+  `in_progress` and `not_started`. Repeat with workers paused and after rebuild.
+  Expire the unfinished response. It still counts as started and contributes no result.
 - On the instrument of the example above, a respondent who scored 9 counts as skipped for
   the follow-up, and one who scored 6 and left the optional follow-up empty counts as blank.
 - Results for revision 1, for revision 2, and across both differ as the submissions do, and
   the totals across both are the sums.
-- A response that expired is in no count.
+- An expired response contributes to no result. Its invitation can still count in progress.
 - With the minimum group size set to 5 and three submissions, results answer
   `"withheld": true` with no counts, and so does the read for a program. After two more
-  submissions both return data.
+  submissions both return data for an unsplit group of five. Split that group 4/1
+  and withhold the breakdown including indirect totals. Exercise open answers,
+  skipped and blank counts and pagination directly.
 - On a voluntary instrument the invitation list names only those who submitted.
+  No page, cursor or total exposes the suppressed group. A question introduced in
+  revision 2 contributes neither a skip nor a blank for revision 1. Publish revision
+  3 between program pages and verify the second page still reads revision 2.
 - A caller who does not own the instrument gets 404 on every route here, and reads their own
   response through `/my/invitations/{id}/response`.
 - A token marked as an agent acting for the owner reads `GET /instruments/{id}/responses`.
@@ -338,23 +406,23 @@ initiative.
 
 ## Idempotence and Recovery
 
-Every route here is a read. The two tables can be dropped and rebuilt from the streams at
-any time with the rebuild the standard describes; while a rebuild runs, Kiroku holds a
-history-retention lease, and the removal routine of `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` waits for it.
+Every route here is a read. Rebuild the response group through catalog operations. Keep the
+durable invitation reservation intact. Test interrupted rebuild and promotion without
+exposing partial rows. The removal plan exercises the lease and cleanup races.
 Migrations are forward-only.
 
 
 ## Interfaces and Dependencies
 
-Prerequisite: `docs/plans/5-collect-responses-along-condition-paths.md` is Complete. New library, inside the pinned cohort:
-`relay-pagination`, if an earlier plan has not already added it.
+Prerequisite: `docs/plans/5-collect-responses-along-condition-paths.md` is Complete. Reuse the four
+Relay packages from the revision list.
 
-What exists after this plan, for `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` and for later work:
+What exists after this plan, for
+`docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` and for later work:
 
 - `mondo.response_answers` and `mondo.response_path_steps`, both targets of the response
   projection writer and both to be named in `Mondo.Removal.removalDrops`.
-- `Mondo.Results.Policy`, the one place where the identity policy shapes a read. The work
-  that adds the confidential and anonymous policies changes this module and nothing else in
-  the read path.
+- `Mondo.Results.Policy`, the one place where the identity policy shapes a read. Future policies also
+  require review of storage, timing, facts and authorization.
 - The route group under `/instruments/{id}/results`, `/instruments/{id}/progress`,
   `/instruments/{id}/invitations`, `/instruments/{id}/responses`, and `/responses/{id}`.

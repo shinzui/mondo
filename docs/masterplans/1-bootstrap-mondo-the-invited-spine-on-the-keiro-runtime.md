@@ -10,6 +10,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "Erasure acceptance requires results. Establish invariant owners and the two Jitsurei baselines before scaffolding."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Define the bounded context, check both Jitsurei sources and Seihou ownership, and require results before removal."
 ---
 
 # Bootstrap Mondo: the invited spine on the Keiro runtime
@@ -24,7 +36,7 @@ If durable project context changes, update or create ADRs in docs/adr/ in the sa
 Mondo (問答) asks typed questions of many respondents and keeps what they answer. Its contract
 is [`docs/initial-spec.md`](../initial-spec.md). On 2026-12-16 the repository holds that
 specification, a `README.md`, a `mori.dhall`, `mina.kdl`, and the planning skills under
-`agents/skills/`. No code, build, or storage exists.
+`agents/skills/`. The domain review records the agreed aggregate boundaries in an ADR. No service code, build or storage exists.
 
 When this initiative is complete the repository holds a deployable Haskell service on the
 Keiro runtime that runs with PostgreSQL and nothing else. It ships three executables:
@@ -76,12 +88,51 @@ provisional, so that the owner can overturn it before the plan that depends on i
 
 ## Decomposition Strategy
 
-There are seven child plans in one chain with a fork at the end.
+### Domain review before generation
+
+The [bounded-context decision](../adr/mondo-bounded-context.md) gives Mondo one
+language for structured questioning. An **instrument** is the definition used to
+collect data. A single email field on a landing page and a branching questionnaire
+are both examples. A form is one way to present an instrument. Public collection
+remains outside this initiative.
+
+| Aggregate | Question it answers | Invariants |
+|---|---|---|
+| Instrument | What can be asked? | Only the reviewed draft can become the next immutable revision. A question ID keeps its meaning and domain. Close blocks new admissions and answers. |
+| Invitation | Who may answer which revision? | One invitation per known respondent and instrument. Issuance pins the current revision. Only the current credential can authorize link access. Decline, revocation or expiry ends eligibility. |
+| Response | Did they start and what did they submit? | One response per invitation, including after cleanup. Opening starts participation. Saves and the single submission must follow the pinned definition and current path. Withdrawal suppresses the response immediately. |
+
+Progress combines these records for an authorized reader. Removal carries out a
+previously authorized decision using an audit row and a temporary worklist. Neither
+needs an aggregate. Questions, revisions and credentials live with their owners.
+
+Subject authentication, group membership, delivery and analysis stay outside.
+The caller supplies a fixed audience. An invitation conveys access to one revision.
+Only the respondent supplies answers. An agent acting for an owner answers as itself.
+The evidence for this boundary is `mori://shinzui/kikan/okf/research/concepts/RES-8`.
+The platform composition and the privacy policy for confidential instruments remain open.
+
+Use these scenarios to review each command before generating its member. For each,
+record the accepted event, refusal or no-op and replay the resulting history in the
+child's domain suite. Test races with separate database connections and workers paused.
+
+| Scenario | Owner and authoritative state | Competing action and required outcome |
+|---|---|---|
+| Publish the reviewed draft | EP-3 Instrument, draft sequence and current number | A replacement cannot silently become the published draft. An agent cannot publish. A retry produces one immutable revision. |
+| Invite while publishing or closing | EP-4 Invitation, current Instrument state and unique respondent reservation | Each new invitation pins the revision at its commit. Close blocks later issuance. Duplicate subjects converge on one invitation. |
+| Resume or submit | EP-5 Response, unique invitation reservation, active credential, deadline and saved version | Rotation, revocation, close or timeout blocks later writes. A concurrent save cannot escape validation. Duplicate submission publishes one fact. |
+| Submit as eligibility ends | EP-4 and EP-5, same locked invitation and reservation | An earlier end blocks submit. An earlier submission stands and excludes the invitation from expiry even with workers paused. |
+| Report participation | EP-5 and EP-6, invitation plus current response | Reading consent alone counts only as asked. Opening with zero answers counts as started. A submission also counts as started. |
+| Count comparable answers | EP-6 Results, submitted path and matching revision | Across revisions exclude absent questions. Suppress small breakdowns and voluntary non-participation even on alternate reads. |
+| Withdraw during a rebuild | EP-7 Response, synchronous withdrawal and removal worklist | A stale projection, receipt, or retry cannot disclose or recreate removed data. A lease delays deletion only. |
+
+### Execution order
+
+The seven child plans form one chain.
 
 The first plan is tooling. It applies the Seihou module `haskell-keiro-project`, verifies the
-released runtime versions, and leaves a repository in which every gate runs. No domain
-decision is needed for it, so it can start today. Shiori (`mori://shinzui/shiori`) was
-bootstrapped from the same module version on 2026-12-07, and its first plan is the precedent.
+released runtime versions, and leaves a repository in which every gate runs. It starts with the
+domain review above and seeds an empty workspace.
 
 The second plan is a walking skeleton: one command, create an instrument, travels through
 HTTP, the command cycle, the event store, a projection, and a query. It exists to settle the
@@ -90,8 +141,8 @@ receipts for retries, problem responses, configuration, telemetry, the migration
 and generated conformance. Services that add these after the domain is built have had to
 rework every route.
 
-Plans three, four, and five each add one aggregate, in the order of the business flow:
-instrument, invitation, response. Each is a vertical slice across the six packages, because
+Plan three extends Instrument. Plans four and five introduce Invitation and Response in business
+order. Each is a vertical slice across the six packages, because
 `mori://shinzui/keiro-runtime-patterns/docs/architecture-vertical-slice-modules` keeps all code
 for one concept under one module namespace. Facts are published by the plan that owns the
 event, so there is no integration plan at the end.
@@ -109,25 +160,39 @@ Alternatives considered and rejected:
 - Merging invitations and responses into one aggregate. Spec section 17.2 requires a response
   to be removable alone, and section 17.3 requires that the record of who submitted can later
   be kept apart from the answers.
-- Running the `haskell-keiro-service` blueprint agent in place of child plans. The blueprint
-  implements a whole service in one agent session with no checkpoints. Its generated brief,
-  `docs/bootstrap-keiro.md`, is used as a contract by the child plans.
+- Running a second bootstrap through the blueprint would repeat the base module and
+  hand the entire implementation to a separate session. EP-1 applies the module once.
+  EP-2 through EP-7 carry out the generated brief with independent acceptance.
 
-The standards the child plans follow are the documents of
-`mori://shinzui/keiro-runtime-patterns` and `mori://shinzui/haskell-jitsurei`. List them with
-`mori registry docs shinzui/keiro-runtime-patterns` and
-`mori registry docs shinzui/haskell-jitsurei`, and resolve one with `mori path <uri>`. There is
-no Seihou recipe for Keiro. The module `mori://shinzui/seihou-modules/templates/haskell-keiro-project`
-(0.4.1) generates the tooling and module structure, and the blueprint
-`mori://shinzui/seihou-modules/templates/haskell-keiro-service` (0.4.0) supplies the brief and
-reference sketches.
+### Standards and evidence
 
-No ADR exists in this repository, and `docs/adr/` does not exist. The first child plan
-creates it as a profile-governed OKF bundle. These decisions in other repositories were read
-and shape this decomposition:
+Use `mori://shinzui/keiro-runtime-patterns/docs/architecture-domain-design` for
+ownership and `mori://shinzui/keiro-runtime-patterns/docs/architecture-service-packages`
+for production packaging. Apply `mori://shinzui/haskell-jitsurei/docs/core-standards`
+and `mori://shinzui/haskell-jitsurei/docs/api-servant-routes` throughout.
+
+Use `mori://shinzui/keiro-runtime-jitsurei/docs/runtime-walkthrough` as an executable
+example of isolation, migration ownership, deterministic generation and replay.
+EP-2 must demonstrate these on Mondo's own database and trace a command through
+projection and query using `mori://shinzui/keiro-runtime-jitsurei/docs/observability`.
+EP-3 follows `mori://shinzui/keiro-runtime-jitsurei/docs/integration-contracts` by
+testing a neutral fixture with an independent receiver. Its teaching layout, historical
+versions, second service, Kafka and PGMQ do not apply to this PostgreSQL-only slice.
+
+EP-1 uses `mori://shinzui/seihou-modules/seihou/modules/haskell-keiro-project` (0.4.1)
+with `mori://shinzui/seihou-modules/seihou/modules/nix-haskell-flake` (0.42.0).
+The installed recipe `mori://tan/tan-seihou-modules/seihou/recipes/tan-keiro-project`
+enforces another organization's GitHub owner and repository setup. Mondo already has a
+Git repository and Mori identity. Use the implementation brief and standards map of
+`mori://shinzui/seihou-modules/seihou/blueprints/haskell-keiro-service` (0.4.0).
+Verify versions again at implementation. EP-1 owns seed checks and the inventory.
+EP-2 owns production assembly and the shared test gates. Each later slice extends them.
+
+EP-1 adopts the existing plain [decision](../adr/mondo-bounded-context.md) into the
+profiled ADR bundle without breaking links. Cross-repository precedents follow.
 
 - `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-1` pins the runtime cohort to published
-  releases and allows one source pin, for build tooling that is not on Hackage.
+  releases. Its exceptional instrumentation and binding pins do not transfer to Mondo.
 - `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-3` composes the service as one workspace with
   single-owner members.
 - `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-8` keeps the core free of every Kikan binding
@@ -154,7 +219,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Not Started |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Not Started |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Not Started |
-| 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-5 | None | Not Started |
+| 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Not Started |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
 Hard Deps and Soft Deps reference other rows by their # prefix (e.g., EP-1, EP-3).
@@ -164,7 +229,7 @@ accepted output is needed, name it explicitly (e.g., EP-1 M1) and explain it bel
 
 ## Dependency Graph
 
-EP-1 through EP-5 form a chain, and every dependency in it is on a whole child.
+EP-1 through EP-7 form a chain, and every dependency in it is on a whole child.
 
 EP-2 needs what EP-1 produces: the six packages, the dev shell, the pinned `keiro-dsl`
 executable, the verified cohort, and the `docs/adr/` bundle.
@@ -178,17 +243,13 @@ invitation is tied to the revision that is current when it is issued and may be 
 for an open instrument. It also needs the fact contract and outbox publisher that EP-3
 introduces.
 
-EP-5 needs the invitation from EP-4, because only an invited respondent can open a response
-in this initiative, and the invitation commands that record that a respondent started and
-submitted.
+EP-5 needs EP-4's pinned revision, respondent, credential checks and eligibility
+events. It adds the single-use reservation, participation reads and the check that
+prevents an outstanding invitation from ending over a completed response.
 
-EP-6 and EP-7 both need the response events and tables from EP-5 and can proceed in either
-order or in parallel. Between them there is an integration dependency and no blocking one:
-they share one artifact, the list of tables that removal must clean.
-Whichever is implemented second reconciles it: if EP-7 is first, EP-6 adds a drop for each
-table it creates; if EP-6 is first, EP-7 inventories the tables EP-6 created. A catalog test
-owned by EP-7 fails when a table holding an answer or a respondent is neither dropped nor
-exempted, so the reconciliation cannot be forgotten.
+EP-6 needs EP-5's response writer and submitted path. EP-7 needs EP-6's results
+tables, rebuild group, progress and program reads to prove removal through every
+consumer. EP-7 owns the final deletion inventory and the tests against those reads.
 
 No interleaving of milestones is required. The registry order is the execution order.
 
@@ -204,7 +265,7 @@ The specification's section 17.5 expects a public-endpoint package and a Kikan b
 package later; those belong to the excluded work.
 
 **Runtime cohort.** Only EP-1 sets the Hackage `index-state` and the cohort bounds, and it
-records them in the first ADR. A later plan that needs a newer release changes them only
+records them in the cohort ADR. A later plan that needs a newer release changes them only
 with an ADR that supersedes that record.
 
 **Ports boundary.** EP-1 adds `scripts/check-ports-boundary.sh` and the recipe
@@ -215,16 +276,32 @@ every later plan keeps it passing.
 **Domain workspace.** `domain/mondo.keiro-workspace` and its members under `domain/mondo/`.
 EP-1 seeds `shared.keiro`. EP-2 adds `instrument.keiro` and `read-side.keiro`. EP-3 extends
 `instrument.keiro` and adds `contract.keiro`. EP-4 adds `invitation.keiro`. EP-5 adds
-`response.keiro`. EP-7 adds `removal.keiro`, the withdrawal command in `response.keiro`,
-and the command that records a withdrawal in `invitation.keiro`. Every change goes through `just keiro-check` and `just keiro-scaffold`
+`response.keiro`. EP-7 adds withdrawal to `response.keiro` and implements the
+removal procedure in application code and SQL. EP-2 owns the read-side catalog.
+Each subsequent slice adds its own targets and witnesses.
+After the empty seed, every change goes through `just keiro-check` and `just keiro-scaffold`
 against the workspace, never against one member. Generated modules, which live under a
 `Generated` path segment in `mondo-core/src/Mondo/`, are never edited by hand.
 
 **Stream boundaries and identifiers.** One event stream per instrument (EP-2), per invitation
-(EP-4), per response (EP-5), and per removal (EP-7). Identifiers are TypeIDs with the full
-singular noun as prefix: `instrument`, `question`, `invitation`, `response`, `removal`. A
-revision is addressed by its instrument and its number. The prefixes are provisional, as the
-specification says, until EP-2 and the plans that introduce the others ratify them in an ADR.
+(EP-4) and per response (EP-5). Use TypeID prefixes `instrument`, `question`,
+`invitation` and `response`. EP-7 uses `removal` for an operational identifier
+that correlates the audit, worker retries and operator lookup. A
+revision is addressed by its instrument and its number. Use `command` for a Mondo-allocated command identity.
+Use generated UUIDv7 TypeID parsers at every boundary. Treat `RevisionNumber`,
+`DraftSequence`, `OptionKey`, `SubjectRef`, `RunRef` and `RequestKey` as distinct
+validated values. Keep runtime delivery IDs in their native types. EP-2 establishes
+these conventions and each owner confirms its prefixes before persistence. Follow
+`mori://shinzui/keiro-runtime-patterns/docs/keiro-identifier-domains` and
+`mori://shinzui/keiro-runtime-patterns/docs/architecture-vertical-slice-modules`.
+
+**Language at the boundary.** Use imperative commands and past-tense events such as
+`PublishRevision` and `RevisionPublished`. EP-3 maps those private events to a
+separately versioned webhook vocabulary such as `revision.published`. Distinguish
+the Draft permission from the draft state. An open instrument can still have an
+editable draft. Use `issued` for an invitation with no recorded ending.
+In progress totals `asked` counts invitations. On a response path `asked` means a
+question was presented. Use `submitted` only for a response or a count of responses.
 
 **Where an answer may exist.** A cross-plan rule from spec section 17.2. An answer is written
 only to the response's own stream and to tables that EP-7's drop registry names. No other
@@ -234,30 +311,38 @@ and error bodies carry identifiers and never an answer. A response stream takes 
 **Caller identity.** `Mondo.Subject` in `mondo-core` (an opaque subject reference and a flag
 that separates agents from people) and the `Authenticated` marker used in route types, both
 defined by EP-2. The standalone adapter in `mondo-server` maps an operator-configured API
-token to a caller. Every later route takes its caller from this port. A link holder is not a
-caller: the link itself identifies the invitation.
+token to a caller. Every later route takes its caller from this port. A link holder uses a separate
+credential scoped to one invitation.
 
 **Authorization.** `Mondo.Authorization` in `mondo-core`, defined by EP-2: a function from a
-caller, a permission, and an instrument to a decision. The standalone rule is ownership, and
-the publish permission is never granted to an agent. EP-3 adds the publish permission's use,
-EP-4 the ask permission, EP-6 the read-results permission, EP-7 the operator permission.
+caller, a permission, and an instrument to a decision. Ownership authorizes instrument operations, and
+the publish permission is never granted to an agent. EP-3 uses Publish and Ask, EP-4 reuses Ask and
+EP-6 uses ReadResults. EP-7
+requires a separate operator check independent of any instrument owner.
 
 **Request receipts.** `Mondo.Receipt` in `mondo-core`, the table `mondo.command_receipts`,
 and the handler seam `Mondo.Server.Seam`, all defined by EP-2. Every command route in every
 later plan goes through the seam under the caller's `Idempotency-Key`. A receipt is scoped
-to the caller's subject; EP-5 adds the scope of a link holder, which is the invitation. This is how spec
+to the authenticated actor. EP-4 adds invitation scope for a link holder and binds a
+bulk key to the complete audience. Check live authority before returning a receipt. This is how spec
 section 11's "every command is idempotent under a caller-supplied key" and section 12's "a
 retried command publishes no second fact" are met. EP-7 deletes an erased person's receipts.
 
 **Problem responses.** `Mondo.Api.Problem` in `mondo-api`, defined by EP-2, following
-`mori://shinzui/haskell-jitsurei/docs/api-rfc9457-problem-details`. Later plans add codes and
-never a second error shape.
+`mori://shinzui/haskell-jitsurei/docs/api-rfc9457-problem-details`. Later plans add codes and keep
+the library probe
+contract. EP-3 introduces `mori://shinzui/haskell-jitsurei/docs/api-relay-pagination`
+for revisions. EP-4 and EP-6 reuse the same keyset pagination and conformance tests.
+Document the library's `RelayPageError` exception for pagination 400s by route.
 
 **Application schema.** PostgreSQL schema `mondo`, migrations under
 `mondo-migrations/migrations/application/` with a strict manifest. EP-2 creates the schema,
-`mondo.instruments`, and `mondo.command_receipts`. EP-3 adds `mondo.revisions`,
-`mondo.instrument_drafts`, and `mondo.instrument_state`. EP-4 adds `mondo.invitation_identity`, `mondo.invitation_links`,
-and `mondo.invitations`. EP-5 adds `mondo.response_identity` and `mondo.responses`. EP-6 adds
+`mondo.instruments`, and `mondo.command_receipts`. EP-2 also seeds `mondo.instrument_state`. EP-3
+extends it and adds `mondo.revisions`,
+`mondo.instrument_drafts` and `mondo.fact_deliveries`. EP-4 adds `mondo.invitation_identity`,
+`mondo.invitation_links`,
+`mondo.timer_targets` and `mondo.invitations`. EP-5 adds `mondo.response_identity`,
+`mondo.response_state` and `mondo.responses`. EP-6 adds
 `mondo.response_answers` and `mondo.response_path_steps`. EP-7 adds `mondo.removal_audit` and
 `mondo.removal_streams`.
 
@@ -269,34 +354,48 @@ paths against a definition, and EP-6 shapes results from it. The encoding tags e
 rule with its kind, so that a decision program can be added later without changing stored
 revisions.
 
-**Instrument state row.** `mondo.instrument_state`, defined by EP-3 and written in the
-transaction of each instrument command: state, current revision, identity policy, default
+**Instrument state row.** `mondo.instrument_state`, created inline by EP-2 for ownership
+and extended by EP-3 for admission decisions, holds state, current revision, identity policy, default
 deadline, and the settings EP-5 to EP-7 read (voluntary, minimum group size, retention
 period). EP-4 and EP-5 check it inside their own append transactions, so that a closed
 instrument accepts no invitation and no answer.
 
-**Facts.** The contract `mondo.v1` in `domain/mondo/contract.keiro`, the producer
+**Facts.** The `mondo` contract for channel `mondo.v1` in `domain/mondo/contract.keiro`, the producer
 `Mondo.Integration.Producer` in `mondo-core`, and the outbox publisher with its webhook sink
 in `mondo-workers`, all defined by EP-3. EP-4, EP-5, and EP-7 add their events to the
-contract. A fact is enqueued in the transaction of the command that causes it.
+contract. EP-3 proves atomic enqueue and stable retry identity. Store the removable
+webhook body in `mondo.fact_deliveries` and give Keiro only an opaque delivery reference.
+EP-4 applies the same separation to timers through `mondo.timer_targets`. EP-7
+purges those mappings without modifying framework tables. A webhook outage never
+prevents withdrawal or erasure.
 
 **Durable timers.** EP-4 starts the Keiro timer worker in `mondo-worker` and owns the timer
-handler registry `Mondo.Workers.Timers`. EP-7 adds the retention and removal-resume kinds to
+handler composition in EP-2’s `Mondo.Workers.Registry`. EP-7 adds the retention and removal-resume kinds to
 it. A response has no timer of its own before EP-7: its deadline is its invitation's.
 
-**Invitation progress.** The invitation records whether its respondent has started and
-submitted. EP-4 defines the commands that record it. EP-5 owns the worker that issues them
-from response events. This worker is the only place where an invitation and a response are
-joined, which is where the confidential policy will later need a different mechanism. The
-join itself is the table `mondo.response_identity`, owned by EP-5; neither stream holds the
-other's identifier. EP-4 keeps the in-transaction checks of invitation commands in
-`Mondo.Invitation.Precondition`, and EP-5 extends the ones that end an invitation so that an
-invitation never ends over a submitted response.
+**Eligibility and participation.** An invitation can remain `issued` after a
+submission. EP-5 extends `Mondo.Invitation.Precondition` to check the reservation
+and current response under the same lock as submit. Only an outstanding invitation
+can be declined, revoked, extended, expired or given a replacement link. Credential
+revocation remains possible. Closing or passing the deadline blocks new writes
+immediately. A worker expires any unfinished response after eligibility ends.
+
+`ResponseOpened` starts participation. Only Response records submission and
+withdrawal. EP-5 and EP-6 use `Mondo.Response.Participation` to combine eligibility
+and response state at read time. Never write progress back to Invitation or admit
+a respondent using a report. Section 11 of the spec defines the overlapping totals.
 
 **Response projection.** EP-5 owns the projection writer over response events and the table
 `mondo.responses`. EP-6 adds `mondo.response_answers` and `mondo.response_path_steps` as
-further targets of the same writer and the same rebuild group. EP-7 wraps the invitation and
-response writers so that an event of a stream awaiting removal writes nothing.
+further targets of the same writer and the same rebuild group. EP-7 guards all writers, replay and
+reads against pending removal.
+EP-5 makes the invitation reservation durable outside replayable views since the response
+stream alone cannot reconstruct the join.
+
+**Removal.** EP-7 records the authorized decision before deletion, suppresses targets
+and resumes interrupted work from SQL. Response-only cleanup consumes the reservation
+permanently while removing the response reference. Erasing the invitation removes
+the reservation as well.
 
 **Removal drop registry.** `Mondo.Removal.removalDrops` in `mondo-core`, defined by EP-7. Any
 plan implemented after EP-7 that adds a table holding an answer or a respondent adds its drop
@@ -311,11 +410,22 @@ same type.
 `hurl-workbench.dhall`. EP-2 defines the runner `scripts/http-conformance`, which starts the
 real server and worker against an isolated migrated database.
 
-**Representative early checks.** Three interfaces are uncertain, and each has an owner and
-runs before dependent work expands. EP-2's fourth milestone proves the request receipt
+**Shared implementation gates.** EP-1 owns the Cabal component checks and seed
+inventory. EP-2 owns `Mondo.App.Config`, startup, the migration plan and test support,
+catalog, worker registry, service checks within EP-1’s `just check` and `scripts/http-conformance`.
+Each subsequent
+owner extends the same settings, migration manifest, documentation and tests. Preserve
+the complete generated Cabal fragment and prove two scaffolds leave the second tree
+unchanged. Require `--behavior-complete` on every aggregate. Record the observed
+results in the owning child.
+
+**Representative early checks.** Check each interface before expanding its consumers. EP-2's fourth
+milestone proves the request receipt
 against the released command runner with concurrent identical requests. EP-3's first
 milestone proves that the revision definition can be declared in the Keiro DSL and round-trips
-through the generated harness. EP-7's first milestone proves on the pinned cohort that
+through the generated harness. EP-3 and EP-4 prove delivery and timer cleanup with
+opaque references before more facts or timer kinds depend on them. EP-7's first milestone proves on
+the pinned cohort that
 nothing of a removed response survives in any `kiroku`, `keiro`, or `mondo` table.
 
 Decisions that should become ADRs as the plans reach them: the cohort pin (EP-1); the ports
@@ -332,10 +442,18 @@ below.
 
 No child plan has started. EP-1 is the first eligible plan and has no prerequisite.
 
-Two gates belong to the initiative and to no single child:
+EP-2 awaits EP-1 and owner review of the provisional tenancy and identity choices. No
+implementation or runtime compliance is claimed.
 
+Three gates span the initiative.
+
+- [ ] Collect evidence from the seven children for the scenarios above, DSL behavior
+      reports and regeneration, migration and dependency checks, OpenAPI freshness,
+      an isolated Hurl run, trace redaction and deletion after replay. Record any
+      exceptions against the applicable standard. CI enforcement remains deferred.
 - [ ] Standalone acceptance: with only PostgreSQL running, `scripts/http-conformance` passes
-      every suite, and together they demonstrate scenarios 1, 2, 4, 5, 8, and 9 and the
+      every suite. Together with the dependency check and database tests they demonstrate
+      scenarios 1, 2, 4, 5, 8, and 9 and the
       attributed parts of scenario 7 of `docs/initial-spec.md` section 15.
 - [ ] The specification is reconciled: `docs/initial-spec.md` and `README.md` state what is
       built, and each provisional answer below is either ratified in the specification's
@@ -362,13 +480,13 @@ These findings from research on 2026-12-16 affect more than one child plan.
 - In the Keiro DSL an event declared as `fields(Command)` is an exact copy of its command,
   and that is the form with no hand-written output. EP-3 to EP-5 therefore put what an event
   must record, such as a revision's number and definition or a response's path, into the
-  command. Evidence: `docs/user/keiro-dsl-aggregates.md` in `mori://shinzui/keiro`.
+  command. Evidence: `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-27`.
 - `Keiro.Projection.runDomainCommandWithCatalogProjectionsGuarded` runs a command, its inline
   projections, and a precondition in one transaction. EP-2's receipt seam and the
   cross-aggregate checks of EP-4 and EP-5 are built on it, as Shiori's are.
-- Keiro's outbox keeps a delivered row until its garbage collection runs. Under the
-  attributed policy a fact names a subject, so EP-7 must remove those rows too. Evidence:
-  `docs/user/outbox.md` in `mori://shinzui/keiro`.
+- Keiro retains sent outbox rows. Direct cleanup of framework tables violates
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-two-schema-arrangement`.
+  Keep target references in Mondo and test for residual data before expanding delivery.
 - The `okf` CLI's built-in profile registry pins okf-profiles v0.14.0, while
   `agents/skills/exec-plan/record-friction.ts` pins v0.23.0. EP-1 passes `--registry` so that
   both bundles use one release.
@@ -386,7 +504,8 @@ These findings from research on 2026-12-16 affect more than one child plan.
 - Decision: Generate the tooling and module structure with the Seihou module
   `haskell-keiro-project` and follow its brief; do not run the `haskell-keiro-service`
   blueprint agent.
-  Rationale: The owner asked for the Seihou Keiro scaffolding. No recipe exists; the module
+  Rationale: The owner asked for the Seihou Keiro scaffolding. The available TAN recipe imposes a
+  different owner. The module
   is what the blueprint itself builds on. Child plans give checkpoints that one agent session
   does not.
   Date: 2026-12-16
@@ -422,7 +541,7 @@ These findings from research on 2026-12-16 affect more than one child plan.
 
 - Decision (provisional, open decision 11): Keep the BSD-3-Clause `LICENSE` files and Cabal
   metadata that the seed writes. The repository stays private.
-  Rationale: The files are managed outputs of the module. Keeping them decides nothing about
+  Rationale: Licenses are managed and Cabal files are seeds. Keeping them decides nothing about
   distribution.
   Date: 2026-12-16
 
@@ -450,8 +569,7 @@ These findings from research on 2026-12-16 affect more than one child plan.
   Date: 2026-12-16
 
 - Decision: Facts are delivered to a webhook only. Mondo serves no HTML. A link is a token
-  that the API takes in a request header; the operator may configure a URL template that the
-  token is placed in.
+  that the API takes in a request header; keep the token out of URLs.
   Rationale: Both a Kafka topic and the response form belong with the excluded work. The
   form is designed with the public endpoint, which must serve it for embedding. A token in a
   URL path would reach access logs and trace attributes.
@@ -466,10 +584,30 @@ These findings from research on 2026-12-16 affect more than one child plan.
   instrument everyone who has not submitted is one count. EP-7: the retention period runs
   from submission or expiry, or from opening while a response is in progress, and erasing a
   person leaves instruments they own untouched.
-  Rationale: Each is needed to write code and none is settled by the specification. Listing
-  them here puts them in one place for review.
+
+  Rationale: Each affects observable behavior before the specification settles it.
   Date: 2026-12-16
 
+- Also provisional after review are the 24-hour retry horizon, per-member acceptance
+  during interrupted batches, explicit acknowledgement of the displayed revision,
+  suppression of small nonzero cells and the bounded delivery attempt for a withdrawal
+  during a webhook outage. Review each with the owner before its implementing milestone.
+  A receiver that never recovers creates a choice between keeping a pending delivery
+  indefinitely and discarding it to honor removal.
+  Date: 2026-12-16
+
+- 2026-12-16 review and revision. Make EP-6 a prerequisite for EP-7 because deletion
+  acceptance exercises its actual results and progress routes. Assign invariant owners
+  before generation and require evidence for the seed, guarded writes, retry identity,
+  policy and removal. Retain the invited, attributed scope. The verdict applies to the original plans.
+
+
+- 2026-12-16 modeling revision. Keep Instrument as the general data collection
+  term at the owner's request. Use three aggregates. Response owns participation,
+  and removal carries out an authorized decision. Remove duplicate writes from
+  EP-4 through EP-7. Count a submission in both started and submitted. Keep the
+  invitation key after response removal to prevent reuse. Erasing the invitation
+  also removes that key.
 
 ## Outcomes & Retrospective
 

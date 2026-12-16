@@ -11,15 +11,20 @@ platform (`mori://shinzui/kikan`) through a binding.
 
 ## What it does
 
-- An **instrument** is a set of typed questions: a form, a survey, a questionnaire, a
-  retrospective. Each question fixes its answer domain, so that eleven or eleven hundred
-  answers can be counted.
+- An **instrument** is the set of typed questions an author publishes to collect answers.
+  We use the term in the sense of a data collection instrument. A landing page asking for
+  an email address and a team survey both qualify. The word “questionnaire” fits the survey
+  better than the signup form. The same instrument can be presented on a page, through the
+  API or in a conversation.
 - A **revision** is one published state of an instrument. Revisions never change, and every
   response stays tied to the revision it answered.
 - An **invitation** asks one respondent to answer, usually by a deadline. A respondent is a
   signed-in person, an agent, a known person outside the organization who holds a link, or a
   visitor with no identity.
 - A **response** is one respondent's answers, saved in part and submitted once.
+- **Participation** starts when a respondent opens a response. Reading the invitation
+  or its consent text alone leaves it unstarted. Progress combines who was invited with
+  who started and who submitted.
 - A **path** is the list of questions a respondent was actually asked. A condition on an
   earlier closed answer can skip a question. A decision program built on
   `mori://shinzui/shikumi` can choose the next question from a free-text answer. It selects
@@ -51,6 +56,10 @@ notifications, keeps no directory of people, decides no authorization beyond own
 instrument, and holds no record of a customer beyond a reference. It is not a page builder.
 A response says what someone answered. It does not say the answer is true, and it is not a
 decision, an approval, or a measurement.
+
+The [domain model](docs/initial-spec.md#3-domain-model) explains the three aggregates.
+The [design decision](docs/adr/mondo-bounded-context.md) explains how progress is
+derived and how removal can resume after an interruption.
 
 ## The name
 

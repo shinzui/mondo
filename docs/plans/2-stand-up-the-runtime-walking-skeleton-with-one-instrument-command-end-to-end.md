@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "The guarded runner needs an inline owner. Exercise lost responses and separate operator authority from ownership."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Add inline command authority, complete behavior witnesses, atomic retry recovery and runtime assembly checks."
 ---
 
 # Stand up the runtime walking skeleton with one instrument command end to end
@@ -26,7 +38,8 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 After this plan Mondo runs. An operator applies the schema with `mondo-migrate`, starts
 `mondo-server` and `mondo-worker` against PostgreSQL, and an author with an API token creates
 an instrument over HTTP and reads it back. Sending the same request twice with the same
-`Idempotency-Key` creates one instrument and returns the same answer. The service refuses to
+`Idempotency-Key` creates one instrument and returns the same instrument identity within the
+supported retry window. The service refuses to
 start against a database that lacks its migrations, answers liveness and readiness probes,
 and explains its configuration without opening a connection.
 
@@ -90,7 +103,9 @@ how a write becomes a row that a query returns.
 
 - Decision: An instrument's owner is the person the caller acts for, or the caller when it
   acts for no one. The standalone authorization rule is ownership, and the publish permission
-  is refused to an agent.
+  is refused to an agent. Without delegated ownership an agent's own draft has
+  no human publisher under this adapter. Prove delegated drafting and human publication
+  with separate tokens. Ownership transfer remains outside this slice.
   Rationale: The specification's section 5 says a draft written by an agent stays a draft
   until a person with authority publishes it, and section 14 says authorization alone is
   ownership of an instrument.
@@ -101,9 +116,13 @@ how a write becomes a row that a query returns.
   model and answers `503 view_pending` when it is not reached.
   Rationale: The specification's section 11 says every command is idempotent under a
   caller-supplied key. `mori://shinzui/shiori/okf/adrs/concepts/ADR-5` solved the same
-  requirement on this runtime, and its rules are adopted here.
+  requirement on this runtime, and its receipt pattern is adapted here with keyed fingerprints and
+  atomic recovery.
   Date: 2026-12-16
 
+
+Revision 2026-12-16. Supply the guarded runner's inline group and prove complete
+behavior witnesses, retry recovery, migration refusal, and real HTTP and worker wiring.
 
 ## Outcomes & Retrospective
 
@@ -160,30 +179,41 @@ Terms used here:
 Standards to read before each milestone, resolved with `mori path <uri>`:
 
 - Milestone 1: `mori://shinzui/keiro-runtime-patterns/docs/architecture-domain-design`,
-  `.../docs/keiro-service-workspaces`, `.../docs/keiro-language-versions`,
-  `.../docs/architecture-spec-and-scaffolding`,
-  `.../docs/architecture-generated-compilation-contract`, `.../docs/keiro-identifier-domains`,
-  `.../docs/keiro-nominal-bindings`, and `.../docs/keiro-behavior-conformance`.
-- Milestone 2: `.../docs/migrations-pg-migrate-model`, `.../docs/migrations-service-package`,
-  `.../docs/migrations-authoring`, `.../docs/migrations-testing`,
-  `.../docs/keiro-two-schema-arrangement`.
-- Milestone 3: `.../docs/config-settei-service-standard`, `.../docs/keiro-runtime-assembly`,
-  `.../docs/keiro-telemetry`, `.../docs/keiro-projection-catalogs`,
-  `.../docs/keiro-read-models-and-projections`.
-- Milestone 4: `.../docs/keiro-command-cycle-and-errors`, and in
-  `mori://shinzui/haskell-jitsurei`: `docs/api-servant-routes`,
-  `docs/api-rfc9457-problem-details`, `docs/api-openapi-from-types`,
-  `docs/api-health-endpoints`, `docs/api-request-logging`, and
-  `docs/api-opentelemetry-integration`. The blueprint's map names the problem-details
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-service-workspaces`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-language-versions`,
+  `mori://shinzui/keiro-runtime-patterns/docs/architecture-spec-and-scaffolding`,
+  `mori://shinzui/keiro-runtime-patterns/docs/architecture-generated-compilation-contract`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-identifier-domains`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-nominal-bindings`, and
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-behavior-conformance`.
+- Milestone 2: `mori://shinzui/keiro-runtime-patterns/docs/migrations-pg-migrate-model`,
+  `mori://shinzui/keiro-runtime-patterns/docs/migrations-service-package`,
+  `mori://shinzui/keiro-runtime-patterns/docs/migrations-authoring`,
+  `mori://shinzui/keiro-runtime-patterns/docs/migrations-testing`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-two-schema-arrangement`.
+- Milestone 3: `mori://shinzui/keiro-runtime-patterns/docs/config-settei-service-standard`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-runtime-assembly`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-telemetry`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-projection-catalogs`,
+  `mori://shinzui/keiro-runtime-patterns/docs/keiro-read-models-and-projections`.
+- Milestone 4: `mori://shinzui/keiro-runtime-patterns/docs/keiro-command-cycle-and-errors`, and in
+  `mori://shinzui/haskell-jitsurei`: `mori://shinzui/haskell-jitsurei/docs/api-servant-routes`,
+  `mori://shinzui/haskell-jitsurei/docs/api-rfc9457-problem-details`,
+  `mori://shinzui/haskell-jitsurei/docs/api-openapi-from-types`,
+  `mori://shinzui/haskell-jitsurei/docs/api-health-endpoints`,
+  `mori://shinzui/haskell-jitsurei/docs/api-request-logging`, and
+  `mori://shinzui/haskell-jitsurei/docs/api-opentelemetry-integration`. The blueprint's map names
+  the problem-details
   document `api-rfc7807-problem-details`; the key is `api-rfc9457-problem-details`.
 - Milestone 5: `mori://shinzui/keiro-runtime-patterns/docs/architecture-test-layout`,
-  `.../docs/messaging-kiroku-subscriptions`, and
+  `mori://shinzui/keiro-runtime-patterns/docs/messaging-kiroku-subscriptions`, and
   `mori://shinzui/haskell-jitsurei/docs/api-hurl-integration-testing`.
 - For all code: `mori://shinzui/haskell-jitsurei/docs/core-standards`,
-  `docs/core-record-patterns`, and `docs/core-custom-prelude`.
+  `mori://shinzui/haskell-jitsurei/docs/core-record-patterns`, and
+  `mori://shinzui/haskell-jitsurei/docs/core-custom-prelude`.
 
 The blueprint's reference sketches are in the `files/` directory printed by
-`mori path mori://shinzui/seihou-modules/templates/haskell-keiro-service`: `Settings.hs`,
+`mori path mori://shinzui/seihou-modules/seihou/blueprints/haskell-keiro-service`: `Settings.hs`,
 `AppConfig.hs`, `Migrations.hs`, `manifest`, `Telemetry.hs`, `Diagrams.hs`, and `Api.hs`. They
 are historical and not authoritative; reconcile each with the released API. The most recent
 working examples on this runtime are `mori://shinzui/shiori` (Keiro 0.27) and
@@ -192,7 +222,7 @@ working examples on this runtime are `mori://shinzui/shiori` (Keiro 0.27) and
 the closest precedents for Milestones 3 and 4. Their business rules are not Mondo's.
 
 Facts about the released runtime, checked against the Keiro 0.28.0.0 source in
-`mori://shinzui/keiro` on 2026-12-16. Confirm each against the version ADR-1 pins.
+`mori://shinzui/keiro` on 2026-12-16. Confirm each against the version the cohort decision pins.
 
 - `Keiro.Command.runCommand` appends the events a command produces to a validated stream.
   `runCommandWithSql` also runs a SQL callback in the same transaction and needs the
@@ -212,11 +242,10 @@ Facts about the released runtime, checked against the Keiro 0.28.0.0 source in
 - `keiro-test-support` exports `Keiro.Test.Postgres`, whose `withMigratedSuiteWith` and
   `withFreshResourceStore` give each test an isolated migrated database.
 
-ADRs in this repository when this plan starts are
-ADR-1 in `docs/adr/`, which pins the cohort and permits one source pin for build tooling
-that is not on Hackage, and ADR-2, which forbids any `mondo-*` package from naming a Kikan
-service package. The exact file names
-are those `docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md` wrote. In other repositories,
+The [context decision](../adr/mondo-bounded-context.md) distinguishes an author,
+the person responsible for an instrument and the respondent. Read the cohort and
+ports decisions adopted in `docs/adr/` by the prerequisite. Keep all Kikan packages out.
+In other repositories,
 `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-8` is the precedent for ports that the core
 owns and validates by shape, and `mori://shinzui/shiori/okf/adrs/concepts/ADR-5` for request
 receipts. The local Mori registry does not yet index Shiori's bundle; the record is
@@ -231,7 +260,18 @@ it, never with `pkill` or `killall`.
 
 ## Plan of Work
 
-**Milestone 1: the aggregate.** In `domain/mondo/shared.keiro` declare the identifiers
+**Milestone 1: the aggregate.** Before generating, specify who can create, what
+`InstrumentCreated` establishes, and how duplicate creation, unsupported policy
+and a losing concurrent create behave. Use generated nominal identifiers directly.
+Reject wrong prefix, noncanonical text and wrong UUID version in HTTP, stored codecs
+and fixtures. Use validated domain types for titles, subject references and request
+keys. Follow `mori://shinzui/keiro-runtime-patterns/docs/keiro-identifier-domains`
+and `mori://shinzui/keiro-runtime-patterns/docs/architecture-vertical-slice-modules`.
+Keep commands imperative and accepted events in the past tense. Declare expressible
+guards, writes and transitions in Language 6 and give each necessary hand-owned hole
+a reason and a witness.
+
+In `domain/mondo/shared.keiro` declare the identifiers
 `InstrumentId` with prefix `instrument` and `CommandId` with prefix `command`, and the enums
 `IdentityPolicy` (attributed, confidential, anonymous) and `SubjectKind` (person, agent).
 Declare the subject reference as a consumer-owned nominal over text, with its Haskell type in
@@ -248,77 +288,126 @@ core test suites the test-layout standard names: `mondo-core-domain` under
 `mondo-core/test-domain/`, which runs the generated harness assertions and exits non-zero on
 a failure, and `mondo-core-diagrams` with the `mondo-diagrams` executable, which renders the
 aggregate's lifecycle to `docs/diagrams/domain-lifecycles.md` and fails when the file is
-stale. Scaffold a second time and confirm that nothing changes.
+stale. Compare the full output of two scaffolds including the ledger, bindings
+and witnesses. Keep the conformance package auxiliary. Extend the seeded
+`keiro-conformance` recipe to run the command below for every domain slice. Remove
+one witness in a disposable copy, demonstrate failure and restore it. Run the gate
+and diagram freshness in `just check`. For a changed workspace, run
+`just keiro-diff` against its accepted baseline after editing and before committing,
+review replay impact and preserve historical goldens. Generated Haskell follows the
+emitted compilation contract. Keep its extensions and complete Cabal fragment intact.
+
+```bash
+cabal test keiro-mondo-conformance:conformance --test-options=--behavior-complete --test-show-details=direct
+```
 
 **Milestone 2: migrations.** In `mondo-migrations`, export the component `mondoMigrations`,
 named `mondo` and depending on `keiro`, from SQL embedded through a strict manifest at
 `mondo-migrations/migrations/application/manifest`. Export `mondoPlan`, composed in the order
 Kiroku, Keiro, Mondo. The first migration creates the schema `mondo`, the table
 `mondo.instruments` (instrument id, owner, drafter, title, identity policy, state, created
-at), and the table `mondo.command_receipts` described in Milestone 4. Add the `mondo-migrate`
+at), and the table `mondo.command_receipts` described in Milestone 4. Create a separate
+`mondo.instrument_state` command index with instrument, owner and policy. This is
+the synchronous target that the guarded create requires, later extended for admission.
+Embed the manifest with the pg-migrate recompilation plugin. Prove changed SQL
+invalidates the build and a checksum mismatch blocks verification in a test clone. Add the `mondo-migrate`
 executable with the pg-migrate commands `plan`, `up`, `status`, `verify`, and `new`; a bare
 invocation is a usage error. Publish a `test-support` sublibrary with `visibility: public`
 that exports `withMondoMigratedDatabase`, built on `Keiro.Test.Postgres`. Add the suite
 `mondo-migrations-test`. Extend `just create-database` to apply the plan, and add `migrate`,
 `migration-status`, `migration-verify`, and `new-migration` recipes.
 
-**Milestone 3: configuration and assembly.** In `mondo-core` add `Mondo.App.Settings` (the
-Settei declaration: database URL as a secret, application schema, HTTP port, telemetry
-endpoint, the limits from the MasterPlan's Decision Log, receipt retention, view wait) and
-`Mondo.App.Config` (the strict record built after settings resolve), `Mondo.Postgres.Pool`
-and `Mondo.Postgres.Runner`, and `Mondo.Telemetry`. Unknown keys are rejected. In
+**Milestone 3: configuration and assembly.** In `mondo-core` use `Mondo.App.Config`
+for separate Settei settings and strict runtime records, with `Mondo.Postgres.Pool`
+and `Mondo.Postgres.Runner` for database access. Declare database URL and receipt
+fingerprint key as secrets, application schema, HTTP port, telemetry endpoint, retry
+horizon and view wait. Provisional limits are 200 questions, 100 options, 10,000 text
+characters, 1,000 subjects and 1 MiB per request. Unknown keys are rejected. In
 `mondo-server` add `Mondo.Server.Config` and `Mondo.Server.Boot`, and in `mondo-workers`
 `Mondo.Workers.Config`; add the executables `mondo-server` and `mondo-worker`. Each
 executable handles `--describe-config`, `--explain-config`, and `--check-config` before it
-acquires anything. Startup then follows the runtime-assembly order: build telemetry, open
-the store with `withKirokuStore` and `keiroConnectionSettings` for the schema `mondo`, call
-`missingMigrations` with `mondoPlan` and refuse to continue unless it passes, validate the
-instrument event stream, validate and register the projection catalog, then serve. Declare
-the read side in a member `domain/mondo/read-side.keiro`: one target for `mondo.instruments`,
-one projection writer over `Instrument` events delivered by subscription, and one read model
-for an instrument by id. Follow the form of `domain/jinmyaku/read-side.keiro` in
+acquires anything. The executable entry points supply `mondoPlan`. Before opening the store,
+run the read-only `missingMigrations` handshake and require `handshakePassed`,
+including ledger integrity. In both processes bracket real tracer and meter providers,
+flush on shutdown, propagate W3C context and supply runtime metrics. Use
+`withKirokuStore` with schema initialization off and `keiroConnectionSettings` adding
+`mondo` to the search path. Keep `kiroku` as store schema and `keiro` as runtime
+schema. Validate each stream and register a single validated projection catalog before
+serving or consuming. In `domain/mondo/read-side.keiro` declare separate owners and
+rebuild groups for the inline `instrument_state` index and the subscription-driven
+`instruments` view. Give the latter a durable cursor and position-waiting query.
+A guarded command with no inline group fails before its precondition runs.
+Follow the form of `domain/jinmyaku/read-side.keiro` in
 `mori://shinzui/jinmyaku` and the 0.28 syntax in the keiro-dsl documentation.
 
 **Milestone 4: the HTTP slice.** In `mondo-core` add `Mondo.Authorization` (the permissions
-`Draft`, `Publish`, `Ask`, `ReadResults`, and `Operate`, and a function that decides one for
-a caller and an instrument owner) and `Mondo.Receipt`. In `mondo-api` add `Mondo.Api.Problem`,
+`Draft`, `Publish`, `Ask` and `ReadResults` checked against the owner, plus a separate
+operator check) and `Mondo.Receipt`. In `mondo-api` add `Mondo.Api.Problem`,
 `Mondo.Api.Auth` (the `Authenticated` marker), and `Mondo.Instrument.Api`, and mount the last
-in `Mondo.Api.ServiceApi`. In `mondo-server` add `Mondo.Server.Identity` (the token adapter),
-`Mondo.Server.Seam`, `Mondo.Server.RequestLog`, and `Mondo.Instrument.Handler`.
+in `Mondo.Api.ServiceApi`. In `mondo-server` add the token adapter in `Mondo.Server.App`,
+structured request logging there, `Mondo.Server.Seam` and `Mondo.Instrument.Handler`.
 
 The caller type carries a subject, its kind, the person it acts for, and the operator flag.
-The token adapter hashes the presented bearer token and compares digests in constant time. A
+Use the authenticated actor for receipt scope, including kind. Bind the
+delegated owner in the fingerprint. The operator flag alone authorizes `Operate`,
+without creating an instrument or bypassing ownership. Never infer delegation from
+request data. The token adapter hashes the presented bearer token and compares digests in constant time. A
 missing or unknown token is `401 unauthenticated` with one body for both.
 
-The receipt rules, adopted from Shiori's ADR-5: a key is 1 to 128 printable ASCII
-characters. `mondo.command_receipts` is keyed by a scope and the key, where the scope is the
-caller's subject; a later plan adds a scope for a caller who holds a link and does not sign
-in. A receipt holds the operation name, a SHA-256 fingerprint of the operation and its canonical input, a completion
-flag, and the small record the answer is rendered from. It never holds the input. A completed
-receipt with the same fingerprint answers from its record; a different fingerprint is
-`409 request_key_conflict`. Otherwise the command runs, and the receipt is claimed in the
-transaction of the first accepted append, so the change and the claim commit together. A
-concurrent copy that finds the key claimed waits up to the configured view wait for the
-record and answers with it. A request that changed nothing leaves no receipt and is evaluated
-again on retry. A sweep in the server deletes receipts older than the retention, 24 hours by
-default.
+Use a 1 to 128 printable ASCII character key. Store a keyed fingerprint of canonical
+operation, target, delegation and request input under the actor and key. Exclude minted
+IDs and server time. Use a separate secret and retain verification keys for the retry
+window. Never persist raw bodies, tokens or a guessable hash of a small answer.
+After current authentication, authorization and removal checks, a matching receipt
+returns its disposition and resource identity. Different input yields
+`409 request_key_conflict`. Match the winner even if a concurrent attempt was refused.
+
+Commit sufficient evidence to reconstruct acceptance with the append. In the guarded
+transaction check the winning key, claim it and persist the stable result. Use the
+inline writer's recorded event to retain the committed position where needed. Prove
+rollback of both on failure. Keep callbacks bounded, repeatable and local to the
+transaction. Never nest appends or acquire further stream or group locks. The runtime
+skips the callback for silent rejections and no-ops. Recheck any winning receipt,
+otherwise reevaluate those outcomes on retry. A bounded post-commit wait that times
+out returns `503 view_pending`. Retry only the read at the stored position. Sweep
+completed receipts after the published retry horizon (provisionally 24 hours). A key
+after expiry represents new intent. Removal takes precedence over receipt retention.
 
 `POST /instruments` takes a title and an identity policy, mints the instrument id, runs the
 command through the seam, and answers `201` with the instrument. `GET /instruments/{id}`
 answers from the read model, and answers `404 instrument_not_found` both when the instrument
-does not exist and when the caller does not own it. Responses are declared in the route type
-with `MultiVerb`. Wire the OpenTelemetry middleware outermost and name spans by route; this
-needs the `hs-opentelemetry-instrumentation-servant` fork, the one source pin ADR-1 permits.
-Readiness is false until startup completes and again while the server drains.
+does not exist and when the caller does not own it. Extend the existing `Mondo.Api.ServiceApi`
+NamedRoutes record with
+`MultiVerb` alternatives. Exercise the derived client, schema and handlers together.
+Use `application/problem+json` with `type`, `title`, `status`, safe `detail`, `code`
+and `retryable` for errors including routing, authentication and malformed JSON.
+Test library-defined exceptions separately, including Relay pagination 400s
+when lists arrive. Keep the library's probe responses and required nullable `failingSince`. Send a Bearer
+challenge on 401. Trace outermost by route template, then log one structured record
+per included request without probe noise, headers, raw paths, request bodies or secrets.
+Compile the mounted API against released instrumentation first. If coverage is missing,
+verify the fork against the registry and upstream tags, justify any immutable exception
+in the cohort decision and isolate it to the server. Never copy a precedent's pin.
+Keep the seed’s injectable `mkApp` probes, bound the database readiness check,
+keep liveness process-only and retain the threaded health test. Readiness is false until startup
+completes and again while the server drains.
+
+Use a migrated handler test with a controlled catalog consumer to advance the view
+for M4. Prove the committed receipt and the timeout path with that consumer paused.
+The production subscription and black-box test follow in M5.
 
 **Milestone 5: worker, client, and black-box proof.** In `mondo-workers` add
-`Mondo.Workers.Subscription` and `Mondo.Instrument.Worker`, and register the instrument
+`Mondo.Workers.Subscription` and `Mondo.Instrument.Worker`, and register the Shibuya-supervised instrument
 projection in `Mondo.Workers.Registry`. In `mondo-client` export client functions derived
 from `Mondo.Api.ServiceApi`. Add `scripts/http-conformance`, modelled on the script of that
-name in `mori://shinzui/jinmyaku`: it leases an isolated database through `scripts/keiro-test-env`,
-applies the plan, writes a token file, starts the server and the worker and records their
+name in `mori://shinzui/jinmyaku`: wire migration up/verify hooks and explicit revisions in
+`hinagata.yaml` first.
+The runner leases an isolated clone through `scripts/keiro-test-env`, maps the
+child PG fields into both processes, verifies the full plan, writes a token file, starts the server
+and the worker and records their
 PIDs, waits for readiness, runs the Hurl suites, stops both by PID, and releases the
-database. Add `tests/api/instruments.hurl` and register it as the suite `instruments` in
+database. Retain the seeded health suite. Add `tests/api/instruments.hurl` and register it as the
+suite `instruments` in
 `hurl-workbench.dhall`. Add the server and workers test suites. Extend `just check` with the
 new gates and add a "Run locally" section to `README.md`.
 
@@ -332,11 +421,13 @@ nix develop -c just keiro-check
 nix develop -c just keiro-scaffold
 nix develop -c cabal test mondo-core:mondo-core-domain
 nix develop -c just keiro-conformance
+first=$(mktemp -d)
+cp -R mondo-core/src "$first/src"
 nix develop -c just keiro-scaffold
-git status --short mondo-core/src
+diff -ru "$first/src" mondo-core/src
 ```
 
-The last command prints nothing: a second scaffold changes no file.
+The comparison prints nothing even when the first scaffold is still uncommitted.
 
 Milestone 2:
 
@@ -402,12 +493,20 @@ exit zero, and these behaviors hold:
   names the pending migrations, and opens no port.
 - `mondo-server --check-config` with an unknown key in the configuration file exits non-zero
   and names the key. No diagnostic prints the database URL or a token.
-- `GET /health/live` answers 200 as soon as the process runs. `GET /health/ready` answers 503
-  before startup completes and while draining, and 200 otherwise.
+- Once listening, `GET /health/live` answers 200 independent of dependencies. `GET /health/ready` answers 503
+  while dependencies are unavailable or draining, and 200 when ready.
 - `POST /instruments` without a token, and with an unknown token, answers 401 with the same
   problem body.
 - `POST /instruments` with `"identityPolicy":"confidential"` answers 422 with the code
   `identity_policy_not_supported`, and no instrument exists afterwards.
+- Compare with `mori://shinzui/keiro-runtime-jitsurei/docs/runtime-walkthrough`.
+  Capture an isolated migration plan, schema ownership, create, worker checkpoint,
+  replay and query. A redacted trace links request and worker with both providers
+  flushed. Restart the worker and redeliver one event. Its row remains unique.
+- Crash before commit and verify neither event nor receipt exists. Lose the response
+  immediately after commit, then recover the same id with no second event. Prove
+  silent refusals write nothing, expiry admits a new intent and rotating delegation
+  cannot read a previous owner's receipt.
 - A server test sends fifty concurrent copies of one `POST /instruments` with one key. One
   `InstrumentCreated` event exists afterwards, and every copy received the same instrument
   id.
@@ -427,9 +526,8 @@ request receipts, and the instrument stream and identifier prefixes. Use the han
 
 Scaffolding is safe to repeat and must be byte-stable. If a scaffold run refuses, it changes
 nothing; read its diagnostic and fix the `.keiro` source, never the generated file.
-Migrations are forward-only: to change a migration that has been applied locally, drop the
-development database and run `just create-database` again; never edit a migration that has
-been committed. `scripts/http-conformance` creates and drops only its own leased database.
+Use a new forward migration for a committed change. Test uncommitted revisions
+in a fresh isolated clone. `scripts/http-conformance` creates and drops only its own leased database.
 If it is interrupted, stop the two processes by the PIDs it recorded and release the lease
 with `scripts/keiro-test-env`.
 
@@ -450,9 +548,9 @@ What later plans depend on, by full module path:
 
 - `Mondo.Subject`: `Subject`, `SubjectKind`, and `Caller` (subject, kind, the person acted
   for, operator flag), with `callerOwner :: Caller -> Subject`.
-- `Mondo.Authorization`: `Permission (Draft, Publish, Ask, ReadResults, Operate)` and
+- `Mondo.Authorization`: `Permission (Draft, Publish, Ask, ReadResults)` and
   `authorize :: Caller -> Permission -> Subject -> Decision`, where the third argument is the
-  instrument's owner.
+  instrument's owner. Use `authorizeOperator :: Caller -> Decision` for `Operate`.
 - `Mondo.Receipt` and `Mondo.Server.Seam`: the one function through which a handler runs a
   command under a request key and renders its answer.
 - `Mondo.Api.Problem`: the problem type and its media type, and the codes
@@ -463,6 +561,6 @@ What later plans depend on, by full module path:
 - `Mondo.Migrations.mondoPlan` and `mondo-migrations:test-support`.
 - `Mondo.Workers.Registry`, where each later plan registers its workers.
 - The `Instrument` aggregate in `domain/mondo/instrument.keiro`, the read-side member
-  `domain/mondo/read-side.keiro`, and the tables `mondo.instruments` and
+  `domain/mondo/read-side.keiro`, and the tables `mondo.instruments`, `mondo.instrument_state` and
   `mondo.command_receipts`.
 - `scripts/http-conformance` and the Hurl suite registry in `hurl-workbench.dhall`.

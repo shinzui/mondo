@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "Prevent stale publication and separate private events, DSL names and retryable webhook delivery."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Bind publication to reviewed content, define wire mapping and retry evidence, and introduce Relay checks."
 ---
 
 # Model instruments, questions, and immutable revisions
@@ -44,9 +56,9 @@ responses are validated against.
 - [ ] M2: A draft is saved and read, a revision is published and read, and a published
       revision never changes.
 - [ ] M3: Settings, the identity policy, opening, closing, and the deadline work, and
-      `mondo.instrument_state` is written in each command's transaction.
+      `mondo.instrument_state` changes atomically with admission rules.
 - [ ] M4: The fact contract, the outbox publisher, and the webhook sink deliver three facts
-      to a test receiver, each once.
+      to a test receiver with stable identities across retries.
 - [ ] M5: The routes, the OpenAPI document, the typed client, and the `authoring` Hurl suite
       are complete.
 
@@ -73,8 +85,8 @@ responses are validated against.
   Date: 2026-12-16
 
 - Decision: A question identifier that appeared in an earlier revision must keep an equal
-  answer domain. Labels and the prompt may change; the kind, the option identifiers, and the
-  bounds may not.
+  answer domain. Wording may change only if meaning is preserved. Changing meaning,
+  kind, option keys or semantics, format, or bounds requires a new identifier.
   Rationale: `docs/initial-spec.md` section 3 says the identifier names one meaning and one
   answer domain so that counts stay comparable, and that changing the domain makes a new
   question.
@@ -102,12 +114,18 @@ responses are validated against.
   Date: 2026-12-16
 
 
+Revision 2026-12-16. Bind publication to the reviewed draft, keep stable question
+meaning and separate public webhook identity from private events and retry attempts.
+
 ## Outcomes & Retrospective
 
 (To be filled during and after implementation.)
 
 
 ## Context and Orientation
+
+See the [bounded-context decision](../adr/mondo-bounded-context.md).
+Publication freezes the reviewed draft and preserves the meaning of each question.
 
 The repository root is the working directory for every command. This plan is the third child
 of
@@ -121,7 +139,8 @@ What exists when this plan starts: six packages (`mondo-core`, `mondo-api`, `mon
 `mondo-server`, and `mondo-worker`; the domain workspace `domain/mondo.keiro-workspace` with
 the members `shared.keiro`, `instrument.keiro`, and `read-side.keiro` under `domain/mondo/`;
 the `Instrument` aggregate with one command, `CreateInstrument`, and states `Missing` and
-`Draft`; the tables `mondo.instruments` and `mondo.command_receipts`; and these modules, which
+`Draft`; the tables `mondo.instruments`, `mondo.instrument_state` and `mondo.command_receipts`; and
+these modules, which
 this plan uses and does not redefine:
 
 - `Mondo.Subject` (`Subject`, `SubjectKind`, `Caller`) and `Mondo.Authorization`
@@ -163,11 +182,10 @@ Confirm each against the pinned release.
 
 - In the Keiro DSL an event is either `event E = fields(C)`, an exact copy of command `C`, or
   an explicit field block, which needs a hand-written output constructor. The guide is
-  `docs/user/keiro-dsl-aggregates.md` in `mori://shinzui/keiro`; no document URI is registered
-  for it yet.
+  `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-27`.
 - Types that the DSL does not define structurally are declared as mapped or nominal types
-  with a Haskell binding. The guide is `docs/user/keiro-dsl-types-and-mappings.md` in the
-  same project, and the standards are
+  with a Haskell binding. The guide is
+  `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-26`, and the standards are
   `mori://shinzui/keiro-runtime-patterns/docs/keiro-nominal-bindings` and
   `mori://shinzui/keiro-runtime-patterns/docs/keiro-mapped-consumer-surfaces`.
 - `Keiro.Projection.runDomainCommandWithCatalogProjectionsGuarded` runs a command, its inline
@@ -178,12 +196,16 @@ Confirm each against the pinned release.
 
 Standards to read, resolved with `mori path <uri>`:
 `mori://shinzui/keiro-runtime-patterns/docs/architecture-domain-design`,
-`.../docs/keiro-aggregate-expressions`, `.../docs/keiki-collections-and-opaque-guards`,
-`.../docs/keiki-json-event-codecs`, `.../docs/keiki-event-schema-evolution`,
-`.../docs/kiroku-transactions-and-projections`, `.../docs/messaging-outbox`,
-`.../docs/messaging-integration-events`, and `.../docs/architecture-vertical-slice-modules`.
+`mori://shinzui/keiro-runtime-patterns/docs/keiro-aggregate-expressions`,
+`mori://shinzui/keiro-runtime-patterns/docs/keiki-collections-and-opaque-guards`,
+`mori://shinzui/keiro-runtime-patterns/docs/keiki-json-event-codecs`,
+`mori://shinzui/keiro-runtime-patterns/docs/keiki-event-schema-evolution`,
+`mori://shinzui/keiro-runtime-patterns/docs/kiroku-transactions-and-projections`,
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-outbox`,
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-integration-events`, and
+`mori://shinzui/keiro-runtime-patterns/docs/architecture-vertical-slice-modules`.
 For the API: `mori://shinzui/haskell-jitsurei/docs/api-servant-routes` and
-`docs/api-rfc9457-problem-details`.
+`mori://shinzui/haskell-jitsurei/docs/api-rfc9457-problem-details`.
 
 ADRs in `docs/adr/` when this plan starts cover the cohort pin, the ports boundary, caller
 identity and standalone tokens, authorization by ownership, request receipts, and the
@@ -197,7 +219,9 @@ and commit on the current branch.
 
 ## Plan of Work
 
-**Milestone 1: the definition, proven early.** Add `mondo-core/src/Mondo/Instrument/Definition.hs`.
+**Milestone 1: the definition, proven early.** Sketch the definition binding and
+publication scenarios in the workspace before writing Haskell. Add
+`mondo-core/src/Mondo/Instrument/Definition.hs`.
 It defines `Definition` (an ordered list of questions and the consent text), `Question`
 (identifier, prompt, domain, required flag, and an optional branch rule), `AnswerDomain` with
 the eight cases, `Option` (a stable key and a label), and `BranchRule`, which is a tagged
@@ -207,7 +231,8 @@ any, not, and a test on one earlier question: equals a value, includes an option
 at most, and answered. Write the JSON encoding by hand with an explicit `kind` field on every
 union, and pin it with golden files under `mondo-core/test/golden/definition/`.
 
-Add `validateDefinition :: Limits -> IdentityPolicy -> Definition -> Either (NonEmpty DefinitionProblem) ValidDefinition`.
+Add
+`validateDefinition :: Limits -> IdentityPolicy -> Definition -> Either (NonEmpty DefinitionProblem) ValidDefinition`.
 A problem names the question it concerns and has a stable code. The rules: at least one
 question; unique question identifiers; non-empty prompts and consent text; unique option
 keys; bounds in order; multiple-choice bounds within the number of options; a condition
@@ -224,68 +249,93 @@ bind the definition as a nominal type over its JSON encoding, which keeps the Ha
 the golden files as the contract. Remove the throwaway command.
 
 **Milestone 2: drafts and revisions.** Extend the `Instrument` aggregate in
-`domain/mondo/instrument.keiro`. Add registers for the draft sequence and the current
+`domain/mondo/instrument.keiro`. Declare `Open` and `Closed` here before referencing them. Add
+registers for the draft sequence and the current
 revision number. Add the command `ReplaceDraft` (instrument, drafter, drafter kind,
 definition, time) with the event `DraftReplaced`, accepted in the states `Draft` and `Open`.
 Add `PublishRevision` (instrument, publisher, revision number, draft sequence, definition,
 time) with the event `RevisionPublished`. It is rejected with `revision_conflict` when the
 number is not the current number plus one, and with `draft_changed` when the sequence is not
-the aggregate's.
+the aggregate's. Accept only from Draft or Open with a saved, valid draft,
+a human publisher and the exact reviewed sequence and definition. Validate in core
+for every entry point. Record the author and the publisher separately.
 
 Add a migration for `mondo.instrument_drafts` (instrument, definition as `jsonb`, sequence,
 drafter, drafter kind, updated at) and `mondo.revisions` (instrument, number, definition as
 `jsonb`, published by, published at, primary key on instrument and number). Both are written
-by inline projections. Grant the application role no `UPDATE` on `mondo.revisions`; a
+by inline projections. Grant the application role neither `UPDATE` nor `DELETE` on `mondo.revisions`; a
 revision is immutable in the table as well as in the stream.
 
 In `mondo-server` the draft handler mints an identifier for each question that arrives
 without one, runs `ReplaceDraft` through the seam, and answers with the stored draft and the
-list of problems that would block publication. A draft with problems is still saved. The
-publish handler reads the draft and its sequence, validates it, checks question identity
-against every earlier revision of the instrument, and runs `PublishRevision`. On
-`revision_conflict` or `draft_changed` it reads again and retries once. Publishing requires
+list of problems that would block publication. Save incomplete drafts within hard shape and size
+limits. Reject oversized payloads before persistence. The
+publish request names the reviewed draft sequence and expected current revision.
+Read the exact saved definition server-side and check every previous revision, even
+when a question disappeared and returned. Store validation rules needed for replay.
+Authors must allocate a new question for a changed meaning. Humans review semantic
+equivalence. Enforce equal domains and stable option keys mechanically. A conflict
+returns 409 with `revision_conflict` or `draft_changed`. Never retry against a different
+draft or revision without a new review. Publishing requires
 the `Publish` permission, which `Mondo.Authorization` refuses to an agent.
 
-**Milestone 3: lifecycle and settings.** Add the state `Open` and `Closed`, and the commands
+**Milestone 3: lifecycle and settings.** Complete the opening and closing transitions and add the commands
 `ChangeSettings` (voluntary, minimum group size, retention period in days),
 `ChangeIdentityPolicy`, `OpenInstrument` (with an optional deadline), `SetDeadline`, and
 `CloseInstrument`, each with its event. Rejections: `no_published_revision` and
 `retention_period_required` on opening; `settings_fixed` and `identity_policy_fixed` once
 opened; `identity_policy_not_supported` for a policy other than attributed;
 `instrument_closed` for any change to a closed instrument. Opening an open instrument and
-closing a closed one are no-ops.
+closing a closed one are no-ops. Require positive retention days and group size,
+default the group size to one and validate a supplied deadline against the command time.
+`SetDeadline` changes the default for future invitations only, including while open.
 
-Add a migration for `mondo.instrument_state`: instrument, owner, state, current revision,
+Extend the existing inline `mondo.instrument_state` row to contain instrument, owner, state,
+current revision,
 identity policy, default deadline, voluntary, minimum group size, retention days, updated at.
-An inline projection writes it in the transaction of every instrument command. Later plans
+Update it atomically when any admission field changes. Later plans
 read this row inside their own transactions, with a shared row lock, to refuse an invitation
-or an answer for an instrument that is not open. Keep the row narrow; the draft lives in its
-own table so that saving a draft never waits on those locks.
+or an answer for an instrument that is not open. Keep draft content in its own table.
 
 Extend the subscription read model `mondo.instruments` with the state and the current
 revision number.
 
 **Milestone 4: facts.** Add the member `domain/mondo/contract.keiro` and register it. It
-declares the contract `mondo.v1` with schema version 1 and the events `revision.published`,
-`instrument.opened`, and `instrument.closed`. Every event carries a stable event identifier,
-the time, the instrument identifier, the revision number where one applies, and the actor's
-subject reference. It carries nothing else.
+declares a Language 6 contract named `mondo` with schema version 1 and a declared
+topic alias for the logical channel `mondo.v1`. Use identifier-safe event names
+`RevisionPublished`, `InstrumentOpened` and `InstrumentClosed`. Map them explicitly
+to wire types `revision.published`, `instrument.opened` and `instrument.closed`.
+Prove this adapter with `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-29`
+and the generated codec. No broker is required. Carry the stable delivery id, time,
+instrument, applicable revision and authorized actor only. Commit neutral v1 JSON fixtures
+under `tests/contracts/` and decode them in a standalone receiver without domain imports,
+following `mori://shinzui/keiro-runtime-jitsurei/docs/integration-contracts`.
 
-Add `mondo-core/src/Mondo/Integration/Producer.hs`: a function from a recorded domain event
-to at most one fact, and the transaction step that enqueues it with an outbox identifier
-derived from the source event's identifier, so that a retried command enqueues nothing new.
-Wire it into the command path so that the fact is written in the transaction of the command.
-Read `mori://shinzui/keiro-runtime-patterns/docs/messaging-outbox` first and follow the wiring
-it prescribes.
+In `mondo-core/src/Mondo/Integration/Producer.hs` map an accepted transition to at
+most one public fact. Use the inline outbox path of
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-outbox`. Allocate a stable
+delivery identity for the intent before the transaction and preserve it through
+transaction retries. Persist the body in `mondo.fact_deliveries` and enqueue an opaque
+delivery reference using `enqueueIntegrationEventTx` in the same live transaction
+as the accepted append. Keep the delivery id distinct from the private event id.
+No subject, invitation or response id may reach a framework key, payload or diagnostic.
+Do not enqueue in a replayable projection. Prove rollback, idempotency, suppression
+on removal and absence of re-enqueue on rebuild with one publication before adding
+other facts. If the release cannot couple those writes safely, resolve the runner
+choice here before proceeding. Do not split the commits.
 
 In `mondo-workers` add `Mondo.Integration.Webhook`, a sink for `publishClaimedOutbox`, and
-`Mondo.Integration.Worker`, registered in `Mondo.Workers.Registry`. The sink posts one fact
+`Mondo.Integration.Worker`, registered in `Mondo.Workers.Registry`. The sink resolves the delivery
+through the live Mondo row and posts one fact
 per request as JSON, with the event identifier in a `Mondo-Event-Id` header and an HMAC-SHA256
 of the body, keyed by a configured secret, in a `Mondo-Signature` header. A 2xx answer
 completes the row. Anything else, or a timeout, leaves it to be retried with the outbox's
 backoff. Add the settings: webhook URL, signing secret as a mounted secret, and request
 timeout. With no URL configured the worker leaves the outbox untouched and logs that once at
-startup.
+startup. Run outbox maintenance for abandoned claims. Bound retries and record
+terminal failures. A purged mapping suppresses delivery permanently, including after
+restart. Keep failure diagnostics free of the body. Purge delivered bodies when no
+longer needed and register every remaining body for removal.
 
 **Milestone 5: the HTTP slice.** Add the routes to `Mondo.Instrument.Api` and their handlers:
 
@@ -296,9 +346,18 @@ startup.
 - `POST /instruments/{id}/open`, `PUT /instruments/{id}/deadline`, and
   `POST /instruments/{id}/close`
 
+Introduce the shared pagination contract on the revision list. Use
+`mori://shinzui/haskell-jitsurei/docs/api-relay-pagination` and the four packages
+in `mori://shinzui/relay-pagination/docs/implementing-pagination`. Declare `RelayPage`,
+`Connection` on 200 and `RelayPageError` for pagination 400s, including cursor
+rejections in handlers. Document that specific exception in the problem tests.
+Use a total keyset order and walk real pages both ways with the conformance suite.
+Verify the same parameters and responses in OpenAPI and the typed client.
+
 Drafting needs the `Draft` permission, publishing `Publish`, and opening, closing, and the
-deadline `Ask`. Every route answers `404 instrument_not_found` to a caller with no permission
-on the instrument. Regenerate `docs/openapi.json`, extend `mondo-client`, and add
+deadline `Ask`. Use `404 instrument_not_found` for a non-owner. An authorized drafter who is
+an agent receives `403 publish_requires_person` on publish. Regenerate `docs/openapi.json`, extend
+`mondo-client`, and add
 `tests/api/authoring.hurl` as the suite `authoring`. Write the ADRs named under Validation.
 
 
@@ -326,14 +385,16 @@ nix develop -c ./scripts/http-conformance
 nix develop -c just check
 ```
 
-A draft request has this shape. Field names are this plan's to settle; the OpenAPI document
+A draft replacement after the first save has this shape. Use the first save’s returned
+question id both on the scale and in the condition. Field names are this plan's to settle; the
+OpenAPI document
 is the record.
 
 ```json
 {
   "consentText": "Your answers are kept for 90 days and read by the team lead.",
   "questions": [
-    { "prompt": "How likely are you to recommend us?", "required": true,
+    { "id": "<id of the first question>", "prompt": "How likely are you to recommend us?", "required": true,
       "domain": { "kind": "scale", "low": 0, "high": 10, "lowLabel": "Not at all", "highLabel": "Certainly" } },
     { "prompt": "What should we fix first?", "required": false,
       "domain": { "kind": "text", "maxLength": 2000 },
@@ -387,7 +448,11 @@ And these, outside the suite:
   form.
 - A workers test starts a local HTTP receiver, publishes a revision, opens, and closes, and
   the receiver gets exactly three requests with valid signatures. Making the receiver answer
-  500 once leads to one retry and no duplicate event identifier.
+  500 once leads to one retry with the same identifier. Simulate a lost acknowledgement
+  after receipt and assert one logical effect at the receiver despite two requests.
+- Race draft replacement against publication and two publishers against one version.
+  Only the reviewed definition is eligible. A losing request leaves no revision or fact.
+  Reject changed bounds, format and reused keys after a revision that omitted the question.
 - A server test sends one publish request twice with one key. One revision and one outbox row
   exist afterwards.
 - A database test confirms that the application role cannot update `mondo.revisions`.
@@ -398,9 +463,9 @@ webhook delivery.
 
 ## Idempotence and Recovery
 
-Scaffolding is repeatable and byte-stable. Migrations are forward-only: change an applied,
-uncommitted migration by dropping the development database and running `just create-database`.
-Never edit a committed migration; add one. The definition encoding is a stored format once a
+Scaffolding is repeatable and byte-stable. Test uncommitted migration revisions in a fresh
+isolated clone. Add a forward migration for committed changes. The definition encoding is a stored
+format once a
 revision is published in any environment that matters: after that, change it only by adding
 optional fields or a new `kind`, and add a golden file for the old form. Webhook delivery is
 at least once; the event identifier is what a receiver uses to discard a repeat.
@@ -408,8 +473,12 @@ at least once; the event identifier is what a receiver uses to discard a repeat.
 
 ## Interfaces and Dependencies
 
-Prerequisite: `docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md` is Complete. New libraries, inside the pinned cohort:
-`http-client` and `http-client-tls` for the webhook sink, and `crypton` for the signature.
+Prerequisite:
+`docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md` is
+Complete. New libraries, inside the pinned cohort:
+`http-client` and `http-client-tls` for the webhook sink, `crypton` for the signature,
+`relay-pagination`, `relay-pagination-servant`, `relay-pagination-hasql` and
+`relay-pagination-conformance` for tests.
 
 What later plans depend on:
 
@@ -417,11 +486,12 @@ What later plans depend on:
   `Option`, `BranchRule`, `Condition`, `ValidDefinition`, `validateDefinition`, and
   `isClosedDomain :: AnswerDomain -> Bool`.
 - `mondo.revisions`, read by instrument and number, immutable.
-- `mondo.instrument_state`, written in each instrument command's transaction, with the
-  columns listed in Milestone 3. `docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md` reads its state, current revision, and
-  default deadline. The fifth reads its state. The sixth reads the minimum group size and
-  the voluntary flag. The seventh reads the retention period.
-- The contract `mondo.v1` in `domain/mondo/contract.keiro` and `Mondo.Integration.Producer`.
+- `mondo.instrument_state`, maintained inline, with the
+  columns listed in Milestone 3. `docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md`
+  reads its state, current revision, and
+  default deadline. Response admission reads its state. Results read the minimum group size and
+  voluntary flag. Removal reads the retention period.
+- The contract for channel `mondo.v1` in `domain/mondo/contract.keiro` and `Mondo.Integration.Producer`.
   A later plan adds a fact by adding an event to the contract and a case to the producer.
 - `Mondo.Integration.Worker` and the webhook settings.
 - The `Instrument` events `RevisionPublished`, `InstrumentOpened`, and `InstrumentClosed`,

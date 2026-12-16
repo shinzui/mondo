@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "Withdrawal depends on webhook delivery and cleanup permits unsupported runtime writes. Reconcile with results and replay."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Make suppression independent of delivery and test supported cleanup, interruption, leases and rebuilds after results."
 ---
 
 # Remove responses by retention, withdrawal, and erasure
@@ -29,7 +41,8 @@ was erased. Removed means gone: the events of the response are deleted from the 
 every table row derived from them is deleted, counts in results drop accordingly, and neither
 a later read nor a rebuild of any table from history brings anything back. What remains is
 one audit record that says a removal happened, when, why, and how many streams it covered,
-and that names no person, no response, and no answer.
+and that names no person, no response, and no answer. If the invitation survives,
+its single use remains spent. Erasing the person also removes that reservation.
 
 A reader can see it work: submit a response with a distinctive sentence in it, erase the
 respondent, and search every table of the database for that sentence and for the
@@ -69,8 +82,8 @@ respondent's reference. Nothing is found.
 
 - Decision: A removal is accepted at once and completed by the worker. The request makes the
   data invisible before it returns; the hard delete follows.
-  Rationale: Retention and withdrawal are started by a timer and an event, not by a caller
-  who can wait, and Kiroku may refuse a hard delete for as long as a rebuild runs. One
+  Rationale: A retention timer and a respondent withdrawal both require immediate
+  suppression. Kiroku may refuse a hard delete for as long as a rebuild runs. One
   asynchronous path serves all three causes.
   Date: 2026-12-16
 
@@ -89,7 +102,7 @@ respondent's reference. Nothing is found.
   not say from when. This rule leaves no response that retention never reaches.
   Date: 2026-12-16
 
-- Decision: The audit record holds the cause, the times, who asked when a person asked, and
+- Decision: The audit record holds the cause, the times, the requesting role and
   a count of streams. The worklist that names the streams is deleted when the removal
   completes.
   Rationale: The specification requires an audit row that names no removed data.
@@ -106,6 +119,14 @@ respondent's reference. Nothing is found.
   Date: 2026-12-16
 
 
+Revision 2026-12-16 following the modeling review. Withdrawal is a Response
+decision. Policy or operator authority supplies the other causes. Use a durable
+audit and resumable worklist for the shared procedure. Remove the duplicate stream
+and invitation transitions. Preserve the one-use rule when an invitation survives.
+
+Revision 2026-12-16. Require the actual results routes. Separate immediate suppression
+from resumable deletion and bound delivery independently of the deletion worklist.
+
 ## Outcomes & Retrospective
 
 (To be filled during and after implementation.)
@@ -113,16 +134,16 @@ respondent's reference. Nothing is found.
 
 ## Context and Orientation
 
+See the [bounded-context decision](../adr/mondo-bounded-context.md).
+Removal is the application procedure shared by the three causes. Its audit survives deletion.
+
 The repository root is the working directory for every command. This plan is the seventh
 child of
 [`docs/masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md`](../masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md)
 and starts only when
-[`docs/plans/5-collect-responses-along-condition-paths.md`](5-collect-responses-along-condition-paths.md)
-is complete. It shares one artifact with
-[`docs/plans/6-serve-results-and-progress-under-the-identity-policy.md`](6-serve-results-and-progress-under-the-identity-policy.md):
-the list of tables that removal must clean. If that plan is complete, its tables
-`mondo.response_answers` and `mondo.response_path_steps` exist and this plan registers drops
-for them. If it is not, that plan adds its drops when it creates the tables.
+[the results plan](6-serve-results-and-progress-under-the-identity-policy.md)
+is complete. Its real progress, results, response and program queries and their rebuild
+group are essential to prove the removal guarantee.
 
 What exists when this plan starts:
 
@@ -132,15 +153,16 @@ What exists when this plan starts:
   identifier.
 - Tables in the `mondo` schema. About instruments: `instruments`, `instrument_drafts`,
   `instrument_state`, `revisions`. About invitations: `invitation_identity`,
-  `invitation_links`, `invitations`. About responses: `response_identity`, which joins an
-  invitation to its response; `responses`; and, if `docs/plans/6-serve-results-and-progress-under-the-identity-policy.md` is complete,
-  `response_answers` and `response_path_steps`. And `command_receipts`, where a receipt for
-  a respondent's command is scoped to the subject, or to the invitation for a link holder.
+  `invitation_links`, `invitations`. About responses: `response_identity`, the live reservation joining
+  invitation and response, `response_state`, `responses`, `response_answers` and
+  `response_path_steps`. Also `command_receipts`, `timer_targets` and `fact_deliveries`.
+  The last two map opaque runtime identities to removable Mondo data.
 - `mondo.instrument_state.retention_days`, the retention period of each instrument.
-- `Mondo.Workers.Timers`, a registry from a timer kind to a handler, with the timer worker
-  running in `mondo-worker`; `Mondo.Workers.Registry`; the fact contract `mondo.v1` with
+- `Mondo.Workers.Registry`, which composes the timer handlers in `mondo-worker`; the fact contract
+  for channel `mondo.v1` with
   `Mondo.Integration.Producer`; `Mondo.Authorization` with the permission `Operate`, held by
-  a caller whose token marks it as an operator; `Mondo.Api.Auth` and `Mondo.Api.Link`; and
+  a caller whose token marks it as an operator; `Mondo.Api.Auth` and the link marker in
+  `Mondo.Invitation.Api`; and
   `scripts/http-conformance`.
 
 The service contract is [`docs/initial-spec.md`](../initial-spec.md). Sections 7, 13, and
@@ -154,30 +176,32 @@ The service contract is [`docs/initial-spec.md`](../initial-spec.md). Sections 7
   invitation or response.
 - The **worklist** is the list of streams one removal still has to delete.
 - **Withdrawal** is a respondent taking a response back. **Erasure** is the removal of
-  everything about one person. **Retention** is the period after which a response is removed
+  one respondent’s invitations, responses and associated records. **Retention** is the period after
+  which a response is removed
   without anyone asking.
 
 Runtime facts, checked on 2026-12-16 against the sources in `mori://shinzui/kiroku` and
 `mori://shinzui/keiro`. Confirm each against the pinned release.
 
 - `Kiroku.Store.Lifecycle.hardDeleteStream :: (HasCallStack, Store :> es) => StreamName -> Eff es (Maybe StreamId)`
-  removes the stream and the events it originated, including their rows in the store-wide
-  ordering and links to them from other streams. It fails with `HistoryRetentionActive`
+  removes the stream and the events it originated, when no surviving stream retains a link.
+  Prohibit linked copies and snapshots of both removable stream types. It fails with `HistoryRetentionActive`
   before changing anything while a lease is live. It writes no audit record. The capability
   is `mori://shinzui/kiroku/okf/capabilities/concepts/CAP-8`, and leases are
   `mori://shinzui/kiroku/okf/capabilities/concepts/CAP-21`.
 - The standard `mori://shinzui/keiro-runtime-patterns/docs/kiroku-lifecycle-and-deletion` says
   the normal application role should not hold `DELETE` on Kiroku's tables, and that an
   application-level decision event is appended before a hard delete.
-- Keiro's outbox keeps a delivered row until its garbage collection removes it. The guide is
-  `docs/user/outbox.md` in `mori://shinzui/keiro`; no document URI is registered for it yet.
-  A fact about an invitation or a response names identifiers and, under the attributed
-  policy, the subject, so a delivered row is a trace.
+- Keiro keeps delivered outbox rows until garbage collection. See
+  `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-16`. Retained framework
+  records must hold only opaque delivery identities and safe metadata.
 - `Keiro.Timer.cancelTimerTx` cancels a pending timer inside a transaction.
 
 Also read `mori://shinzui/keiro-runtime-patterns/docs/kiroku-history-retention`,
-`.../docs/kiroku-operational-invariants`, `.../docs/messaging-process-managers`, and
-`.../docs/messaging-inbox`, which a later binding will use to deliver erasure requests.
+`mori://shinzui/keiro-runtime-patterns/docs/kiroku-operational-invariants`,
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-process-managers`, and
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-inbox`, which a later binding will use to
+deliver erasure requests.
 
 ADRs in `docs/adr/` when this plan starts cover the cohort pin, the ports boundary, caller
 identity, authorization, request receipts, the three streams, revisions, the fact contract,
@@ -201,106 +225,150 @@ cohort that a hard delete leaves nothing. Add a test suite `mondo-workers-remova
 `mondo-workers/test-removal/`. The test migrates an isolated database, creates an
 instrument, an invitation for a subject with a distinctive reference, and a response with a
 distinctive sentence as a text answer. It runs every worker until idle, so that projections,
-the outbox, timers, and receipts have all written what they write. It then deletes the
-derived rows by hand and calls `hardDeleteStream` on the response's stream and the
+the outbox, timers, and receipts have all written what they write. It records the authorized test decision in a fixture audit before deletion,
+clears the derived application rows and calls `hardDeleteStream` on the response's stream and the
 invitation's stream.
 
 Then it scans. For every table in the schemas `kiroku`, `keiro`, and `mondo`, it counts the
 rows whose text form contains the sentence, the subject's reference, the response's
 identifier, or the invitation's identifier. The test passes when every count is zero.
 
-Expect it to fail first, and treat each failure as a finding to record in Surprises &
-Discoveries with the table's name. Likely places are delivered outbox rows, fired timers,
-and request receipts. For each, find the supported way to remove the rows in the pinned
-release and make it a drop. If the runtime offers none for one of its own tables, write the
-SQL in the routine's transaction, record a friction entry, and file an improvement request
-with the owning project. Do not go on to Milestone 2 until the scan is clean.
+Exercise a non-author subject with a unique reference. Decode binary and encoded
+payloads and inspect metadata, indexes and any staged projection targets as well as
+text. Include pending, fired and dead timers and unsent, claimed and sent deliveries.
+Inspect runtime data through supported APIs or read-only qualified SQL. Never mutate
+framework tables directly. If any target survives, correct the source mapping or use
+a supported lifecycle operation and rerun before expanding. Report a runtime gap if
+neither suffices. Follow `mori://shinzui/keiro-runtime-patterns/docs/keiro-two-schema-arrangement`.
 
-**Milestone 2: the routine.** Add the member `domain/mondo/removal.keiro` and register it.
-Declare `RemovalId` with prefix `removal` and the enum of causes: retention, withdrawal, and
-erasure. The aggregate `Removal` has two commands. `RequestRemoval` carries the removal, the
-cause, the operator's subject when an operator asked, and the time. `CompleteRemoval` carries
-the number of streams deleted and the time. Neither names a person who is removed, a
-response, or an invitation.
+**Milestone 2: the routine.** Define `RemovalId` with prefix `removal` in the
+shared identifier vocabulary. It identifies a job for retries and operator lookup.
+Use an application function and a SQL transaction. There is no further business
+decision for an aggregate or event-sourced process manager to make.
 
-Add a migration for `mondo.removal_audit` (removal, cause, requested by, requested at, stream
-count, completed at) and `mondo.removal_streams` (removal, stream name, deleted at).
+Add a migration with these constraints.
+
+- `mondo.removal_audit` has one row per job. Append the application-level decision
+  event by inserting the row before any hard delete. Make the ID, cause, authorization
+  source and database timestamp immutable. Derive authority from the verified
+  respondent, authenticated operator role or applicable retention policy. Record
+  the authority without storing the target, credential, answer or personal identity.
+  Only the final count and completion timestamp may be filled in later, together
+  and once. Require a committed decision for every deletion.
+- `mondo.removal_streams` holds temporary targets, their job, any invitation key
+  needed to discover overlapping work and deletion checkpoints. Enforce one active
+  claim per stream. Remove this identifying data on verified completion.
+- Constrain `mondo.response_identity` to a live row or a spent row. For a spent
+  row only the invitation key remains. Clear response, instrument and revision
+  together. No timestamp, cause or response state survives on that row.
 
 Add `mondo-core/src/Mondo/Removal.hs`. It exports `removalDrops`, a list in which each entry
-names one table and gives the statement that deletes its rows for a set of invitations and
-responses. Register a drop for `invitation_identity`, `invitation_links`, `invitations`,
-`response_identity`, `responses`, `response_answers` and `response_path_steps` when they
-exist, `command_receipts` by respondent scope, pending timers for the targets, and whatever
-Milestone 1 found. It also exports `removalExemptions`, naming `instruments`,
+names one table and defines its cleanup for the target invitations and responses.
+Register cleanup for `invitation_identity`, `invitation_links`, `invitations`,
+`response_identity`, `response_state`, `responses`, `response_answers`,
+`response_path_steps`, `timer_targets`, `fact_deliveries` and `command_receipts`.
+Invalidate affected issuer receipts and batch entries by target as well as respondent
+scope. For a single response preserve unrelated receipts and its invitation. Cancel
+pending timers through Keiro. Purge the lookup even for fired or dead timers. It also exports
+`removalExemptions`, naming `instruments`,
 `instrument_drafts`, `instrument_state`, `revisions`, `removal_audit`, and `removal_streams`,
 each with its reason.
 
-The routine has two halves. `beginRemoval` runs one transaction: it appends
-`RemovalRequested`, writes the audit row and one worklist row for each target stream, and
-runs every drop. From the moment it commits, no query returns the data, and no command is
-accepted for those invitations and responses, because the rows their preconditions read are
-gone. `finishRemoval` runs in the worker for each removal that is not complete. It waits
-until every subscription has passed the position of the request, calls `hardDeleteStream`
-for each worklist row not yet marked and marks it, treats a stream that is already absent as
-deleted, and on `HistoryRetentionActive` stops and schedules itself again. When every row is
-marked it runs the drops once more, verifies that no drop's table still holds a row for the
-targets, appends `RemovalCompleted`, sets `completed_at` and the count, and deletes the
-worklist rows.
+Serialize target selection with live issuance, opening, submission and competing
+removals. Recheck the current reservation and expected state at commit. Use a single
+winning worklist claim per stream. A person erasure must also find unfinished removals
+of their responses and wait for those to finish. Do not lose the association before
+recording that dependency. A later action on an erased target cannot recreate it.
 
-Wrap the invitation and response projection writers so that an event of a stream named in
-`mondo.removal_streams` writes nothing. Without this, a rebuild that starts between the two
-halves would bring the rows back until the delete.
+`beginRemoval` verifies the authority and cause, inserts the decision and worklist,
+records any request receipt and suppresses every target in one transaction. A failed
+insert rolls all of it back. Use the worklist as an exclusion on all reads and writes,
+including progress, link resolution, direct stream folds, receipts, timers and delivery.
+The only delivery exception is the bounded withdrawal notice in Milestone 4. Suppress
+an entire affected batch on retry. Keep the synchronous step short.
+
+For withdrawal or retention spend the reservation in that transaction. The worklist
+now holds the temporary association for cleanup. A surviving invitation keeps its
+state, counts as asked and cannot open a second response. Show `unavailable` under
+EP-6's disclosure rules, with no reason. Remove the response from started and
+submitted counts immediately. Erasing an invitation suppresses it too and deletes
+its reservation, including any spent row. Clean derived rows in resumable batches.
+A single withdrawal must leave other responses by the same person intact.
+
+`finishRemoval` resumes incomplete work on startup and on the removal timer. Fence
+projection writes against removal, including in-flight, staging and replay writers.
+Use a shared per-target serialization check for writers and cleanup. Drain each
+affected subscription to its own captured source head. Compare each cursor only to
+its own source. Prevent delayed delivery after worklist retirement
+by checking that the source still exists before applying old events. Rebuild from
+the catalog without recreating reservations, receipts, timers or webhook effects.
+
+After drops, call `hardDeleteStream` for each unmarked stream. Treat absence as
+success, mark progress and retry `HistoryRetentionActive` later without bypassing
+the lease. Repeat drops and verify absence. In one transaction set the audit
+completion time and count of distinct original targets once and discard temporary
+names. Keep the worklist while any check is outstanding.
 
 Follow the deletion standard on privileges: the role that serves requests holds no `DELETE`
-on Kiroku's tables. Add an optional setting for a second connection that only
-`finishRemoval` uses, and document the role it needs. In development it defaults to the
-main connection.
+on Kiroku's tables. Use a dedicated deletion connection restricted to `finishRemoval`. Prove
+the ordinary role cannot delete, including in the migrated test fixture.
 
 Add the catalog test: it lists the tables of the `mondo` schema from the database and fails
 for any that is in neither `removalDrops` nor `removalExemptions`.
 
 **Milestone 3: erasing a person.** Add `Mondo.Removal.Api` and `Mondo.Removal.Handler`.
 `POST /operator/erasures` needs the `Operate` permission and takes either a subject
-reference or, for a link holder, an invitation identifier. The handler finds the person's
+reference or, for a link holder, an invitation identifier. For a subject match both kind and opaque
+reference. The handler finds the person's
 invitations in `mondo.invitation_identity` and their responses through
 `mondo.response_identity`, and calls `beginRemoval` with the cause erasure. It answers `202`
-with the removal's identifier. A request that finds nothing to remove answers `200` and
+with the removal's identifier. A fresh key that finds nothing to remove answers `200` and
 records no removal, which is what makes a repeat harmless. `GET /operator/removals/{id}`
 returns the cause, the times, the count, and whether the removal is complete or waiting on a
-lease.
+lease. While pending, count distinct targets in the worklist. Once complete, read
+the verified count from the audit.
 
-The request body names the person, so the route's receipt stores no fingerprint input, the
-request log records no body, and the audit row records the operator and not the person.
+Store a keyed fingerprint only. The request log records no body, and the audit records only the
+requesting role. Match a repeated operator key to
+the original removal id using the receipt seam without persisting the request body.
 
 **Milestone 4: withdrawal.** Add `WithdrawResponse` to `domain/mondo/response.keiro`, with
-the state `Withdrawn`, accepted from in progress and from submitted. Add `RecordWithdrawn` to
-`domain/mondo/invitation.keiro`, with the state `Withdrawn`. Add the routes
+the state `Withdrawn`, accepted from in progress and from submitted for an
+authorized respondent with a live response. Add the routes
 `POST /my/invitations/{id}/response/withdraw` and `POST /link/response/withdraw`.
 
-Add `response.withdrawn` to the contract and the producer, with the same fields and the same
-rule for naming the respondent as `response.submitted`. Extend the response projection
-writer so that `ResponseWithdrawn` deletes the response's answer and path rows in the
-projection's own transaction; from then on results do not count it.
+Map `ResponseWithdrawn` to `response.withdrawn`. In the same guarded append
+transaction update `mondo.response_state`, enqueue the notice and invoke
+`beginRemoval` for withdrawal using the existing transaction. Claim the target
+before clearing the live association. A rollback leaves no withdrawal, suppression
+or notice. A committed withdrawal needs no invitation transition or second consumer
+to start cleanup. Return acceptance without waiting for delivery. Fence the response
+writer and both results tables. Register `Mondo.Removal.Worker` in
+`Mondo.Workers.Registry` to resume committed work. Retention and operator erasure
+never emit a withdrawal.
 
-Add `Mondo.Removal.Worker` in `mondo-workers`, registered in `Mondo.Workers.Registry`. Its
-subscription over `ResponseWithdrawn` issues `RecordWithdrawn` to the invitation and calls
-`beginRemoval` for the response's stream with the cause withdrawal. The same worker runs
-`finishRemoval` for every incomplete removal, on a timer kind `removal-resume` that it
-registers in `Mondo.Workers.Timers`.
+Provisional delivery policy for owner review before M4: give a configured sink a
+bounded attempt to deliver the withdrawal fact before dropping its body. Keep it
+unavailable to ordinary readers throughout. On disabled delivery, permanent failure
+or budget exhaustion, discard the mapping, record only an anonymous disposition and
+finish removal. Suppress stale pending facts and coordinate in-flight sends with
+cleanup. An operator erasure takes priority. Never retain a response indefinitely for
+a webhook. External copies already delivered are outside the removal guarantee.
+Register `removal-resume` for all incomplete work, including requests committed just
+before a worker crash.
 
-The fact must be delivered before its outbox row is dropped. Order the worker so that
-`beginRemoval` for a withdrawal runs only after the outbox reports the `response.withdrawn`
-fact for that response as delivered or dead.
+**Milestone 5: retention.** Schedule `response-retention` in the live transaction of
+`ResponseOpened`, `ResponseSubmitted` and `ResponseExpired`. Bind the target, state
+version and due time only in `mondo.timer_targets`. Compute due time from the state
+transition and retention days. Saves never reset it. Recheck the deadline and state
+under the same serialization as submit. A stale timer does nothing. If a worker is
+late, deny reads, saves and submission after retention is due and resume cleanup
+on restart. Call `beginRemoval` for retention, including for unfinished responses
+even when the invitation has no deadline. The spent reservation prevents reuse.
+Retention never issues an invitation expiry command.
 
-**Milestone 5: retention.** Add the timer kind `response-retention`, whose payload is the
-response and the time it was scheduled for. Extend `Mondo.Removal.Worker` with a
-subscription over `ResponseOpened`, `ResponseSubmitted`, and `ResponseExpired` that
-schedules one such timer at the event's time plus the instrument's retention period. The
-handler removes the response only when the retention period has in fact passed since the
-response's newest change of state, and otherwise does nothing; it calls `beginRemoval` with
-the cause retention.
-
-Add `tests/api/removal.hurl` as the suite `removal`. Add a section "Removal and what it
+Regenerate OpenAPI and the typed client. Add `tests/api/removal.hurl` as the suite `removal`. Add a
+section "Removal and what it
 does not reach" to `README.md`: what is removed, the role the second connection needs, that
 a running rebuild delays completion, and that database backups and write-ahead logs are
 outside the routine and are bounded by the operator's own backup retention. Write the ADR.
@@ -349,7 +417,7 @@ Erasing a person by hand, with an operator's token:
 ```bash
 curl -s -X POST http://127.0.0.1:8080/operator/erasures \
   -H "Authorization: Bearer $MONDO_OPERATOR_TOKEN" -H 'Idempotency-Key: erase-1' \
-  -H 'Content-Type: application/json' -d '{"subject":"user:ada"}'
+  -H 'Content-Type: application/json' -d '{"subject":"user:ada","kind":"person"}'
 ```
 
 ```text
@@ -391,6 +459,22 @@ exit zero, the `removal` suite passes, and these hold. Together they are accepta
 - Withdrawal. A respondent withdraws a submitted response. Results stop counting it, the
   webhook receives one `response.withdrawn` fact that contains no answer, and the response
   is then removed as above. A link holder can do the same with their link.
+- Pause projection workers and disable the webhook. Withdraw and immediately check
+  owner, program, respondent, receipt and link reads. Restart, interrupt cleanup,
+  redeliver old events and rebuild. The response stays invisible and deletion finishes.
+  Repeat with a failing webhook and a concurrent operator erasure.
+- Retain another response for the same person. Withdrawal preserves that response.
+  An old timer, an old link and a delayed projection cannot reopen an invitation.
+  With reporting allowed and one invitation in scope, verify that withdrawal moves
+  the asked, started and submitted totals from (1, 1, 1) to (1, 0, 0) at commit.
+  After rebuild verify only the invitation key survives in its reservation. The
+  invitation stream is unchanged, the response ID is gone and a new open fails.
+  Erase the person next and verify even the spent row is gone.
+- Roll back after inserting the decision during withdrawal. Verify no partial
+  change. Retry, then crash between hard delete and checkpoint. Prove one durable
+  decision predates deletion, completion counts each target once and the worklist
+  is empty. Repeat retention on an unfinished response with no invitation deadline.
+  Neither retention nor person erasure publishes a withdrawal.
 - Retention. With a retention period shortened for the test, a submitted response is removed
   without any request after the period passes. A response still within its period is not.
 - A caller without the operator flag gets `403` on both operator routes.
@@ -415,17 +499,18 @@ forward-only.
 
 ## Interfaces and Dependencies
 
-Prerequisite: `docs/plans/5-collect-responses-along-condition-paths.md` is Complete. No new library.
+Prerequisite: `docs/plans/6-serve-results-and-progress-under-the-identity-policy.md` is Complete.
+No new library.
 
 What exists after this plan:
 
 - `Mondo.Removal`: `removalDrops`, `removalExemptions`, `beginRemoval`, and `finishRemoval`.
   Any later change that adds a table to the `mondo` schema names it in one of the two lists.
-- The `Removal` aggregate in `domain/mondo/removal.keiro`, and the tables
+- The operational `RemovalId` and the tables
   `mondo.removal_audit` and `mondo.removal_streams`.
 - The command behind `POST /operator/erasures`, which is the erasure port of the
   specification's section 14. A binding that receives erasure requests as messages calls the
   same function from an inbox consumer.
-- The states `Withdrawn` on the `Response` and `Invitation` aggregates, and the fact
+- The `Withdrawn` state on `Response` and the fact
   `response.withdrawn`.
 - The timer kinds `response-retention` and `removal-resume`.

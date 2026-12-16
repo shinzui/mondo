@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "Distinguish the TAN recipe, check seed extensions and fixtures, and make the fresh-clone gate reproducible."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Specify seed ownership, profile adoption, Haskell defaults, fixture validation and clean checkout checks."
 ---
 
 # Bootstrap the Mondo repository on the Keiro six-package seed
@@ -39,7 +51,8 @@ and the module structure work, so that the next plan can start on the domain at 
 - [ ] M2: The runtime cohort is verified against Hackage and pinned in `cabal.project`.
       `just keiro-tool` installs the verified `keiro-dsl` into `.bin/`, and `just keiro-check`
       passes on the seeded workspace.
-- [ ] M3: `docs/adr/` and `docs/friction-log/` are validated OKF bundles, the first two ADRs
+- [ ] M3: `docs/adr/` and `docs/friction-log/` are validated OKF bundles, the boundary, cohort and
+  dependency decisions
       exist, `mori.dhall` declares the packages and bundles, the ports-boundary check passes,
       and `nix develop -c just check` runs every gate and exits zero.
 
@@ -54,13 +67,15 @@ and the module structure work, so that the next plan can start on the domain at 
 - Decision: Apply `haskell-keiro-project`, which applies `nix-haskell-flake` as its
   dependency. Do not apply `nix-haskell-flake` alone and do not run the
   `haskell-keiro-service` blueprint agent.
-  Rationale: The project owner asked for the Seihou Keiro scaffolding on 2026-12-16. There is
-  no Seihou recipe for Keiro; this module is what the blueprint builds on.
+  Rationale: The project owner asked for the Seihou Keiro scaffolding on 2026-12-16. The
+  recipe `mori://tan/tan-seihou-modules/seihou/recipes/tan-keiro-project` enforces
+  `topagentnetwork` ownership and includes repository initialization. This existing
+  `shinzui/mondo` checkout needs only the generic module and its dependencies.
   Date: 2026-12-16
 
 - Decision: Keep the existing `README.md` and `mori.dhall`, and pass `mori.generate=false`.
   Rationale: Both are authored and committed, and `mori.dhall` carries the project's stable
-  identity. The module creates such files only when they are absent. The package inventory is
+  identity. The seed preserves existing files. The package inventory is
   added to the existing `mori.dhall` by hand in Milestone 3.
   Date: 2026-12-16
 
@@ -70,18 +85,23 @@ and the module structure work, so that the next plan can start on the domain at 
   Date: 2026-12-16
 
 - Decision: Keep the BSD-3-Clause `LICENSE` files and Cabal `license` fields the seed writes.
-  Rationale: They are managed outputs of the module. Whether and how Mondo is distributed is
+  Rationale: License files are managed. Cabal files are project-owned seeds. Whether and how Mondo
+  is distributed is
   open decision 11 of `docs/initial-spec.md`, and this plan does not settle it. The repository
   stays private.
   Date: 2026-12-16
 
-- Decision: Name ADR files `<N>-<slug>.md`, name the bundle `adrs`, and pin both OKF bundles
+- Decision: Name new ADR files `<N>-<slug>.md`, name the bundle `adrs`, and pin both OKF bundles
   to the okf-profiles release that `agents/skills/exec-plan/record-friction.ts` pins.
   Rationale: This matches how the friction script names entries, matches the bundle name used
   in cross-repository handles such as `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-1`, and
   keeps the repository on one profile release.
   Date: 2026-12-16
 
+
+Revision 2026-12-16. Validate the generic module and blueprint separately, retain
+the existing domain decision and close the gap between seed defaults and the Haskell
+and fixture checks promised to the next child.
 
 ## Outcomes & Retrospective
 
@@ -94,7 +114,7 @@ The repository root is the working directory for every command. On 2026-12-16 it
 `docs/initial-spec.md` (the service contract), `README.md`, `mori.dhall` (the project's
 declaration for Mori, the portfolio's project registry), `mina.kdl`, `.seihou/` (state of the
 Seihou scaffolding tool), `.gitignore`, and the planning skills under `agents/skills/`. There
-is no `cabal.project`, no `flake.nix`, no `justfile`, and no `docs/adr/`. This plan is the
+is no `cabal.project`, no `flake.nix`, no `justfile`, and one plain decision in `docs/adr/`. This plan is the
 first child of
 [`docs/masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md`](../masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md).
 
@@ -107,14 +127,14 @@ Terms used here:
 - **`nix-haskell-flake`** (0.42.0 installed) generates `flake.nix`, `flake.lock`,
   `nix/*.nix`, `.envrc`, `fourmolu.yaml`, `process-compose.yaml`, formatting through treefmt,
   and pre-commit hooks, on GHC 9.12.4. Its README is in the directory printed by
-  `mori path mori://shinzui/seihou-modules/templates/nix-haskell-flake`.
+  `mori path mori://shinzui/seihou-modules/seihou/modules/nix-haskell-flake`.
 - **`haskell-keiro-project`** (0.4.1 installed) depends on `nix-haskell-flake` with
   PostgreSQL and process-compose turned on. It adds `cabal.project`; six packages named
   `mondo-core`, `mondo-api`, `mondo-server`, `mondo-workers`, `mondo-migrations`, and
   `mondo-client`; `domain/mondo.keiro-workspace` with `domain/mondo/shared.keiro`; a
   `justfile`; health probes; an OpenAPI generator; Hurl and Hinagata test tooling; and the
   brief `docs/bootstrap-keiro.md`. Its README and templates are in the directory printed by
-  `mori path mori://shinzui/seihou-modules/templates/haskell-keiro-project`.
+  `mori path mori://shinzui/seihou-modules/seihou/modules/haskell-keiro-project`.
 - **Keiro runtime** means the event-sourcing libraries `keiro`, `keiki`, and `kiroku` on
   PostgreSQL. **keiro-dsl** is a build-time tool that checks a `.keiro` domain specification
   and generates Haskell from it.
@@ -133,8 +153,9 @@ API or server; `mondo-migrations` on no sibling.
 
 Two repositories did this same bootstrap and are the examples to read, not to copy pins from:
 
-- `mori://shinzui/shiori`, bootstrapped from the same module versions on 2026-12-07. Its
-  `docs/plans/1-bootstrap-the-shiori-repository-on-the-keiro-six-package-seed.md` records
+- `mori://shinzui/shiori/plans/1-bootstrap-the-shiori-repository-on-the-keiro-six-package-seed`
+  (local fallback in `mori://shinzui/shiori` at
+  `docs/plans/1-bootstrap-the-shiori-repository-on-the-keiro-six-package-seed.md`) records
   what happened. On 2026-12-16 it pins Keiro 0.27.0.0 at `index-state: 2026-12-06T08:25:00Z`.
 - `mori://shinzui/jinmyaku`, the structural example the generated brief names. On 2026-12-16
   it pins Keiro 0.26.0.0 at `index-state: 2026-11-19T02:31:43Z` and holds one
@@ -147,7 +168,8 @@ Facts checked on 2026-12-16, to be verified again in Milestone 2 and not trusted
 0.13.0.2; `kiroku-store-migrations` at 0.7.3.0; `keiki` and `keiki-codec-json` at 0.9.1.0;
 `pg-migrate` and `pg-migrate-cli` at 1.2.0.0; `shibuya-core` at 0.13.0.1; `settei` at 0.3.0.0;
 `servant-health` at 0.1.0.0; `openapi-hs` at 5.0.0; `servant-openapi-hs` at 5.1.0;
-`relay-pagination` at 0.2.0.0; and `ephemeral-pg` at 0.3.1.0. The Keiro changelog in
+`relay-pagination` at 0.2.0.0 (verify the Servant, Hasql and conformance companions together); and
+`ephemeral-pg` at 0.3.1.0. The Keiro changelog in
 `mori://shinzui/keiro` dates 0.28.0.0 to 2026-12-12 and says that from this release
 `keiro-dsl` accepts Language 6 only.
 
@@ -158,7 +180,10 @@ files, which contradicts the leading-comma rule in the generated brief, and the 
 wins because it is the enforced gate. And `keiro-dsl` has no `--version` command; its version
 is proven by the exact constraint in the install recipe.
 
-No ADR exists in this repository. Two decisions in other repositories are precedent:
+The [bounded-context decision](../adr/mondo-bounded-context.md) assigns publication to Instrument,
+eligibility to Invitation and participation to Response. It defines removal as an
+audited procedure. Keep that file and adopt it in M3. Two decisions in
+other repositories are precedent:
 `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-1` pins the runtime cohort to published
 releases, and `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-8` keeps the core free of every
 Kikan binding and enforces that with `scripts/check-ports-boundary.sh`, a script that parses
@@ -171,12 +196,37 @@ commit on the current branch, and never stop a process with `pkill` or `killall`
 
 ## Plan of Work
 
-**Milestone 1: apply the seed.** Preview the module with `--dry-run` and confirm that it
+**Milestone 1: apply the seed.** First check the [specification](../initial-spec.md)
+against the bounded-context decision. Walk through publication racing an edit, duplicate
+invitations, a save racing close, a skipped answer and withdrawal during replay. Identify
+which stream decides each and which checks require a synchronous reservation. Record any
+discrepancy before choosing a generated name. Confirm `mondo` for the project, logical
+context and service, `Mondo` for Haskell and `shinzui` for Mori. Leave `keiro.context`
+unset. The optional override affects the logical context alone.
+
+Inspect `seihou status` and `seihou list`, then compare installed versions with the
+module and blueprint descriptors. Validate the descriptors at the Mori paths below.
+A module composes file generation, a recipe orchestrates a repository workflow, and
+the blueprint instructs an agent after its base module. Read its `prompt.md` and
+`files/standards-map.md`. This plan uses the brief across children without launching
+that agent. The module owns the seed and the flake dependency. Keep the Seihou ledger
+and baselines in Git. Customize via `flake.module.nix` and `process-compose.override.yaml`.
+
+Preview the module with `--dry-run` and confirm that it
 keeps `README.md`, does not touch `mori.dhall`, and reports no conflicts. Apply it. Stage
 `flake.nix`, `flake.lock`, `nix/`, and `.envrc` at once, because Nix ignores an untracked
 lock inside a git work tree and would resolve every input again. Enter the shell, run
 `nix fmt`, then build and test. The seed's health and OpenAPI tests must pass before anything
-else is changed. Read the generated `docs/bootstrap-keiro.md` in full: it is the module's own
+else is changed. Then align all six project-owned Cabal shared stanzas with
+`mori://shinzui/haskell-jitsurei/docs/core-standards`. Add `DeriveAnyClass` and
+`OverloadedLabels` to the seed's `GHC2024`, `DuplicateRecordFields`, `NoFieldSelectors`,
+`OverloadedRecordDot` and `OverloadedStrings` settings. Import the shared settings and
+warnings in each hand-owned component. Make missing route fields fatal. Check strict,
+unprefixed data fields, explicit deriving strategies and postpositive qualified imports
+against `mori://shinzui/haskell-jitsurei/docs/core-record-patterns`. Keep lens in
+`Mondo.Prelude` and import label instances locally. Keep migrations independent.
+
+Read the generated `docs/bootstrap-keiro.md` in full: it is the module's own
 implementation brief, and later plans rely on it. Extend the Status section of `README.md` to
 say how to build and test. Commit.
 
@@ -192,13 +242,21 @@ the `justfile` that installs exactly the verified `keiro-dsl` release into `.bin
 scratch directory, with the chosen `index-state` and GHC 9.12.4. The seed's `keiro-check`
 recipe already uses `.bin/keiro-dsl` with `--min-language 6 --deny-warnings`; keep it.
 
-**Milestone 3: documentation bundles, inventory, and the aggregate gate.** Create `docs/adr/`
+**Milestone 3: documentation bundles, inventory, and the aggregate gate.** Adopt `docs/adr/`
 as a profile-governed bundle using the `documentation.architectureDecisions` profile, pinned
 to the same okf-profiles release that `agents/skills/exec-plan/record-friction.ts` names in
 its `PROFILE_RELEASE` constant. Read `agents/skills/exec-plan/ADR.md` first; it is the
-contract for allocating handles and validating. Write ADR-1, "Pin the runtime cohort to
+contract for allocating handles and validating. Use the adoption workflow in
+`mori://shinzui/okf-profiles/docs/adopt-architecture-decisions-blueprint` for the
+existing plain decision. Preview before writing. Use the blueprint’s adoption
+instructions here, keeping this work under the child plan. Use `okf id list` and `okf id next` for
+each document in turn, add the
+profile metadata and log entry to the existing decision in place, preserving its status
+and links. If initialization requires an empty directory, preview in a disposable copy
+and merge the descriptor and reserved files without overwriting the decision. Write "Pin the
+runtime cohort to
 published releases", stating the chosen `index-state`, the resolved versions, and the evidence
-from Milestone 2. Write ADR-2, "Keep every Mondo package free of Kikan bindings", stating the
+from Milestone 2. Write "Keep every Mondo package free of Kikan bindings", stating the
 rule from the specification's section 14 and the script that enforces it. Bootstrap
 `docs/friction-log/` with the friction script's `init` command. Add
 `scripts/check-ports-boundary.sh`, modelled on the script of the same name in
@@ -206,9 +264,15 @@ rule from the specification's section 14 and the script that enforces it. Bootst
 files declares a dependency whose name matches a Kikan service. Extend `mori.dhall` with the
 six packages, their core dependencies, the OpenAPI document at `docs/openapi.json` owned by
 `mondo-api`, and both OKF bundles; `files/mori.dhall.tpl` in the module directory shows the
-record shapes. Add a `check` recipe to the `justfile` that runs, in order, the ports-boundary
-check, build, `keiro-check`, test, `openapi-check`, a format check, and an `okf-check` recipe
-that validates both bundles.
+record shapes. Add a `check` recipe that provisions the exact `keiro-tool` if missing or stale
+(compare its install inputs including compiler and index-state), then runs the ports and
+sibling dependency checks, build, `keiro-check`, test, `openapi-check`, the four offline
+tooling checks below, a non-writing format check and strict `okf-check` for both bundles.
+Check Cabal component dependencies including imports, conditions and sublibraries.
+Enforce the sibling graph above for libraries, including no Warp or servant-server
+in API. Only tests may use migrations:test-support. Executable entry points may pass
+the composed migration plan into boot. Check the resolved production closure for Kikan
+dependencies too. Keep Mori's inventory in sync whenever further slices change Cabal.
 
 
 ## Concrete Steps
@@ -216,6 +280,10 @@ that validates both bundles.
 Milestone 1, from the repository root:
 
 ```bash
+seihou status
+seihou list
+seihou validate-module "$(mori path mori://shinzui/seihou-modules/seihou/modules/haskell-keiro-project | tail -1)" --lint
+seihou validate-blueprint "$(mori path mori://shinzui/seihou-modules/seihou/blueprints/haskell-keiro-service | tail -1)" --lint
 seihou run haskell-keiro-project --dry-run --no-save-prompted \
   --var project.name=mondo \
   --var project.namespace=Mondo \
@@ -224,6 +292,9 @@ seihou run haskell-keiro-project --dry-run --no-save-prompted \
   --var nix.okf=true
 ```
 
+Lint at review time reported three advisory unused-variable warnings for
+`keiro.context`, `mori.prompt` and `mori.okf-bundles`. Inspect rendered output and
+template conditions before inferring that an input has no effect.
 A dry run on 2026-12-16 with exactly these variables printed the lines below among others.
 It asked no question, and it does not list `mori.dhall` at all. The seed's default
 `haskell.index-state` is `2026-10-26T00:00:00Z`; Milestone 2 replaces it.
@@ -246,6 +317,10 @@ nix develop -c just build
 nix develop -c just test
 nix develop -c just openapi
 nix develop -c just openapi-check
+nix develop -c just test-tools
+nix develop -c just api-validate
+nix develop -c just api-render
+nix develop -c just fixture-plan
 ```
 
 Expected: the build compiles six libraries, and the test run reports the OpenAPI and health
@@ -263,7 +338,7 @@ Milestone 2:
 
 ```bash
 mori registry show shinzui/keiro --full
-cabal build all --dry-run
+nix develop -c cabal build all --dry-run
 nix develop -c just keiro-tool
 nix develop -c just keiro-check
 ls -la .bin/keiro-dsl
@@ -297,12 +372,14 @@ Milestone 3, with `<tag>` replaced by the value of `PROFILE_RELEASE` in
 ```bash
 okf profile init documentation.architectureDecisions --bundle docs/adr \
   --registry https://raw.githubusercontent.com/shinzui/okf-profiles/<tag>/package.dhall --write
+okf id list docs/adr --profile docs/adr/profile.dhall
 okf id next docs/adr --profile docs/adr/profile.dhall ADR
 bun agents/skills/exec-plan/record-friction.ts init
 okf validate docs/adr --strict --profile docs/adr/profile.dhall --profile-enforce --log-enforce
 okf validate docs/friction-log --strict --profile docs/friction-log/profile.dhall --profile-enforce --log-enforce
 ./scripts/check-ports-boundary.sh
 mori validate
+mori show --json
 nix develop -c just check
 ```
 
@@ -336,13 +413,17 @@ The plan is accepted when, from a fresh clone, `nix develop -c just check` exits
   `index-state`, and contains no `source-repository-package`;
 - `process-compose -f process-compose.yaml up` starts PostgreSQL, and `just create-database`
   creates the development database;
-- `just keiro-tool` installs exactly the `keiro-dsl` version named in ADR-1;
+- `just keiro-tool` installs exactly the `keiro-dsl` version named in the cohort decision;
 - `just openapi` writes `docs/openapi.json` with the two health routes, and
   `just openapi-check` fails after that file is edited by hand and passes after
   `just openapi` restores it;
 - adding `shomei-core` to the `build-depends` of `mondo-core/mondo-core.cabal` makes
   `just ports-boundary-check` fail and name the package, and removing it makes the check
-  pass;
+  pass. An API dependency on server and a workers dependency on API also fail.
+  Restore the original Cabal files before building again.
+- The smoke workflow renders, the bootstrap fixture plan resolves, and with the local
+  test PostgreSQL running `nix develop -c just fixture-with` prints `ready` and releases
+  its clone. Keep the marker fixture out of migrations.
 - `okf validate` reports no findings for both bundles, and `mori validate` passes;
 - `git status` is clean and `seihou status` reports no conflicts.
 
@@ -356,11 +437,10 @@ tooling works.
 and never overwritten, and a conflict blocks the run. If the first `nix develop` starts
 building a compiler, `flake.lock` was untracked; stage it and enter the shell again. Never
 run a bare `nix flake update`. If the cohort does not resolve at the chosen `index-state`,
-move the timestamp and not the bounds, and record why in ADR-1. `okf profile init --write`
-refuses nothing on a second run but rewrites the descriptor; check `git diff` afterwards. To
-undo Milestone 1, `git reset --hard` to the commit before it and remove the generated
-directories; nothing outside the repository changes except the Nix store and the local `db/`
-directory.
+move the timestamp and not the bounds, and record why in the cohort decision. Inspect the preview
+before reapplying
+any profile. To undo a committed seed, revert its specific commit after checking the
+working tree. Preserve unrelated work and the existing repository metadata.
 
 
 ## Interfaces and Dependencies
@@ -377,8 +457,8 @@ This plan has no prerequisite. It produces, for every later plan:
 - `justfile` recipes `build`, `test`, `format`, `create-database`, `keiro-tool`,
   `keiro-check`, `keiro-scaffold`, `keiro-diff`, `keiro-conformance`, `openapi`,
   `openapi-check`, `ports-boundary-check`, `okf-check`, and `check`;
-- `docs/adr/` with ADR-1 and ADR-2, and `docs/friction-log/`;
-- the pinned cohort recorded in ADR-1.
+- `docs/adr/` with the context, cohort and ports decisions, and `docs/friction-log/`;
+- the pinned cohort recorded in the cohort decision.
 
 Later plans add dependencies inside this cohort. Only this plan, or an ADR that supersedes
-ADR-1, changes the `index-state`.
+the cohort decision, changes the `index-state`.

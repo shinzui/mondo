@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-16T05:48:34Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:46:29Z
+      verdict: "changes-requested"
+      note: "Bind bulk retries to the full request and prevent disclosure of voluntary non-participation through issuance or facts."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-16T09:56:45Z
+      mode: "update"
+      note: "Define batch recovery, live credential checks, timer ownership and voluntary disclosure tests."
 ---
 
 # Issue invitations and links to a fixed audience
@@ -46,7 +58,7 @@ No one can answer yet. This plan produces the invitation that a response is open
       the same response.
 - [ ] M4: The timer worker runs in `mondo-worker`, a passed deadline expires an invitation,
       and closing an instrument expires its outstanding invitations.
-- [ ] M5: The my-invitations query, the three facts, the routes, and the `invitations` Hurl
+- [ ] M5: The my-invitations query, the three fact types, the routes, and the `invitations` Hurl
       suite are complete.
 
 
@@ -72,9 +84,8 @@ No one can answer yet. This plan produces the invitation that a response is open
   Date: 2026-12-16
 
 - Decision: A link is a token of 32 random bytes, shown once. Mondo stores its SHA-256
-  digest. The API takes the token in a request header and never in a URL. The operator may
-  configure a URL template, and the issue response then also returns the template with the
-  token filled in.
+  digest. The API takes the token in a request header. Keep it out of URLs, receipts,
+  diagnostic output and traces.
   Rationale: The specification requires a digest and not the link. A token in a URL path
   reaches access logs and trace attributes. Mondo serves no form in this initiative, so the
   page a link opens belongs to whoever hosts it.
@@ -105,12 +116,22 @@ No one can answer yet. This plan produces the invitation that a response is open
   Date: 2026-12-16
 
 
+Revision 2026-12-16 following the modeling review. Keep eligibility and credentials
+on Invitation. Only a response can start or be submitted, so remove the commands
+that copied its history here. Move the submission race test to EP-5.
+
+Revision 2026-12-16. Define the bulk retry boundary, atomic credential rotation,
+voluntary disclosure limits and an erasable timer lookup.
+
 ## Outcomes & Retrospective
 
 (To be filled during and after implementation.)
 
 
 ## Context and Orientation
+
+See the [bounded-context decision](../adr/mondo-bounded-context.md).
+An invitation owns the credential and pinned revision for one respondent.
 
 The repository root is the working directory for every command. This plan is the fourth
 child of
@@ -124,13 +145,13 @@ aggregate with drafts, numbered immutable revisions, settings, and the states dr
 and closed; the tables `mondo.instruments`, `mondo.instrument_drafts`, `mondo.revisions`,
 `mondo.instrument_state`, and `mondo.command_receipts`; and these pieces this plan uses:
 
-- `mondo.instrument_state`, one row per instrument, written in the transaction of every
-  instrument command. Its columns include `state`, `current_revision`, `identity_policy`, and
+- `mondo.instrument_state`, one row per instrument, maintained inline on admission changes. Its
+  columns include `state`, `current_revision`, `identity_policy`, and
   `default_deadline`.
 - `Mondo.Subject`, `Mondo.Authorization`, `Mondo.Receipt`, `Mondo.Server.Seam`,
   `Mondo.Api.Problem`, and `Mondo.Api.Auth`: the caller, the permission check, the request
   receipt seam, the problem type, and the `Authenticated` route marker.
-- The fact contract `mondo.v1` in `domain/mondo/contract.keiro`, the producer
+- The fact contract for channel `mondo.v1` in `domain/mondo/contract.keiro`, the producer
   `Mondo.Integration.Producer`, and the outbox worker that delivers to the webhook.
 - `Mondo.Workers.Registry`, where workers are registered, and `scripts/http-conformance`.
 
@@ -144,7 +165,11 @@ govern this plan. Terms:
   hold.
 - An **audience** is the list of subjects the caller supplies. It is fixed when the
   invitations are issued.
-- An invitation's **state** is asked, started, submitted, declined, revoked, or expired.
+- An invitation's **state** is `issued`, `declined`, `revoked` or `expired`.
+  Issued means the invitation has no recorded ending. An **outstanding** invitation
+  is issued and either unused or associated with an unfinished, available response.
+  EP-5 adds that response check. Opening, answering and extending also require an
+  open instrument and a deadline that has yet to pass, if one is set.
 - A **durable timer** is a row that the runtime turns into a call at or after a set time,
   surviving restarts.
 - A **precondition** is a check inside the transaction that appends an event; it can cancel
@@ -155,8 +180,7 @@ Confirm each against the pinned release.
 
 - `Keiro.Timer` exports `scheduleTimerTx`, `scheduleTimerOnceTx`, and `cancelTimerTx`, which
   run inside a transaction, and `runTimerWorker`, which polls for due timers. The guide is
-  `docs/user/process-managers-and-timers.md` in `mori://shinzui/keiro`; no document URI is
-  registered for it yet.
+  `mori://shinzui/keiro/okf/user-documentation/concepts/DOC-17`.
 - `Keiro.Projection.runDomainCommandWithCatalogProjectionsGuarded` runs a command, its inline
   projections, and a precondition in one transaction. A unique-constraint violation raised
   in that transaction surfaces as a store error; Shiori's
@@ -165,9 +189,12 @@ Confirm each against the pinned release.
 
 Standards to read, resolved with `mori path <uri>`:
 `mori://shinzui/keiro-runtime-patterns/docs/architecture-domain-design`,
-`.../docs/keiro-identifier-domains`, `.../docs/messaging-process-managers`,
-`.../docs/keiro-dead-timer-resume`, `.../docs/kiroku-transactions-and-projections`,
-`.../docs/messaging-kiroku-subscriptions`, `.../docs/messaging-outbox`, and
+`mori://shinzui/keiro-runtime-patterns/docs/keiro-identifier-domains`,
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-process-managers`,
+`mori://shinzui/keiro-runtime-patterns/docs/keiro-dead-timer-resume`,
+`mori://shinzui/keiro-runtime-patterns/docs/kiroku-transactions-and-projections`,
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-kiroku-subscriptions`,
+`mori://shinzui/keiro-runtime-patterns/docs/messaging-outbox`, and
 `mori://shinzui/haskell-jitsurei/docs/api-relay-pagination`.
 
 ADRs in `docs/adr/` when this plan starts cover the cohort pin, the ports boundary, caller
@@ -188,9 +215,11 @@ and commit on the current branch.
 
 **Milestone 1: the aggregate.** Add the member `domain/mondo/invitation.keiro` and register
 it in `domain/mondo.keiro-workspace`. Declare `InvitationId` with prefix `invitation` in
-`shared.keiro`. The aggregate `Invitation` has the states `Missing`, `Asked`, `Started`,
-`Submitted`, `Declined`, `Revoked`, and `Expired`, and registers for the deadline and the
-number of the active link. Its commands, each with an event that copies its fields:
+`shared.keiro`. The aggregate `Invitation` has the states `Missing`, `Issued`,
+`Declined`, `Revoked`, and `Expired`, and registers for the deadline and the
+last issued link number and a separate active flag. Disable snapshots so erasing
+an invitation removes its subject and recipient details. Its commands, each with an event that
+copies its fields:
 
 - `InviteSubject`: invitation, instrument, revision, identity policy, whether the instrument
   is voluntary, subject, subject kind, optional deadline, issuer, time.
@@ -198,16 +227,23 @@ number of the active link. Its commands, each with an event that copies its fiel
   an opaque text of at most 256 characters that the issuer chooses and Mondo never
   interprets.
 - `IssueLink`: link number, digest, expiry, issuer, time. Accepted only for a link holder's
-  invitation in the state asked or started. The number must be the active number plus one.
+  outstanding invitation before the deadline while the instrument is open. Increment the last issued number even after revocation.
+  Rotation invalidates the
+  earlier credential in the same transaction.
 - `RevokeLink`, `RevokeInvitation`, and `ExtendDeadline`. An extension must be later than the
-  current deadline.
-- `DeclineInvitation`, from asked or started.
-- `ExpireInvitation`, carrying the deadline it was scheduled for. It is a no-op unless that
-  equals the current deadline and the state is asked or started.
-- `ExpireInvitationOnClose`, a no-op unless the state is asked or started.
-- `RecordStarted`, which moves asked to started, and `RecordSubmitted`, which moves asked or
-  started to submitted. Each carries only the invitation and a time. `docs/plans/5-collect-responses-along-condition-paths.md` issues
-  them.
+  current deadline. Permit extension only before expiry on an outstanding invitation
+  while the instrument is open. Validate the effective deadline at append. Revoking a
+  credential only disables that credential, including after submission. Revoking an
+  outstanding invitation ends eligibility. EP-5 expires its unfinished response.
+- `DeclineInvitation` ends an outstanding invitation for its respondent.
+- `ExpireInvitation` carries the scheduled deadline. It does nothing unless the
+  invitation is outstanding, the deadline still matches and it has passed.
+- `ExpireInvitationOnClose` expires only outstanding invitations of a closed instrument.
+
+Both invite commands move `Missing` to `Issued`. The only subsequent state change is
+one ending. Changes to credentials and deadlines preserve the invitation state.
+Keep the outstanding check in `Mondo.Invitation.Precondition` in the append transaction.
+No response command writes to this stream.
 
 Declare the operations that route each command to the stream named by the invitation
 identifier. Scaffold, paste the Cabal fragment, and cover every transition in the domain
@@ -216,42 +252,65 @@ harness, including each no-op.
 **Milestone 2: issuing to an audience.** Add a migration for `mondo.invitation_identity`:
 invitation (primary key), instrument, subject and subject kind (null for a link holder),
 recipient reference (null unless given), revision, state, deadline, and updated at. Add a
-unique index on instrument and subject where the subject is not null, and one on instrument
+unique index on instrument, subject kind and opaque reference for subjects, and one on instrument
 and recipient reference where that is not null. An inline projection writes this row in the
 transaction of every invitation command.
 
 The precondition for both invite commands reads the instrument's row in
 `mondo.instrument_state` with `FOR SHARE` and refuses with `instrument_not_open` unless the
 state is open. The handler takes the revision, the identity policy, the voluntary flag, and
-the default deadline from that row; if the revision in the command no longer equals the row's, the precondition
-refuses and the handler reads again. Because closing an instrument updates the same row, no
+the default deadline from that row. Recheck every copied value at append, including
+the effective deadline when it was defaulted. On mismatch reread and retry with a
+bounded budget. Because closing an instrument updates the same row, no
 invitation can be created after a close commits. Put the preconditions of all invitation
-commands in one module, `mondo-core/src/Mondo/Invitation/Precondition.hs`; `docs/plans/5-collect-responses-along-condition-paths.md`
-extends the ones that end an invitation.
+commands in one module, `mondo-core/src/Mondo/Invitation/Precondition.hs`;
+`docs/plans/5-collect-responses-along-condition-paths.md`
+extends every check that requires an outstanding invitation.
 
 Add `Mondo.Invitation.Api` and `Mondo.Invitation.Handler`. `POST /instruments/{id}/invitations`
 takes a list of subjects, each with a kind, and an optional deadline. It refuses a list
-longer than the configured limit, 1,000 by default, with `413 audience_too_large`. For each
-subject it first looks for an existing row; if none, it mints an identifier and runs
-`InviteSubject` through the seam under a key derived from the request's key and the subject.
-A unique violation means a concurrent call won; read the row and report that invitation. The
-answer lists every subject with its invitation, its state, and whether it was created by
-this call. A retry of an interrupted call completes what was left.
+longer than the configured limit, 1,000 by default, with `413 audience_too_large`. Require a
+canonical duplicate-free list.
+Bind the parent receipt to operation, owner, instrument, complete audience and deadline
+before processing any member. Use the existing receipt table with child rows keyed by
+parent and member identity. Persist resumable progress and creation dispositions with
+each accepted append. An interrupted request with the same key can resume pending
+members. Changing the list or deadline returns 409 before any further write. Lock the
+winning subject reservation at issuance. On a uniqueness loss verify the existing row.
+Do not translate other store failures into success.
+
+This is a fixed list, with one decision per invitation. A publication between members
+can change the pinned revision for later members. Closing stops remaining members.
+Report each existing or newly issued invitation and unissued members explicitly.
+Never imply all-or-nothing issuance. On voluntary instruments omit state on both
+new and duplicate issuance, including replay. Store no raw audience in a receipt.
+Index receipt dependencies by invitation so erasure can invalidate a whole affected
+batch without replaying the removed member.
 
 **Milestone 3: links.** Add a migration for `mondo.invitation_links`: digest (`bytea`,
 primary key), invitation, link number, expires at, and revoked at. An inline projection
-writes it from `LinkIssued`, `LinkRevoked`, and from any event that ends the invitation.
+writes it from `LinkIssued`, `LinkRevoked`, and from revocation, decline and expiry of the
+invitation. Submission alone
+preserves an unexpired credential. Enforce one active link per invitation. For the
+initial issue, include digest, number 1 and expiry in `InviteLinkHolder` and create
+both rows in that append. Use `IssueLink` only for replacement. A duplicate recipient
+reference returns the existing invitation without authorizing a fresh credential.
+Without a recipient reference each fresh intent defines a separate link holder.
 
 Add `Mondo.Invitation.Link` in `mondo-core`: `newLinkToken`, which draws 32 bytes from the
 operating system's generator and encodes them as base64url without padding;
 `linkDigest`; and `resolveLink`, which looks a digest up and returns the invitation only when
-the link is not revoked, its expiry is in the future, and the invitation's state is asked,
-started, or submitted. A submitted invitation still resolves so that a link holder can read
-back what they submitted, and later withdraw it, until the link expires. Every other outcome
+the active digest matches, the link is unrevoked and unexpired and the invitation
+is issued. This authenticates a credential. Each operation separately checks access.
+EP-5 permits an existing valid link to read a submitted response even after close
+or the invitation deadline. EP-7 also permits withdrawal until the link expires or
+is revoked, subject to removal and retention. Every other resolution outcome
 is one value, `LinkRefused`, with no reason attached.
 
-In `mondo-api` add `Mondo.Api.Link`, a route marker like `Authenticated` that reads the token
-from the header `Mondo-Link` and resolves it. `LinkRefused`, a missing header, and a
+Define the `Mondo-Link` marker in `Mondo.Invitation.Api`. Read and resolve the
+token in the server. For outstanding invitations check close and deadline even if
+the worker is behind. Recheck the active generation, digest and time on each authorized
+write and before a receipt or read is returned. `LinkRefused`, a missing header, and a
 malformed token all produce `404 link_not_found` from one code path with one body.
 
 Routes: `POST /instruments/{id}/link-invitations` creates a link holder's invitation and its
@@ -260,42 +319,56 @@ and revokes the active link; `POST /invitations/{id}/links/{number}/revoke`;
 `POST /invitations/{id}/revoke`; and `PUT /invitations/{id}/deadline`. The owner needs the
 `Ask` permission for each. A link's expiry defaults to the invitation's deadline, or to a
 configured lifetime of 30 days when there is none, and may not exceed a configured maximum of
-180 days. Add the settings for both lifetimes and for the optional URL template.
+180 days. Add the settings for both lifetimes.
 
 For the link holder: `GET /link/invitation` returns the invitation, the instrument's title,
 and the deadline, and `POST /link/decline` declines it. For a subject:
 `POST /my/invitations/{id}/decline`.
 
 The receipt for a link issue stores the invitation and the link number and never the token
-or the digest. Add a test that searches the server's log output and the recorded spans of a
+or the digest. A link holder's decline is already scoped to this invitation.
+Never return a credential to a concurrent twin. Add a test that searches the server's log output
+and the recorded spans of a
 full link exchange for the token and finds nothing.
+Document the audience cap in OpenAPI for the bounded batch result.
 
-**Milestone 4: deadlines.** Add `Mondo.Workers.Timers` in `mondo-workers`: a registry from a
-timer kind to a handler, and the worker that runs `runTimerWorker` over it. Register it in
-`Mondo.Workers.Registry`. Add the kind `invitation-deadline`, whose payload is the invitation
-and the deadline and whose handler issues `ExpireInvitation`.
+**Milestone 4: deadlines.** Compose timer handlers and `runTimerWorker` in
+`Mondo.Workers.Registry`. Keep invitation behavior in `Mondo.Invitation.Worker`.
+For `invitation-deadline` store the invitation and expected deadline in a new
+`mondo.timer_targets` row. Give Keiro an opaque timer identity with no respondent,
+invitation or response in framework fields. Resolve that identity at firing. Missing
+targets and stale deadlines do nothing. Prove that cancellation through the runtime
+and deletion of the Mondo mapping leave no target reference even for a fired timer.
+Keep the mapping until a successful or obsolete decision can be retried safely.
 
 Schedule the timer in the transaction of the command that sets a deadline: both invite
 commands and `ExtendDeadline`. An extension schedules a new timer and leaves the old one to
 fire as a no-op.
 
-Add `Mondo.Invitation.Worker`, a subscription over `InstrumentClosed`. For that instrument it
-reads from `mondo.invitation_identity` every invitation in the state asked or started and
-issues `ExpireInvitationOnClose` to each. It is safe to run again, because the command is a
-no-op for an invitation that has already ended.
+Add a subscription in `Mondo.Invitation.Worker` over `InstrumentClosed`. For that instrument it
+selects issued candidates from `mondo.invitation_identity` and issues
+`ExpireInvitationOnClose` to each. Recheck outstanding status at append. Repeating
+the scan or encountering a completed response in EP-5 is harmless.
 
 **Milestone 5: query, facts, and proof.** Add the table `mondo.invitations` as a subscription
 read model declared in `domain/mondo/read-side.keiro`: invitation, instrument, subject,
-state, deadline, issued at, and the times of each later state. `GET /my/invitations` returns
+invitation state, deadline, issued at and any ending time. EP-5 adds participation
+to the read without changing this table. `GET /my/invitations` returns
 the caller's invitations with the instrument's title, newest first, paginated as
-`mori://shinzui/haskell-jitsurei/docs/api-relay-pagination` describes.
+`mori://shinzui/haskell-jitsurei/docs/api-relay-pagination` describes. Reuse
+the revision list's Relay contract. Order by issuance time and unique invitation id,
+test the 400 `RelayPageError` and walk ties in both directions with conformance.
 
-Add `invitation.issued`, `invitation.revoked`, and `invitation.expired` to the contract and
-to the producer. Each carries the instrument, the invitation, the revision, and the
-deadline. It names the subject only when the invitation's identity policy is attributed, and
-`invitation.expired` names no subject on a voluntary instrument, where not answering is
-reported for no individual. A fact never carries a token, a digest, or a recipient
-reference.
+Extend the contract and producer for `invitation.issued`, `invitation.revoked`
+and `invitation.expired`. Map the DSL names `InvitationIssued`,
+`InvitationRevoked` and `InvitationExpired` to those wire names. Include instrument,
+revision, invitation and applicable deadline, with the subject only for attributed
+subjects. For a voluntary expiry omit the subject, invitation, deadline and all joinable
+participant references, including correlation metadata. Check the payload against
+earlier issuance facts. Withhold individual non-participation on every owner surface
+including duplicate invites, command outcomes and expired or declined cases. Return a
+uniform acknowledgement for owner commands whose response would expose that state.
+No fact contains a token, digest, recipient reference, answer or group count.
 
 Regenerate `docs/openapi.json`, extend `mondo-client`, add `tests/api/invitations.hurl` as
 the suite `invitations`, and write the two ADRs.
@@ -333,7 +406,7 @@ curl -s -X POST http://127.0.0.1:8080/instruments/$INSTRUMENT/link-invitations \
 ```
 
 ```text
-{"invitationId":"invitation_01...","state":"asked","link":{"number":1,"token":"q3Zk...","expiresAt":"2027-01-15T00:00:00Z"}}
+{"invitationId":"invitation_01...","invitationState":"issued","link":{"number":1,"token":"q3Zk...","expiresAt":"2027-01-15T00:00:00Z"}}
 ```
 
 Repeating that command answers with the same invitation and `"token":null`. Then:
@@ -377,9 +450,17 @@ And these, outside the suite:
   One invitation stream exists afterwards.
 - A workers test issues an invitation with a deadline two seconds ahead and observes the
   state expired, with one `invitation.expired` fact, without any further request. Extending
-  the deadline before it passes leaves the invitation asked when the first timer fires.
-- A workers test closes an instrument with one asked, one started, and one submitted
-  invitation. The first two expire and the third is unchanged.
+  the deadline before it passes leaves the invitation issued when the first timer fires.
+- Close an instrument with an issued and a declined invitation. Only the first
+  expires. Repeat the scan and verify a single expiry fact. EP-5 repeats with
+  unfinished and submitted responses.
+- Interrupt a batch after one member, change the audience under the same key and
+  verify 409. Resume the original after a publication, then race close against the last
+  member. Verify each pinned revision, every disposition and one fact per new invitation.
+- Race link issue and replacement. Lose the initial reply and retry. One active
+  credential survives, no retry reveals it and an old generation cannot authorize a write.
+- Replay issuance and match facts against a voluntary audience. No individual decline
+  or expiry appears through an invitation id, status, deadline or subject.
 - The log and span test of Milestone 3 finds no token.
 - A fact for an invitation contains no token, no digest, and no recipient reference.
 
@@ -398,18 +479,24 @@ replacement; the lost one is revoked by that.
 
 ## Interfaces and Dependencies
 
-Prerequisite: `docs/plans/3-model-instruments-questions-and-immutable-revisions.md` is Complete. No new library is needed beyond `crypton`, which
-is already a dependency.
+Prerequisite: `docs/plans/3-model-instruments-questions-and-immutable-revisions.md` is Complete.
+Reuse the verified crypto and pagination libraries.
 
 What later plans depend on:
 
-- The `Invitation` aggregate, and in particular `RecordStarted`, `RecordSubmitted`, and the
-  events `InvitationRevoked`, `InvitationDeclined`, `InvitationExpired`, and the event of
-  `ExpireInvitationOnClose`, which the worker of `docs/plans/5-collect-responses-along-condition-paths.md` reacts to.
-- `mondo.invitation_identity`, written in each invitation command's transaction. `docs/plans/5-collect-responses-along-condition-paths.md` reads its state, revision, deadline, and respondent inside its own transactions. `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` reads it to find a person's invitations and deletes from it.
-- `mondo.invitation_links` and `mondo.invitations`. `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` deletes from both.
-- `Mondo.Api.Link`, the route marker that turns a `Mondo-Link` header into an invitation, and
+- The `Invitation` aggregate and its ending events `InvitationRevoked`,
+  `InvitationDeclined`, `InvitationExpired` and the event of `ExpireInvitationOnClose`.
+  The EP-5 worker uses these to expire unfinished responses.
+- `mondo.invitation_identity`, written in each invitation command's transaction.
+  `docs/plans/5-collect-responses-along-condition-paths.md` reads its state, revision, deadline,
+  and respondent inside its own transactions.
+  `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` reads it to find a
+  person's invitations and deletes from it.
+- `mondo.invitation_links` and `mondo.invitations`.
+  `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` deletes from both.
+- The link marker in `Mondo.Invitation.Api`, its server resolver, and
   `Mondo.Invitation.Link.resolveLink`.
 - `Mondo.Invitation.Precondition`, which `docs/plans/5-collect-responses-along-condition-paths.md` extends.
-- `Mondo.Workers.Timers`, the timer registry. `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` adds kinds to it.
+- `Mondo.Workers.Registry` and `mondo.timer_targets` for timers.
+  `docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md` adds kinds to it.
 - The route prefixes `/my/` for a subject's own resources and `/link/` for a link holder's.
