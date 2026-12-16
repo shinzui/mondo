@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+out=${1:?}
+scratch=${2:?}
+server_pid=
+worker_pid=
+collector_pid=
+stop_server() {
+  if [[ -n "$server_pid" ]]; then
+    kill -TERM "$server_pid" 2>/dev/null || true
+    wait "$server_pid"
+    server_pid=
+  fi
+}
+stop_worker() {
+  if [[ -n "$worker_pid" ]]; then
+    kill -TERM "$worker_pid" 2>/dev/null || true
+    wait "$worker_pid"
+    worker_pid=
+  fi
+}
+cleanup() {
+  stop_worker || true
+  stop_server || true
+  if [[ -n "$collector_pid" ]]; then
+    kill -TERM "$collector_pid" 2>/dev/null || true
+    wait "$collector_pid" || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export MONDO_OWNER_TOKEN MONDO_OTHER_TOKEN MONDO_API_TOKEN_FILE MONDO_HTTP_PORT
+export MONDO_AGENT_OWNER_TOKEN MONDO_AGENT_OTHER_TOKEN
+export MONDO_RECEIPT_FINGERPRINT_KEY MONDO_RECEIPT_HOURS=2 MONDO_LIMIT_REQUEST_BYTES=4096 MONDO_QUERY_WAIT_MS=2000
+python3 tests/api/trace-collector.py "$out" &
+collector_pid=$!
+for attempt in {1..100}; do
+  if [[ -s "$out/otlp-port" ]]; then break; fi
+  kill -0 "$collector_pid"
+  sleep 0.05
+done
+telemetry=(env OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none
+  OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf OTEL_EXPORTER_OTLP_COMPRESSION=none
+  "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:$(cat "$out/otlp-port")")
+MONDO_OWNER_TOKEN=$(openssl rand -hex 32)
+MONDO_OTHER_TOKEN=$(openssl rand -hex 32)
+MONDO_AGENT_OWNER_TOKEN=$(openssl rand -hex 32)
+MONDO_AGENT_OTHER_TOKEN=$(openssl rand -hex 32)
+MONDO_RECEIPT_FINGERPRINT_KEY=$(openssl rand -hex 32)
+MONDO_API_TOKEN_FILE="$scratch/api-tokens.json"
+sha256() { openssl dgst -sha256 -r | cut -d ' ' -f 1; }
+jq -n --arg owner "$(printf '%s' "$MONDO_OWNER_TOKEN" | sha256)" --arg other "$(printf '%s' "$MONDO_OTHER_TOKEN" | sha256)" \
+  --arg agent_owner "$(printf '%s' "$MONDO_AGENT_OWNER_TOKEN" | sha256)" --arg agent_other "$(printf '%s' "$MONDO_AGENT_OTHER_TOKEN" | sha256)" '
+  [
+    {sha256: $owner, subject: "owner", kind: "person"}, {sha256: $other, subject: "other", kind: "person"},
+    {sha256: $agent_owner, subject: "agent", kind: "agent", actsFor: "owner"},
+    {sha256: $agent_other, subject: "agent", kind: "agent", actsFor: "other", operator: true}
+  ]
+' > "$MONDO_API_TOKEN_FILE"
+MONDO_HTTP_PORT=$(python3 -c 'import socket; sock = socket.socket(); sock.bind(("127.0.0.1", 0)); print(sock.getsockname()[1])')
+export MONDO_BASE_URL="http://127.0.0.1:$MONDO_HTTP_PORT"
+
+"$MONDO_MIGRATE_BIN" plan --json > "$out/migration-plan.json"
+"$MONDO_MIGRATE_BIN" verify --json > "$out/verified.json"
+start_server() {
+  "${telemetry[@]}" OTEL_EXPORTER_OTLP_HEADERS=x-test-process=server "$MONDO_SERVER_BIN" >> "$out/server.log" 2>&1 &
+  server_pid=$!
+  printf '%s\n' "$server_pid" > "$out/server.pid"
+  for attempt in {1..100}; do
+    if curl --fail --silent --max-time 1 "$MONDO_BASE_URL/health/ready" > "$out/ready.json"; then break; fi
+    kill -0 "$server_pid"
+    sleep 0.1
+  done
+  jq -e '.status == "ok"' "$out/ready.json" >/dev/null
+}
+start_server
+
+python3 tests/api/instrument-acceptance.py before-worker
+start_worker() {
+  "${telemetry[@]}" OTEL_EXPORTER_OTLP_HEADERS=x-test-process=worker "$MONDO_WORKER_BIN" >> "$out/worker.log" 2>&1 &
+  worker_pid=$!
+  printf '%s\n' "$worker_pid" > "$out/worker.pid"
+}
+start_worker
+python3 tests/api/instrument-acceptance.py after-worker
+
+workbench=(hurl-workbench --workspace hurl-workbench.dhall)
+"${workbench[@]}" test suite smoke --variable base_url="$MONDO_BASE_URL"
+"${workbench[@]}" test suite instruments --allow-mutating --variable base_url="$MONDO_BASE_URL" \
+  --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN
+"$MONDO_CLIENT_TEST_BIN"
+
+stop_server
+export MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS="$MONDO_RECEIPT_FINGERPRINT_KEY"
+MONDO_RECEIPT_FINGERPRINT_KEY=$(openssl rand -hex 32)
+start_server
+"$MONDO_CLIENT_TEST_BIN"
+
+stop_worker
+python3 tests/api/instrument-acceptance.py rewind-worker
+start_worker
+python3 tests/api/instrument-acceptance.py after-restart
+stop_worker
+stop_server
+python3 - "$out" <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+
+output = Path(sys.argv[1])
+trace_id = bytes.fromhex("4234567890abcdef1234567890abcdef")
+server = (output / "server.otlp").read_bytes()
+worker = (output / "worker.otlp").read_bytes()
+probe = (output / "server.log").read_text().splitlines()
+records = [json.loads(line) for line in probe if line.startswith("{")]
+assert sum(row["status"] == 201 and row["method"] == "POST" for row in records) >= 50
+assert {row["route"] for row in records} <= {"/instruments", "/instruments/{instrumentId}", "<unmatched>"}
+assert b"POST /instruments" in server and trace_id in server
+assert b"mondo-instrument-projection" in worker and b"process" in worker
+# An OTLP Span.Link encodes its trace ID as field 1 and span ID as field 2.
+# The HTTP request's trace ID belongs only to the link on the worker export.
+match = worker.index(b"\x0a\x10" + trace_id + b"\x12\x08")
+span_id = worker[match + 20 : match + 28]
+assert span_id in server and span_id != bytes(8)
+for value in ("Workshop", "Recruiting", "hidden-marker", "noncanonical", "/unknown"):
+    assert value.encode() not in server + worker
+for name in ("MONDO_OWNER_TOKEN", "MONDO_OTHER_TOKEN", "MONDO_RECEIPT_FINGERPRINT_KEY", "MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS"):
+    assert os.environ[name].encode() not in server + worker + "\n".join(probe).encode()
+PY
+printf '%s\n' 'HTTP, receipt, and worker acceptance passed.'

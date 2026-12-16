@@ -445,7 +445,11 @@ below.
 
 ## Progress
 
-EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 verified the Instrument aggregate, migrations, and runtime startup. The HTTP and subscription slices remain in progress.
+EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 verified the
+Instrument draft slice through the HTTP service, PostgreSQL and the projection
+worker with explicit test settings. The proposed retry window and payload limits
+are under owner review. EP-3 starts after EP-2 closes and after review of the
+Instrument lifecycle decisions.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 

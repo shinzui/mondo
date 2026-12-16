@@ -1,17 +1,40 @@
+{-# OPTIONS_GHC -Wno-orphans #-}
+
 module Mondo.Api.OpenApi (openApi) where
 
-import Control.Lens (ix, (%~), (&), (.~), (?~))
-import Data.OpenApi (OpenApi, OpenApiType (..), OpenApiTypeValue (..), Referenced (..), anyOf, components, info, properties, required, schemas, title, type_, version)
+import Control.Lens (at, ix, (%~), (&), (.~), (?~))
+import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
+import Data.OpenApi
+import Data.OpenApi qualified as OpenApi
 import Data.Proxy (Proxy (..))
 import Mondo.Api (ServiceApi)
-import Servant.API (NamedRoutes)
-import Servant.OpenApi (toOpenApi)
+import Mondo.Api.Auth (Authenticated)
+import Mondo.Api.Problem (Problem)
+import Servant.API (NamedRoutes, (:>))
+import Servant.OpenApi (HasOpenApi (..))
+
+instance (HasOpenApi api) => HasOpenApi (Authenticated :> api) where
+  toOpenApi _ =
+    toOpenApi (Proxy @api)
+      & components . securitySchemes
+        .~ SecurityDefinitions
+          (InsOrd.singleton "mondoToken" (SecurityScheme (SecuritySchemeHttp (HttpSchemeBearer Nothing)) (Just "Operator-provisioned bearer API token.")))
+      & allOperations . security .~ [SecurityRequirement (InsOrd.singleton "mondoToken" [])]
+      & allOperations . responses . default_
+        ?~ Inline
+          ( mempty
+              & description .~ "RFC 9457 problem details."
+              & content .~ InsOrd.singleton "application/problem+json" (mempty & schema ?~ Ref (Reference "Problem"))
+          )
+      & components . schemas . at "Problem" ?~ OpenApi.toSchema (Proxy @Problem)
 
 openApi :: OpenApi
 openApi =
   toOpenApi (Proxy @(NamedRoutes ServiceApi))
     & info . title .~ "mondo"
     & info . version .~ "0.1.0.0"
+    & paths . ix "/instruments" . post . traverse . operationId ?~ "createInstrument"
+    & paths . ix "/instruments/{instrumentId}" . get . traverse . operationId ?~ "getInstrument"
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
     -- derived property without copying the library contract or its schema.
     -- mori://shinzui/openapi-hs/packages/openapi-hs

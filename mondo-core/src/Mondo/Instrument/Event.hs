@@ -1,6 +1,7 @@
 module Mondo.Instrument.Event
   ( instrumentEventCodec,
     instrumentEventStream,
+    instrumentCategory,
     instrumentDomainCommandHandler,
     validateStoredInstrumentEvent,
     InstrumentEventStream,
@@ -28,7 +29,7 @@ import Mondo.Generated.Nominals
   )
 import Mondo.Instrument.Generated.Codec qualified as GeneratedCodec
 import Mondo.Instrument.Generated.Domain
-import Mondo.Instrument.Generated.EventStream (InstrumentEventStream, InstrumentEventStreamDef)
+import Mondo.Instrument.Generated.EventStream (InstrumentEventStream, InstrumentEventStreamDef, instrumentCategory)
 import Mondo.Instrument.Generated.EventStream qualified as Generated
 
 -- The DSL's generated history decoder keeps a legacy admission path. This

@@ -3,9 +3,25 @@ let Schema = https://raw.githubusercontent.com/shinzui/hurl-workbench/a29d26ad5e
 
 in Schema.Workspace::{
   , schemaVersion = Schema.schemaVersion
-  , parameters = [ Schema.Parameter::{ name = "base_url", defaultValue = Some "http://127.0.0.1:8080" } ]
-  , fragments = [ Schema.Fragment::{ name = "health", path = "tests/api/health.hurl" } ]
-  , workflows = [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] } ]
-  , recipes = [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly } ]
-  , suites = [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True } ]
+  , parameters =
+    [ Schema.Parameter::{ name = "base_url", defaultValue = Some "http://127.0.0.1:8080" }
+    , Schema.Parameter::{ name = "owner_token", kind = Schema.ParameterKind.Secret }
+    , Schema.Parameter::{ name = "other_token", kind = Schema.ParameterKind.Secret }
+    ]
+  , fragments =
+    [ Schema.Fragment::{ name = "health", path = "tests/api/health.hurl" }
+    , Schema.Fragment::{ name = "instruments", path = "tests/api/instruments.hurl" }
+    ]
+  , workflows =
+    [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
+    , Schema.Workflow::{ name = "instruments", fragments = [ "instruments" ], parameters = [ "base_url", "owner_token", "other_token" ] }
+    ]
+  , recipes =
+    [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
+    , Schema.Recipe::{ name = "instruments", workflow = "instruments", safety = Schema.Safety.Mutating }
+    ]
+  , suites =
+    [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
+    , Schema.Suite::{ name = "instruments", runs = [ Schema.RunReference.Recipe "instruments" ], failFast = True }
+    ]
 }

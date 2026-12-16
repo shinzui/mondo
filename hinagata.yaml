@@ -1,3 +1,6 @@
-# Hook-free plumbing fixture. Add real migration/verification hooks in the blueprint.
 project:
   id: mondo
+migration:
+  deadline_ms: "120000"
+verification:
+  deadline_ms: "120000"

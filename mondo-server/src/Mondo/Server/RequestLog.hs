@@ -1,0 +1,71 @@
+module Mondo.Server.RequestLog (observeRequests) where
+
+import Control.Exception (bracket)
+import Control.Monad (when)
+import Data.Aeson (encode, object, (.=))
+import Data.ByteString qualified as Bytes
+import Data.ByteString.Lazy qualified as Lazy
+import Data.Text (Text)
+import Data.Text.Encoding qualified as Text
+import Data.Text.Encoding.Error (lenientDecode)
+import GHC.Clock (getMonotonicTimeNSec)
+import Network.HTTP.Types (statusCode)
+import Network.Wai (Middleware, Request, pathInfo, requestHeaders, requestMethod, responseStatus)
+import OpenTelemetry.Context.ThreadLocal (attachContext, detachContext, getContext)
+import OpenTelemetry.Propagator (extract, getGlobalTextMapPropagator, textMapFromList)
+import OpenTelemetry.Trace.Core qualified as Trace
+import OpenTelemetry.Trace.Id (Base (Base16), spanIdBaseEncodedText, traceIdBaseEncodedText)
+import System.IO (stdout)
+
+observeRequests :: Trace.Tracer -> Middleware
+observeRequests tracer app request reply =
+  case routeFor request of
+    Nothing -> app request reply
+    Just (method, route) ->
+      bracket propagatedContext detachContext $ \_ ->
+        Trace.inSpan'' tracer (method <> " " <> route) Trace.defaultSpanArguments {Trace.kind = Trace.Server} $ \requestSpan -> do
+          started <- getMonotonicTimeNSec
+          Trace.addAttribute requestSpan "http.request.method" method
+          Trace.addAttribute requestSpan "http.route" route
+          app request $ \response -> do
+            sent <- reply response
+            ended <- getMonotonicTimeNSec
+            context <- Trace.getSpanContext requestSpan
+            let status = statusCode (responseStatus response)
+            Trace.addAttribute requestSpan "http.response.status_code" status
+            when (status >= 500) (Trace.setStatus requestSpan (Trace.Error "HTTP response failed"))
+            Bytes.hPut stdout $
+              (<> "\n") . Lazy.toStrict . encode $
+                object
+                  [ "event" .= ("http_request" :: Text),
+                    "method" .= method,
+                    "route" .= route,
+                    "status" .= status,
+                    "duration_us" .= ((ended - started) `div` 1000),
+                    "trace_id" .= traceIdBaseEncodedText Base16 (Trace.traceId context),
+                    "span_id" .= spanIdBaseEncodedText Base16 (Trace.spanId context)
+                  ]
+            pure sent
+  where
+    propagatedContext = do
+      parent <- getContext
+      propagator <- getGlobalTextMapPropagator
+      let carrier = textMapFromList [(label, Text.decodeUtf8With lenientDecode value) | (label, header) <- [("traceparent", "traceparent"), ("tracestate", "tracestate")], Just value <- [lookup header (requestHeaders request)]]
+      extract propagator carrier parent >>= attachContext
+
+routeFor :: Request -> Maybe (Text, Text)
+routeFor request = case pathInfo request of
+  "health" : _ -> Nothing
+  ["instruments"] -> Just (method, "/instruments")
+  ["instruments", _] -> Just (method, "/instruments/{instrumentId}")
+  _ -> Just (method, "<unmatched>")
+  where
+    method = case requestMethod request of
+      "GET" -> "GET"
+      "POST" -> "POST"
+      "PUT" -> "PUT"
+      "PATCH" -> "PATCH"
+      "DELETE" -> "DELETE"
+      "HEAD" -> "HEAD"
+      "OPTIONS" -> "OPTIONS"
+      _ -> "OTHER"

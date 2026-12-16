@@ -37,16 +37,23 @@ library
   hs-source-dirs: src
   exposed-modules:
     Mondo.Api
+    Mondo.Api.Auth
     Mondo.Api.OpenApi
+    Mondo.Api.Problem
+    Mondo.Instrument.Api
 
   build-depends:
+    aeson >=2.2 && <2.4,
     base >=4.21 && <4.22,
+    http-media >=0.8 && <0.9,
     lens >=5.3 && <5.4,
     mondo-core ==0.1.0.0,
     openapi-hs >=5.0 && <5.1,
     servant >=0.20.2 && <0.21,
     servant-health >=0.1.0.0 && <0.2,
     servant-openapi-hs >=5.1 && <5.2,
+    sop-core >=0.5 && <0.6,
+    text >=2.1 && <2.2,
 
 executable mondo-openapi
   import: warnings, shared

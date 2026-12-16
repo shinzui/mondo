@@ -39,4 +39,21 @@ library
 
   build-depends:
     base >=4.21 && <4.22,
+    http-types >=0.12 && <0.13,
     mondo-api ==0.1.0.0,
+    servant-client >=0.20.3 && <0.21,
+    servant-client-core >=0.20.3 && <0.21,
+    text >=2.1 && <2.2,
+
+test-suite mondo-client-instrument
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: InstrumentClientTest.hs
+  build-depends:
+    base,
+    http-client >=0.7 && <0.8,
+    mondo-api,
+    mondo-client,
+    servant-client,
+    text,

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+uri() { jq -nr --arg value "$1" '$value | @uri'; }
+
+export DATABASE_URL="postgresql://$(uri "${PGUSER:?}")@$(uri "${PGHOST:?}"):${PGPORT:?}/$(uri "${PGDATABASE:?}")"
+unset PG_CONNECTION_STRING
+exec "$@"

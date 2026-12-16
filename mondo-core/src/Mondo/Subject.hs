@@ -3,12 +3,15 @@ module Mondo.Subject
     parseSubjectRef,
     subjectRefText,
     SubjectKind (..),
+    Caller (..),
+    callerOwner,
     subjectKindText,
     subjectRefBinding,
   )
 where
 
 import Data.Char (isPrint)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Keiro.Codec.Nominal (NominalBinding (..))
@@ -30,3 +33,16 @@ subjectRefText (SubjectRef raw) = raw
 -- through parseSubjectRef before they become command inputs.
 subjectRefBinding :: NominalBinding SubjectRef Text
 subjectRefBinding = NominalBinding subjectRefText SubjectRef
+
+-- The token adapter verifies the caller and supplies delegation independently
+-- of the command input. Authority can compare the resulting owner uniformly.
+data Caller = Caller
+  { subject :: !SubjectRef,
+    kind :: !SubjectKind,
+    delegatedOwner :: !(Maybe SubjectRef),
+    operator :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+callerOwner :: Caller -> SubjectRef
+callerOwner caller = fromMaybe caller.subject caller.delegatedOwner

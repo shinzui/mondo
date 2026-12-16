@@ -60,8 +60,10 @@ in  Schema.Project::{
     , packages =
       [ package "mondo-core" Schema.PackageType.Library
           [ released "haskell/aeson:aeson" ">=2.2 && <2.4"
+          , released "haskell/bytestring:bytestring" ">=0.12 && <0.13"
           , released "containers" ">=0.7 && <0.8"
           , released "contravariant" ">=1.5 && <1.6"
+          , released "kazu-yamamoto/crypton:crypton" ">=1.0 && <1.2"
           , released "directory" ">=1.3 && <1.4"
           , released "effectful/effectful:effectful-core" ">=2.7.1.1 && <2.8"
           , released "filepath" ">=1.5 && <1.6"
@@ -75,8 +77,10 @@ in  Schema.Project::{
           , released "shinzui/keiro:keiro-migrations" "^>=0.28.0.0"
           , released "shinzui/kiroku:kiroku-store" "^>=0.13.0.2"
           , released "ekmett/lens:lens" ">=5.3 && <5.4"
+          , released "MMZK1526/mmzk-typeid:mmzk-typeid" ">=0.6 && <0.8"
           , released "optparse-applicative" ">=0.18 && <0.20"
           , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
+          , released "jappeace/ram:ram" ">=0.22 && <0.23"
           , released "shinzui/settei:settei" "^>=0.3.0.0"
           , released "shinzui/settei:settei-env" "^>=0.3.0.0"
           , released "shinzui/settei:settei-kubernetes" "^>=0.3.0.0"
@@ -88,34 +92,60 @@ in  Schema.Project::{
       , package "mondo-api" Schema.PackageType.Library
           [ local "mondo-core"
           , released "ekmett/lens:lens" ">=5.3 && <5.4"
+          , released "http-media" ">=0.8 && <0.9"
           , released "haskell-servant/servant:servant" ">=0.20.2 && <0.21"
           , released "haskell/aeson:aeson" ">=2.2 && <2.4"
           , released "haskell/bytestring:bytestring" ">=0.12 && <0.13"
           , released "shinzui/openapi-hs:openapi-hs" ">=5.0 && <5.1"
           , released "shinzui/servant-health:servant-health" ">=0.1.0.0 && <0.2"
           , released "shinzui/servant-openapi-hs:servant-openapi-hs" ">=5.1 && <5.2"
+          , released "well-typed/generics-sop:sop-core" ">=0.5 && <0.6"
+          , released "text" ">=2.1 && <2.2"
           , testDependency "tasty" ">=1.4 && <1.6"
           , testDependency "tasty-hunit" ">=0.10 && <0.11"
           ]
       , package "mondo-server" Schema.PackageType.Application
           [ local "mondo-core"
           , local "mondo-api"
+          , released "haskell/aeson:aeson" ">=2.2 && <2.4"
+          , released "haskell/bytestring:bytestring" ">=0.12 && <0.13"
+          , released "case-insensitive" ">=1.2 && <1.3"
+          , released "containers" ">=0.7 && <0.8"
+          , released "kazu-yamamoto/crypton:crypton" ">=1.0 && <1.2"
+          , released "http-types" ">=0.12 && <0.13"
+          , released "iand675/hs-opentelemetry:hs-opentelemetry-api" ">=1.0 && <1.1"
+          , released "shinzui/keiro:keiro" "^>=0.28.0.0"
+          , released "shinzui/kiroku:kiroku-store" "^>=0.13.0.2"
+          , released "jappeace/ram:ram" ">=0.22 && <0.23"
+          , released "haskell-servant/servant:servant" ">=0.20.2 && <0.21"
           , released "haskell-servant/servant:servant-server" ">=0.20.2 && <0.21"
           , released "shinzui/servant-health:servant-health" ">=0.1.0.0 && <0.2"
           , local "mondo-migrations"
           , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
           , released "shinzui/settei:settei" "^>=0.3.0.0"
           , released "text" ">=2.1 && <2.2"
+          , released "time" ">=1.14 && <1.15"
           , released "unix" ">=2.8 && <2.9"
           , released "yesodweb/wai:wai" ">=3.2 && <3.3"
+          , released "yesodweb/wai:wai-extra" ">=3.1 && <3.2"
           , released "yesodweb/wai:warp" ">=3.4 && <3.5"
           , testDependency "tasty" ">=1.4 && <1.6"
+          , testDependency "tasty-hunit" ">=0.10 && <0.11"
           ]
       , package "mondo-workers" Schema.PackageType.Worker
           [ local "mondo-core"
           , local "mondo-migrations"
+          , released "simonmar/async:async" ">=2.2 && <2.3"
+          , released "effectful/effectful:effectful-core" ">=2.7.1.1 && <2.8"
+          , released "shinzui/keiro:keiro" "^>=0.28.0.0"
+          , released "shinzui/kiroku:kiroku-store" "^>=0.13.0.2"
+          , released "shinzui/kiroku:shibuya-kiroku-adapter" "^>=0.8.0.0"
+          , released "shinzui/shibuya:shibuya-core" "^>=0.13.0.1"
+          , released "text" ">=2.1 && <2.2"
           , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
           , released "unix" ">=2.8 && <2.9"
+          , testDependency "tasty" ">=1.4 && <1.6"
+          , testDependency "tasty-hunit" ">=0.10 && <0.11"
           ]
       , package "mondo-migrations" Schema.PackageType.Tool
           [ released "haskell/aeson:aeson" ">=2.2 && <2.4"
@@ -131,7 +161,14 @@ in  Schema.Project::{
           , released "text" ">=2.1 && <2.2"
           , testDependency "shinzui/keiro:keiro-test-support" "^>=0.28.0.0"
           ]
-      , package "mondo-client" Schema.PackageType.Client [ local "mondo-api" ]
+      , package "mondo-client" Schema.PackageType.Client
+          [ local "mondo-api"
+          , released "haskell-servant/servant:servant-client" ">=0.20.3 && <0.21"
+          , released "haskell-servant/servant:servant-client-core" ">=0.20.3 && <0.21"
+          , released "http-types" ">=0.12 && <0.13"
+          , released "text" ">=2.1 && <2.2"
+          , testDependency "snoyberg/http-client:http-client" ">=0.7 && <0.8"
+          ]
       ]
     , apis =
       [ Schema.Api::{

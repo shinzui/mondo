@@ -39,11 +39,33 @@ library
     Mondo.Workers.Config
     Mondo.Workers.Registry
 
+  other-modules:
+    Mondo.Instrument.Worker
+    Mondo.Workers.Subscription
+
   build-depends:
+    async >=2.2 && <2.3,
     base >=4.21 && <4.22,
+    effectful-core >=2.7.1.1 && <2.8,
+    keiro ^>=0.28.0.0,
+    kiroku-store ^>=0.13.0.2,
     mondo-core ==0.1.0.0,
     pg-migrate ^>=1.2.0.0,
+    shibuya-core ^>=0.13.0.1,
+    shibuya-kiroku-adapter ^>=0.8.0.0,
+    text >=2.1 && <2.2,
     unix >=2.8 && <2.9,
+
+test-suite mondo-workers-subscription
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: SubscriptionTest.hs
+  build-depends:
+    base,
+    mondo-core,
+    tasty >=1.4 && <1.6,
+    tasty-hunit >=0.10 && <0.11,
 
 executable mondo-worker
   import: warnings, shared

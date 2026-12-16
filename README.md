@@ -73,9 +73,31 @@ as Mondo, without the macron.
 
 ## Status
 
-The six-package Haskell workspace provides the health API, its OpenAPI document, and
-local PostgreSQL tooling. Run the bootstrap checks with `nix develop -c just check`. The [initial specification](docs/initial-spec.md) owns the
-service contract and lists the decisions that are still open.
+The six-package Haskell workspace can create and read attributed Instrument drafts,
+with durable command receipts and a worker-maintained read model. The
+[initial specification](docs/initial-spec.md) describes the broader service contract.
+
+## Run locally
+
+Enter `nix develop` and run `process-compose up` to start the development
+PostgreSQL and apply the migrations. In another shell from the same development
+environment, set `DATABASE_URL="$PG_CONNECTION_STRING"` and
+`MONDO_RECEIPT_FINGERPRINT_KEY` to a separate persistent random secret of at
+least 32 characters. Set `MONDO_API_TOKEN_FILE` to a mounted JSON array such as
+`[{"sha256":"<hex SHA-256 of the bearer token>","subject":"person-1","kind":"person"}]`.
+When rotating the fingerprint key, use `MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS`
+to retain the previous keys, one per line, through the retry window.
+
+Run `cabal run mondo-worker` and `cabal run mondo-server` in separate shells
+with the shared configuration. The server binds port 8080 by default. Send an
+operator-provisioned bearer token, `Idempotency-Key`, and a JSON body such as
+`{"title":"Workshop feedback","identityPolicy":"attributed"}` to
+`POST /instruments`. Read the draft at `GET /instruments/{instrumentId}`.
+The request and response contracts are in [OpenAPI](docs/openapi.json).
+
+Run `nix develop -c just check` for the workspace checks, including the HTTP
+acceptance suites on an isolated PostgreSQL cluster. Run `nix develop -c just
+http-conformance` to rerun those suites alone.
 
 The need, the services that do not cover it, and the decision to build Mondo as an independent
 project are recorded in `mori://shinzui/kikan/okf/research/concepts/RES-8`. Kikan describes

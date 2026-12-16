@@ -43,6 +43,7 @@ data Settings = Settings
     schema :: !Text,
     telemetryEndpoint :: !(Maybe Text),
     receiptKey :: !SecretText,
+    previousReceiptKeys :: ![SecretText],
     receiptHours :: !Int,
     viewWaitMillis :: !Int,
     limits :: !Limits
@@ -56,6 +57,10 @@ settingsConfig =
     <*> defaultSetting "database.schema" "Application-owned PostgreSQL schema" textDecoder "mondo"
     <*> optional (publicSetting (keyOf "telemetry.endpoint") "OTLP HTTP endpoint" textDecoder)
     <*> secret "receipts.fingerprint-key" "Secret used to fingerprint command input"
+    <*> ( maybe [] id
+            <$> optional
+              (secretSetting (keyOf "receipts.previous-fingerprint-keys") "Previous fingerprint keys, one per line" (map SecretText . Text.lines <$> textDecoder))
+        )
     <*> defaultSetting "receipts.hours" "Hours to retain accepted command receipts" boundedIntegralDecoder 24
     <*> defaultSetting "query.wait-ms" "Maximum wait for the view after an append" boundedIntegralDecoder 1000
     <*> ( Limits
@@ -80,9 +85,9 @@ settingsValidators project =
       ((== "mondo") . (.schema) . project),
     check
       (InvariantRule "receipt-key-length")
-      [keyOf "receipts.fingerprint-key"]
-      "Configure a fingerprint key of at least 32 characters."
-      ((>= 32) . Text.length . revealSecret . (.receiptKey) . project),
+      (map keyOf ["receipts.fingerprint-key", "receipts.previous-fingerprint-keys"])
+      "Configure fingerprint keys of at least 32 characters."
+      (\input -> let settings = project input in all ((>= 32) . Text.length . revealSecret) (settings.receiptKey : settings.previousReceiptKeys)),
     check
       (InvariantRule "positive-limits")
       (map keyOf positiveKeys)
@@ -119,8 +124,8 @@ secret :: Text -> Text -> Config SecretText
 secret name description = required (secretSetting (keyOf name) description (SecretText <$> textDecoder))
 
 defaultSetting :: Text -> Text -> Decoder a -> a -> Config a
-defaultSetting name description decoder value =
-  withDefault (publicSetting (keyOf name) description decoder) (constantDefault (RuleName name) description value)
+defaultSetting name description decodeValue value =
+  withDefault (publicSetting (keyOf name) description decodeValue) (constantDefault (RuleName name) description value)
 
 keyOf :: Text -> Key
 keyOf = either (error . show) id . parseKey
@@ -132,6 +137,7 @@ environmentKeys =
     ("MONDO_SCHEMA", "database.schema"),
     ("OTEL_EXPORTER_OTLP_ENDPOINT", "telemetry.endpoint"),
     ("MONDO_RECEIPT_FINGERPRINT_KEY", "receipts.fingerprint-key"),
+    ("MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS", "receipts.previous-fingerprint-keys"),
     ("MONDO_RECEIPT_HOURS", "receipts.hours"),
     ("MONDO_QUERY_WAIT_MS", "query.wait-ms"),
     ("MONDO_LIMIT_QUESTIONS", "limits.questions"),

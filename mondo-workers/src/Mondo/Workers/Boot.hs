@@ -6,6 +6,7 @@ import Control.Monad (forM_, void)
 import Database.PostgreSQL.Migrate (MigrationPlan)
 import Mondo.App.Config (withAppConfig)
 import Mondo.Workers.Config (loadWorkerSettings)
+import Mondo.Workers.Registry (runWorkers)
 import System.IO (BufferMode (LineBuffering), hSetBuffering, stdout)
 import System.Posix.Signals (Handler (Catch), installHandler, sigINT, sigTERM)
 
@@ -14,7 +15,7 @@ runWorker plan = do
   hSetBuffering stdout LineBuffering
   settings <- loadWorkerSettings
   forM_ settings $ \worker ->
-    withAppConfig plan worker $ \_ -> waitForShutdown
+    withAppConfig plan worker $ \config -> runWorkers config waitForShutdown
 
 waitForShutdown :: IO ()
 waitForShutdown = do

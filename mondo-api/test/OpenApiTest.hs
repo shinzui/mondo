@@ -28,6 +28,19 @@ main =
                 mapM_ (\status -> assertBool "missing probe response" (at status responses /= Null)) ["200", "503"]
             )
             ["/health/live", "/health/ready"],
+        testCase "Instrument routes describe authentication, idempotency, and typed errors" $ do
+          let bearer = at "mondoToken" (at "securitySchemes" (at "components" doc))
+              post = at "post" (at "/instruments" (at "paths" doc))
+              get = at "get" (at "/instruments/{instrumentId}" (at "paths" doc))
+              problem = at "application/problem+json" (at "content" (at "409" (at "responses" post)))
+          at "scheme" bearer @?= String "bearer"
+          at "operationId" post @?= String "createInstrument"
+          at "operationId" get @?= String "getInstrument"
+          at "$ref" (at "schema" problem) @?= String "#/components/schemas/Problem"
+          assertBool "required idempotency key" $
+            case at "parameters" post of
+              Array parameters -> any (\value -> at "name" value == String "Idempotency-Key" && at "required" value == Bool True) parameters
+              _ -> False,
         testCase "library probe properties and nullable timestamp" $ do
           let schema = at "ProbeStatus" (at "schemas" (at "components" doc))
               props = at "properties" schema

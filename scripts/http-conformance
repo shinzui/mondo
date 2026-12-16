@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+umask 077
+mkdir -p .artifacts/http-conformance
+out=$(mktemp -d "$root/.artifacts/http-conformance/run.XXXXXX")
+scratch=$(mktemp -d /tmp/mondo-http.XXXXXX)
+pg_started=
+lease_pid=
+cleanup() {
+  if [[ -n "$lease_pid" ]]; then
+    kill -TERM "$lease_pid" 2>/dev/null || true
+    wait "$lease_pid" || true
+  fi
+  if [[ -n "$pg_started" ]]; then
+    pg_ctl stop -D "$scratch/data" -m fast >/dev/null || return 1
+  fi
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for variable in "${!PG@}" "${!HINAGATA_@}" "${!MONDO_@}" "${!OTEL_@}"; do
+  unset "$variable"
+done
+unset DATABASE_URL
+
+printf 'HTTP conformance evidence is in %s\n' "$out"
+cabal build -v0 mondo-server:exe:mondo-server mondo-workers:exe:mondo-worker mondo-migrations:exe:mondo-migrate mondo-client:test:mondo-client-instrument
+export MONDO_SERVER_BIN MONDO_WORKER_BIN MONDO_MIGRATE_BIN MONDO_CLIENT_TEST_BIN
+MONDO_SERVER_BIN=$(cabal list-bin -v0 mondo-server:exe:mondo-server)
+MONDO_WORKER_BIN=$(cabal list-bin -v0 mondo-workers:exe:mondo-worker)
+MONDO_MIGRATE_BIN=$(cabal list-bin -v0 mondo-migrations:exe:mondo-migrate)
+MONDO_CLIENT_TEST_BIN=$(cabal list-bin -v0 mondo-client:test:mondo-client-instrument)
+
+initdb -D "$scratch/data" --username=mondo_test --auth=trust --no-locale --encoding=UTF8 > "$out/initdb.log"
+pg_ctl start -D "$scratch/data" -w -l "$out/postgres.log" -o "-k $scratch -h ''" >/dev/null
+pg_started=1
+export PGHOST="$scratch" PGUSER=mondo_test PGPORT=5432 PGDATABASE=postgres
+export HINAGATA_BUNDLE_ROOT="$scratch/bundles"
+mkdir "$HINAGATA_BUNDLE_ROOT"
+
+jq -n --arg adapter "$root/scripts/fixture-connection" --arg migrate "$MONDO_MIGRATE_BIN" '
+  def hook($operation): {
+    executable: $adapter, argv: [$migrate, $operation, "--json"],
+    revision_executable: true, revision_inputs: ["mondo-migrate=" + $migrate]
+  };
+  {migration: hook("up"), verification: hook("verify")}
+' > "$scratch/hooks.json"
+
+fixture=(bash scripts/keiro-test-env --config "$scratch/hooks.json")
+"${fixture[@]}" db prepare --json > "$out/baseline.json" 2> "$out/baseline.log"
+"${fixture[@]}" db with --json -- "$root/scripts/fixture-connection" bash "$root/tests/api/run-instruments" "$out" "$scratch" > "$out/lease.json" 2> "$out/suite.log" &
+lease_pid=$!
+status=0
+wait "$lease_pid" || status=$?
+lease_pid=
+if ! jq -e '.ok and .status == 0 and .disposition == "LeaseReleased"' "$out/lease.json" >/dev/null; then
+  printf 'HTTP conformance failed. See %s/suite.log and %s/lease.json.\n' "$out" "$out" >&2
+  exit 1
+fi
+exit "$status"

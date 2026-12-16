@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+* **Decision**: Record ADR-9 for atomic command receipts, retries, and expiry.
+
+* **Decision**: Record ADR-8 for authorization by ownership and the separate operator permission.
+
+* **Decision**: Record ADR-7 for the approved standalone caller identity and token directory.
+
 * **Decision**: Record ADR-6 for the Instrument projection owners and rebuild groups.
 
 

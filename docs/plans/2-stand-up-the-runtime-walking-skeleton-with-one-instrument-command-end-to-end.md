@@ -71,15 +71,25 @@ how a write becomes a row that a query returns.
       and returned 503 while draining. Static configuration description skipped
       a missing YAML file, explanation redacted secrets, and checking an unknown
       key returned exit 4. The full repository check and repeated scaffold passed.
-- [ ] M4: `POST /instruments` and `GET /instruments/{id}` work for an authenticated caller
-      through the receipt seam, and fifty concurrent copies of one request create one
-      instrument.
-- [ ] M5: The worker projects instruments, the typed client compiles, and
-      `scripts/http-conformance` runs the `instruments` Hurl suite against the real server
-      and worker.
+- [x] M4 implementation (2026-12-16): On a migrated lease with explicit test settings,
+      fifty concurrent create requests returned the same ID and wrote one event.
+      The acceptance runner also confirmed rollback, recovery after a lost
+      response, silent rejection, expiry, a changed title, changed delegation,
+      and receipt verification across a fingerprint key rotation.
+- [ ] M4 owner review: Confirm or replace the proposed retry window and payload limits.
+- [x] M5 implementation (2026-12-16): The worker advanced its durable checkpoint
+      and recovered the stalled create. Restart and redelivery left the view rows
+      unique. The health and Instrument Hurl suites passed, and the typed client
+      decoded both a successful response and a 409 problem. A loopback OTLP
+      collector observed the server trace ID in the worker's span link.
 
 
 ## Surprises & Discoveries
+
+- The released OpenTelemetry API can trace a bounded set of route templates and
+  use W3C propagation directly. The Servant instrumentation adapter is outside
+  the Hackage cohort. This slice mounts its route instrumentation through the
+  released API and verifies the link to the separate worker provider.
 
 - The seeded explicit module root doubled the context namespace. The workspace now
   derives `Mondo` from its context. Keiro reports a consumer-build advisory and
@@ -152,8 +162,17 @@ behavior witnesses, retry recovery, migration refusal, and real HTTP and worker 
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+The HTTP and worker gates ran against a clone prepared and verified by Hinagata.
+The runner captured the migration plan, the write and lookup, the durable
+checkpoint, replay, and the OTLP link from the request to worker delivery.
+It checked that the exported spans omitted the tested titles and raw paths.
+The migration and replay evidence follows
+`mori://shinzui/keiro-runtime-jitsurei/docs/runtime-walkthrough`. The worker
+replayed by rewinding the fixture subscription checkpoint before restarting.
+The lease reported `LeaseReleased` after the child exited.
 
+The test set supplies its own retry and request-body settings. The proposed
+deployment defaults are still under owner review before EP-2 closes.
 
 ## Context and Orientation
 

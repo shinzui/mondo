@@ -36,21 +36,38 @@ library
   import: warnings, shared
   hs-source-dirs: src
   exposed-modules:
+    Mondo.Instrument.Handler
     Mondo.Server.App
     Mondo.Server.Boot
     Mondo.Server.Config
+    Mondo.Server.Identity
+    Mondo.Server.Seam
 
+  other-modules: Mondo.Server.RequestLog
   build-depends:
+    aeson >=2.2 && <2.4,
     base >=4.21 && <4.22,
+    bytestring >=0.12 && <0.13,
+    case-insensitive >=1.2 && <1.3,
+    containers >=0.7 && <0.8,
+    crypton >=1.0 && <1.2,
+    hs-opentelemetry-api >=1.0 && <1.1,
+    http-types >=0.12 && <0.13,
+    keiro ^>=0.28.0.0,
+    kiroku-store ^>=0.13.0.2,
     mondo-api ==0.1.0.0,
     mondo-core ==0.1.0.0,
     pg-migrate ^>=1.2.0.0,
+    ram >=0.22 && <0.23,
+    servant >=0.20.2 && <0.21,
     servant-health >=0.1.0.0 && <0.2,
     servant-server >=0.20.2 && <0.21,
     settei ^>=0.3.0.0,
     text >=2.1 && <2.2,
+    time >=1.14 && <1.15,
     unix >=2.8 && <2.9,
     wai >=3.2 && <3.3,
+    wai-extra >=3.1 && <3.2,
     warp >=3.4 && <3.5,
 
 test-suite mondo-server-health
@@ -68,6 +85,17 @@ test-suite mondo-server-health
     mondo-server ==0.1.0.0,
     servant-health:testkit >=0.1.0.0 && <0.2,
     tasty >=1.4 && <1.6,
+
+test-suite mondo-server-authorization
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: AuthorizationTest.hs
+  build-depends:
+    base,
+    mondo-core,
+    tasty >=1.4 && <1.6,
+    tasty-hunit >=0.10 && <0.11,
 
 executable mondo-server
   import: warnings, shared
