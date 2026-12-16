@@ -66,7 +66,15 @@ openApi =
     & paths . ix "/link/response" . post . traverse . description ?~ "Open or resume a response by acknowledging the revision displayed in the invitation preview."
     & paths . ix "/link/response/answers" . put . traverse . operationId ?~ "saveLinkAnswers"
     & paths . ix "/link/response/submit" . post . traverse . operationId ?~ "submitLinkResponse"
+    & paths . ix "/instruments/{instrumentId}/progress" . get . traverse . operationId ?~ "getInstrumentProgress"
+    & paths . ix "/instruments/{instrumentId}/invitations" . get . traverse . operationId ?~ "listInstrumentInvitations"
+    & paths . ix "/instruments/{instrumentId}/results" . get . traverse . operationId ?~ "getInstrumentResults"
+    & paths . ix "/instruments/{instrumentId}/results/questions/{questionId}/answers" . get . traverse . operationId ?~ "listOpenAnswers"
+    & paths . ix "/instruments/{instrumentId}/responses" . get . traverse . operationId ?~ "listInstrumentResponses"
+    & paths . ix "/instruments/{instrumentId}/responses" . get . traverse . description ?~ "List submitted responses from one revision. Use the revision returned by the first page on each continuation request."
+    & paths . ix "/responses/{responseId}" . get . traverse . operationId ?~ "getResponseResult"
     & components . schemas . ix "OpenResponseRequest" . required .~ ["acknowledgedRevision"]
+    & components . schemas . ix "ResultMetrics" . description ?~ "Counts include zero-valued buckets. For wide scales, zeroRanges gives the inclusive ranges of levels with zero answers."
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
     -- derived property without copying the library contract or its schema.
     -- mori://shinzui/openapi-hs/packages/openapi-hs

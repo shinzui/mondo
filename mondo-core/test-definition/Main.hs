@@ -8,6 +8,7 @@ import Data.Text qualified as Text
 import Mondo.App.Settings (Limits (..))
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Identity (IdentityPolicy (..))
+import Mondo.Results.Policy qualified as Results
 import ResponsePath (responseTests)
 import Test.QuickCheck (arbitrary, chooseInt, elements, forAll, isSuccess, quickCheckResult, shuffle, (===))
 import Test.Tasty (defaultMain, testGroup)
@@ -22,6 +23,17 @@ main = do
     testGroup
       "Instrument definitions"
       [ responseTests,
+        testCase "results disclosure is attributed and respects the whole group and each cell" $ do
+          Results.disclosurePolicy Confidential 5 @?= Nothing
+          Results.disclosurePolicy Anonymous 5 @?= Nothing
+          case Results.disclosurePolicy Attributed 5 of
+            Nothing -> assertFailure "Attributed disclosure was denied."
+            Just policy -> do
+              Results.allowsGroup policy 4 @?= False
+              Results.allowsGroup policy 5 @?= True
+              Results.allowsBreakdown policy [0, 5] @?= True
+              Results.allowsBreakdown policy [1, 4] @?= False
+              Results.progressTotals policy True 6 5 5 @?= Results.ProgressTotals Nothing Nothing (Just 5) Nothing,
         testCase "golden binds every answer domain and condition form" $ do
           expected <- eitherDecodeFileStrict' @Value goldenFile
           Right (toJSON definition) @?= expected

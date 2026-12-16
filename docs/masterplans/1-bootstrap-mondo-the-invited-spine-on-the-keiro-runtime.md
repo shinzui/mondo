@@ -228,7 +228,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Complete |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Complete |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Complete |
-| 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | In Progress |
+| 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Complete |
 | 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Not Started |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
@@ -463,7 +463,10 @@ credential and published no second fact.
 EP-5 passed on 2026-12-16. Its evidence includes pinned-revision acknowledgement,
 concurrent opening, validated branching, response reads and writes, concurrent
 eligibility changes, expiry, signed facts and answer redaction in telemetry.
-The owner also approved EP-6's minimum group size and voluntary disclosure rules.
+EP-6 passed on 2026-12-16. Its evidence includes threshold and small-cell
+suppression, voluntary progress with workers paused, snapshot-consistent results,
+interrupted rebuild and resume, and delegated program reads pinned to a revision.
+The owner approved the EP-7 retention, erasure and withdrawal delivery rules.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
@@ -610,9 +613,11 @@ These findings from research on 2026-12-16 affect more than one child plan.
   period, and the instrument's deadline is a default for invitations and closes nothing.
   Date: 2026-12-16
 
-- Decision (provisional for EP-7): The retention period runs from submission or
-  expiry, or from opening while a response is in progress. Erasing a person
-  leaves instruments they own untouched. Review before implementation.
+- Decision (owner-approved for EP-7): The retention period runs from opening
+  while a response is unfinished and from submission or expiry after that
+  transition. Answer saves leave the clock unchanged. Standalone erasure uses
+  the operator route and removes the subject's invitations, responses, and
+  request receipts while preserving instruments they owned or drafted.
 
   Rationale: Each affects observable behavior before the specification settles it.
   Date: 2026-12-16
@@ -643,10 +648,9 @@ These findings from research on 2026-12-16 affect more than one child plan.
   would disclose them, and show true zeros when the group can be disclosed.
   Date: 2026-12-16
 
-- The bounded delivery attempt for a withdrawal during a webhook outage remains
-  provisional. Review it with the owner before its implementing milestone.
-  A receiver that never recovers creates a choice between keeping a pending delivery
-  indefinitely and discarding it to honor removal.
+- Decision (owner-approved for EP-7): Withdrawal hides the response immediately.
+  A configured webhook has at most one minute to deliver the answer-free notice
+  before cleanup proceeds. Operator erasure takes priority over delivery.
   Date: 2026-12-16
 
 - 2026-12-16 review and revision. Make EP-6 a prerequisite for EP-7 because deletion

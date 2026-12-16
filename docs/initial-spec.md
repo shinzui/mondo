@@ -393,16 +393,20 @@ budget is spent.
   text the respondent saw. The invitation preview displays the pinned revision and its consent
   text before questions. Opening or resuming through that invitation requires the respondent
   to send the displayed revision in `acknowledgedRevision`.
-- An instrument states a retention period. A response past it is removed, not hidden.
+- An instrument states a retention period. It starts at opening while a response is
+  unfinished, and at submission or expiry once that transition occurs. Saving answers
+  leaves the clock unchanged. A response past its retention period is removed.
 - When the deployment tells Mondo that a person was erased, Mondo removes that person's
   responses. No later read or replay brings them back.
-- A withdrawn response is erased in the same way.
+- A withdrawal hides the response immediately. A configured webhook has up to one minute
+  to deliver the answer-free notice before cleanup proceeds. Operator erasure takes priority.
 - Under the anonymous policy there is no link from a person to a response. The retention
   period is then the only removal, and the policy text says so.
 - Responses hold personal data. Errors and logs never contain an answer.
 
-Section 17.2 says how a response is removed from the store. How erasure reaches Mondo is open
-(section 16).
+Section 17.2 says how a response is removed from the store. The standalone operator erasure
+route removes the subject's invitations, responses and request receipts and preserves instruments
+they owned or drafted. Erasure through a Kikan binding remains open (section 16).
 
 ## 14. Ports and the Kikan binding
 
@@ -479,9 +483,10 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    instrument is built before this is settled.
 2. **The public boundary.** The automation check and what it costs a visitor's privacy, the
    limits, and whether a visitor's submission may ever cause a model call.
-3. **Erasure and withdrawal.** How erasure reaches Mondo, alone and in Kikan. Kikan's request
-   is `mori://shinzui/kikan/okf/improvement-requests/concepts/IR-21`. Section 17.2 settles how
-   a response is removed once the request arrives.
+3. **Erasure and withdrawal.** The standalone operator route, retention clocks and
+   bounded withdrawal delivery in section 13 were approved on 2026-12-16. The binding
+   that carries an erasure request from Kikan remains open. Kikan's request is
+   `mori://shinzui/kikan/okf/improvement-requests/concepts/IR-21`.
 4. **References.** The canonical reference to an instrument, a revision, and a response. Mondo
    introduces no private scheme. A scheme in Kikan's shared vocabulary needs Kikan's approval.
 5. **One service or two.** Whether the public endpoint is a second deployable of one service

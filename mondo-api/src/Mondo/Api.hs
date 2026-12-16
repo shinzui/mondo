@@ -6,6 +6,7 @@ import Mondo.Api.Auth (Authenticated)
 import Mondo.Instrument.Api (InstrumentApi)
 import Mondo.Invitation.Api (DeclineSubject, LinkApi, ListMyInvitations, MondoLink, OwnerInvitationApi)
 import Mondo.Response.Api (ResponseApi, SubjectResponseApi)
+import Mondo.Results.Api (InstrumentResultsApi, ReadResponseResult)
 import Servant.API (Capture, Header, NamedRoutes, (:>))
 import Servant.API.Generic ((:-))
 import Servant.Health
@@ -18,6 +19,8 @@ data ServiceApi mode = ServiceApi
     myInvitationDecline :: mode :- "my" :> DeclineSubject,
     links :: mode :- "link" :> NamedRoutes LinkApi,
     subjectResponse :: mode :- "my" :> "invitations" :> Authenticated :> Capture "invitationId" Text :> NamedRoutes SubjectResponseApi,
-    linkResponse :: mode :- "link" :> "response" :> Header "Mondo-Link" MondoLink :> NamedRoutes ResponseApi
+    linkResponse :: mode :- "link" :> "response" :> Header "Mondo-Link" MondoLink :> NamedRoutes ResponseApi,
+    results :: mode :- "instruments" :> Authenticated :> Capture "instrumentId" Text :> NamedRoutes InstrumentResultsApi,
+    responseResult :: mode :- ReadResponseResult
   }
   deriving stock (Generic)

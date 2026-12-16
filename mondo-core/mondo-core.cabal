@@ -77,6 +77,11 @@ library
     Mondo.Response.Preview
     Mondo.Response.ReadModel
     Mondo.Response.Reservation
+    Mondo.Results.Policy
+    Mondo.Results.Progress
+    Mondo.Results.Query
+    Mondo.Results.Reader
+    Mondo.Results.Responses
     Mondo.Subject
 
   other-modules:
@@ -163,6 +168,7 @@ library
     hs-opentelemetry-sdk >=1.0 && <1.1,
     keiki ^>=0.9.1.0,
     keiro ^>=0.28.0.0,
+    keiro-core ^>=0.28.0.0,
     keiro-migrations ^>=0.28.0.0,
     kiroku-store ^>=0.13.0.2,
     lens >=5.3 && <5.4,

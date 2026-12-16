@@ -1,7 +1,7 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
-module Mondo.Client (client, instrumentClient, linkClient, subjectResponseClient, linkResponseClient, bearerToken) where
+module Mondo.Client (client, instrumentClient, linkClient, subjectResponseClient, linkResponseClient, resultsClient, bearerToken) where
 
 import Data.Text (Text)
 import Mondo.Api (ServiceApi (..))
@@ -9,6 +9,7 @@ import Mondo.Api.Auth (Authenticated)
 import Mondo.Instrument.Api (InstrumentApi)
 import Mondo.Invitation.Api (LinkApi, MondoLink)
 import Mondo.Response.Api (ResponseApi, SubjectResponseApi)
+import Mondo.Results.Api (InstrumentResultsApi)
 import Network.HTTP.Types (hAuthorization)
 import Servant.Client (ClientM)
 import Servant.Client.Core (AuthClientData, AuthenticatedRequest, addHeader, mkAuthenticatedRequest)
@@ -30,6 +31,9 @@ subjectResponseClient = client.subjectResponse
 
 linkResponseClient :: Maybe MondoLink -> ResponseApi (AsClientT ClientM)
 linkResponseClient = client.linkResponse
+
+resultsClient :: AuthenticatedRequest Authenticated -> Text -> InstrumentResultsApi (AsClientT ClientM)
+resultsClient = client.results
 
 bearerToken :: Text -> AuthenticatedRequest Authenticated
 bearerToken token = mkAuthenticatedRequest token (\value -> addHeader hAuthorization ("Bearer " <> value))

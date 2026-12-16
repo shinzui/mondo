@@ -8,6 +8,7 @@ import Mondo.Client qualified as Service
 import Mondo.Instrument.Api (CreateInstrumentRequest (..), InstrumentApi (..), InstrumentResponse (..))
 import Mondo.Instrument.AuthoringApi (AuthoringApi (..), RevisionPage (..), RevisionResponse (..))
 import Mondo.Invitation.Api (InvitationResponse (..), MyInvitation (..), MyInvitationPage (..))
+import Mondo.Results.Api (InstrumentResultsApi (..), OwnerResponse (..), ProgramResponsePage (..), ResultsPage (..))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Relay.Pagination (Direction (..), Edge (..), PageRequest (..))
 import Relay.Pagination.Conformance (Walk (..), walkBackward, walkForward)
@@ -57,6 +58,28 @@ main = do
                 _ -> fail "The typed revision walk skipped or duplicated a revision."
           walkForward fetch 1 >>= verifyWalk
           walkBackward fetch 1 >>= verifyWalk
+      resultsFixture <- lookupEnv "MONDO_RESULTS_FIXTURE"
+      case resultsFixture of
+        Nothing -> pure ()
+        Just path -> do
+          fixture <- map Text.pack . lines <$> readFile path
+          agent <- lookupEnv "MONDO_AGENT_OWNER_TOKEN" >>= maybe (fail "Results fixture is missing its agent token.") pure
+          case fixture of
+            instrument : expected -> do
+              let routes = Service.resultsClient (bearerToken (Text.pack agent)) instrument
+                  fetch request = do
+                    let args = case request.direction of
+                          Forward -> forwardPage request.pageSize request.cursor
+                          Backward -> backwardPage request.pageSize request.cursor
+                    runClientM (routes.instrumentResponses (Just 2) args) environment >>= \case
+                      Right (ResultsPageOk page) | page.revision == 2 && not page.withheld -> pure page.responses
+                      _ -> fail "The typed client could not read a results page."
+                  verifyWalk walked = case walked of
+                    Right walk | map (\edge -> edge.node.responseId) walk.walkEdges == expected -> pure ()
+                    _ -> fail "The results walk skipped, duplicated or reordered a response."
+              walkForward fetch 1 >>= verifyWalk
+              walkBackward fetch 1 >>= verifyWalk
+            [] -> fail "The results fixture has no instrument."
       invitationsFixture <- lookupEnv "MONDO_INVITATION_FIXTURE"
       case invitationsFixture of
         Nothing -> pure ()

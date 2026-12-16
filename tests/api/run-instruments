@@ -39,7 +39,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 export MONDO_OWNER_TOKEN MONDO_OTHER_TOKEN MONDO_API_TOKEN_FILE MONDO_HTTP_PORT
-export MONDO_AGENT_OWNER_TOKEN MONDO_AGENT_OTHER_TOKEN
+export MONDO_AGENT_OWNER_TOKEN MONDO_AGENT_OTHER_TOKEN MONDO_AGENT_DIRECT_TOKEN
 export MONDO_RECEIPT_FINGERPRINT_KEY MONDO_RECEIPT_HOURS=2 MONDO_LIMIT_REQUEST_BYTES=4096 MONDO_LIMIT_AUDIENCE=5 MONDO_QUERY_WAIT_MS=2000
 python3 tests/api/trace-collector.py "$out" &
 collector_pid=$!
@@ -65,15 +65,18 @@ MONDO_OWNER_TOKEN=$(openssl rand -hex 32)
 MONDO_OTHER_TOKEN=$(openssl rand -hex 32)
 MONDO_AGENT_OWNER_TOKEN=$(openssl rand -hex 32)
 MONDO_AGENT_OTHER_TOKEN=$(openssl rand -hex 32)
+MONDO_AGENT_DIRECT_TOKEN=$(openssl rand -hex 32)
 MONDO_RECEIPT_FINGERPRINT_KEY=$(openssl rand -hex 32)
 MONDO_API_TOKEN_FILE="$scratch/api-tokens.json"
 sha256() { openssl dgst -sha256 -r | cut -d ' ' -f 1; }
 jq -n --arg owner "$(printf '%s' "$MONDO_OWNER_TOKEN" | sha256)" --arg other "$(printf '%s' "$MONDO_OTHER_TOKEN" | sha256)" \
-  --arg agent_owner "$(printf '%s' "$MONDO_AGENT_OWNER_TOKEN" | sha256)" --arg agent_other "$(printf '%s' "$MONDO_AGENT_OTHER_TOKEN" | sha256)" '
+  --arg agent_owner "$(printf '%s' "$MONDO_AGENT_OWNER_TOKEN" | sha256)" --arg agent_other "$(printf '%s' "$MONDO_AGENT_OTHER_TOKEN" | sha256)" \
+  --arg agent_direct "$(printf '%s' "$MONDO_AGENT_DIRECT_TOKEN" | sha256)" '
   [
     {sha256: $owner, subject: "owner", kind: "person"}, {sha256: $other, subject: "other", kind: "person"},
     {sha256: $agent_owner, subject: "agent", kind: "agent", actsFor: "owner"},
-    {sha256: $agent_other, subject: "agent", kind: "agent", actsFor: "other", operator: true}
+    {sha256: $agent_other, subject: "agent", kind: "agent", actsFor: "other", operator: true},
+    {sha256: $agent_direct, subject: "agent", kind: "agent"}
   ]
 ' > "$MONDO_API_TOKEN_FILE"
 MONDO_HTTP_PORT=$(python3 -c 'import socket; sock = socket.socket(); sock.bind(("127.0.0.1", 0)); print(sock.getsockname()[1])')
@@ -142,6 +145,15 @@ stop_worker
 python3 tests/api/response-acceptance.py paused "$scratch"
 start_worker
 python3 tests/api/response-acceptance.py replayed "$scratch" "$out"
+"${workbench[@]}" test suite results --allow-mutating --variable base_url="$MONDO_BASE_URL" \
+  --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN --secret-env agent_token=MONDO_AGENT_OWNER_TOKEN
+python3 tests/api/results-acceptance.py threshold "$scratch"
+MONDO_RESULTS_FIXTURE="$scratch/results-page-ids" "$MONDO_CLIENT_TEST_BIN"
+python3 tests/api/results-acceptance.py prepare "$scratch"
+stop_worker
+python3 tests/api/results-acceptance.py paused "$scratch"
+start_worker
+python3 tests/api/results-acceptance.py replayed "$scratch"
 stop_worker
 stop_server
 python3 - "$out" <<'PY'
@@ -157,7 +169,7 @@ worker = (output / "worker.otlp").read_bytes()
 probe = (output / "server.log").read_text().splitlines()
 records = [json.loads(line) for line in probe if line.startswith("{")]
 assert sum(row["status"] == 201 and row["method"] == "POST" for row in records) >= 50
-assert all(row["route"] in {"/instruments", "<unmatched>", "/my/invitations", "/link/invitation", "/link/decline", "/link/response", "/link/response/answers", "/link/response/submit"}
+assert all(row["route"] in {"/instruments", "<unmatched>", "/my/invitations", "/link/invitation", "/link/decline", "/link/response", "/link/response/answers", "/link/response/submit", "/responses/{responseId}"}
            or row["route"].startswith(("/instruments/{instrumentId}", "/invitations/{invitationId}", "/my/invitations/{invitationId}"))
            for row in records)
 assert b"POST /instruments" in server and trace_id in server
@@ -170,7 +182,7 @@ assert span_id in server and span_id != bytes(8)
 for value in ("Workshop", "Recruiting", "hidden-marker", "noncanonical", "/unknown"):
     assert value.encode() not in server + worker
 assert b"mondo-response-answer-redaction-69ac342f" not in server + worker + "\n".join(probe).encode()
-for name in ("MONDO_OWNER_TOKEN", "MONDO_OTHER_TOKEN", "MONDO_RECEIPT_FINGERPRINT_KEY", "MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS"):
+for name in ("MONDO_OWNER_TOKEN", "MONDO_OTHER_TOKEN", "MONDO_AGENT_DIRECT_TOKEN", "MONDO_RECEIPT_FINGERPRINT_KEY", "MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS"):
     assert os.environ[name].encode() not in server + worker + "\n".join(probe).encode()
 PY
 printf '%s\n' 'HTTP, receipt, and worker acceptance passed.'

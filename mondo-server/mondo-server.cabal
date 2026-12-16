@@ -47,7 +47,10 @@ library
     Mondo.Server.Identity
     Mondo.Server.Seam
 
-  other-modules: Mondo.Server.RequestLog
+  other-modules:
+    Mondo.Results.Handler
+    Mondo.Server.RequestLog
+
   build-depends:
     aeson >=2.2 && <2.4,
     base >=4.21 && <4.22,
@@ -125,6 +128,7 @@ test-suite mondo-server-authoring-replay
     mondo-core,
     mondo-migrations:test-support,
     mondo-server,
+    relay-pagination,
     servant-health,
     text,
     time,

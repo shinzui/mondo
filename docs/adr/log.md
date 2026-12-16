@@ -2,6 +2,9 @@
 
 ## 2026-12-16
 
+* **Update**: Record ADR-16 for results projections and owner-approved disclosure.
+
+
 * **Update**: Record owner approval of explicit revision acknowledgement before opening or resuming a response in ADR-15.
 
 * **Decision**: Record ADR-15 for the durable response reservation and rebuild.

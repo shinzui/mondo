@@ -1,7 +1,7 @@
 module Main (main) where
 
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (throwIO)
+import Control.Exception (IOException, throwIO, try)
 import Control.Monad (forM, unless)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
@@ -49,7 +49,10 @@ import Mondo.Response.Participation qualified as Response
 import Mondo.Response.Path qualified as Response
 import Mondo.Response.ReadModel (deliverResponseView, resolveResponseViewDelivery)
 import Mondo.Response.Reservation qualified as Response (lookupReservation)
+import Mondo.Results.Query qualified as Results
+import Mondo.Results.Reader (ResultsError (..))
 import Mondo.Subject (Caller (..), SubjectKind (..), SubjectRef, parseSubjectRef)
+import Relay.Pagination (Direction (Forward), PageRequest (..))
 import ResponseHttpFixture (verifyResponseSaveHttp)
 import System.Environment (setEnv)
 
@@ -106,7 +109,7 @@ main =
 
       verifyInvitationReplay config owner created.instrumentId
       response <- verifyResponseReservation config owner created.instrumentId
-      verifyResponseViewReplay config (adoptProjections plan url) response
+      verifyResponseViewReplay config (adoptProjections plan url) caller created.instrumentId response
 
 verifyInvitationReplay :: AppConfig -> SubjectRef -> InstrumentId -> IO ()
 verifyInvitationReplay config owner instrument = do
@@ -296,8 +299,8 @@ countResponseStreams =
     preparable "SELECT count(*) FROM kiroku.streams WHERE category='response'" Encode.noParams $
       fromIntegral <$> Decode.singleRow (Decode.column (Decode.nonNullable Decode.int8))
 
-verifyResponseViewReplay :: AppConfig -> IO () -> Response.ResponseId -> IO ()
-verifyResponseViewReplay config adopt response = do
+verifyResponseViewReplay :: AppConfig -> IO () -> Caller -> InstrumentId -> Response.ResponseId -> IO ()
+verifyResponseViewReplay config adopt caller instrument response = do
   initialized <- runStore config.store (initializeSubscriptionCheckpoint (SubscriptionName "mondo-response-view") 0 FromBeginning)
   case initialized of
     Right (Right _) -> pure ()
@@ -351,7 +354,19 @@ verifyResponseViewReplay config adopt response = do
     Tx.sql "TRUNCATE mondo.response_answers, mondo.response_path_steps"
     Tx.sql "UPDATE mondo.responses SET projected_save_count=NULL"
     Tx.sql "UPDATE keiro.keiro_projection_rebuild_groups SET slice_fingerprint='slice-v6:legacy-response-view' WHERE group_id='response_views'"
+    Tx.sql "CREATE FUNCTION mondo.interrupt_response_replay() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture replay interruption'; END $$"
+    Tx.sql "CREATE TRIGGER interrupt_response_replay BEFORE INSERT ON mondo.response_answers FOR EACH ROW EXECUTE FUNCTION mondo.interrupt_response_replay()"
   either (fail . show) pure legacy
+  interrupted <- try @IOException adopt
+  case interrupted of
+    Left _ -> pure ()
+    Right () -> fail "The interrupted rebuild promoted a partial projection."
+  fenced <- Results.instrumentResults config caller instrument Nothing (PageRequest 5 Forward Nothing)
+  unless (fenced == Left ResultsUnavailable) (fail "An owner query read a fenced results projection.")
+  unblocked <- runStore config.store $ runTransaction $ do
+    Tx.sql "DROP TRIGGER interrupt_response_replay ON mondo.response_answers"
+    Tx.sql "DROP FUNCTION mondo.interrupt_response_replay()"
+  either (fail . show) pure unblocked
   adopt
   adopt
   adopted <- readTargets

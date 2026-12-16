@@ -61,14 +61,20 @@ policy cannot be read through these routes by accident.
       verified adoption rebuilt a fixture with pre-results rows. The live worker
       projected the branch changes and cleared expired drafts in the isolated
       HTTP fixture. Generated conformance passed with all three response targets.
-- [ ] M2: The results query returns counts, open answers, and blank and skipped counts, for
-      one revision and across revisions, and withholds a group below the minimum size.
-- [ ] M3: The progress query and the invitation list work, and a voluntary instrument reports
-      no individual as not having answered.
-- [ ] M4: The owner reads one response, and a program reads the responses of one revision in
-      bounded pages under the authority of the person it acts for.
-- [ ] M5: The routes, the OpenAPI document, the typed client, and the `results` Hurl suite are
-      complete.
+- [x] M2 (2026-12-16): The isolated fixture verified single-revision and combined
+      results, range summaries, and direct open-answer reads. A group of three
+      was withheld at a minimum of five. Five equal answers were visible, and
+      the 4/1 split withheld its cells and total.
+- [x] M3 (2026-12-16): With workers paused, progress showed three asked, two
+      started, and one submitted. The unfinished response still counted as
+      started after expiry. Voluntary progress omitted the small remaining group
+      and its members from totals and invitation pages.
+- [x] M4 (2026-12-16): Owners could read individual attributed submissions below
+      the minimum. A delegated agent read a fixed revision and continued after
+      another revision was published. The typed client walked tied timestamps
+      in both directions, and the undelegated agent was denied.
+- [x] M5 (2026-12-16): Mounted routes, OpenAPI, the typed client, and the 17-request
+      `results` Hurl suite passed the full check and isolated HTTP fixture.
 
 
 ## Surprises & Discoveries
@@ -136,7 +142,19 @@ at the requested scope, including small cells, direct reads and subsequent pages
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+`nix develop -c just check` passed on 2026-12-16. The isolated HTTP fixture at
+`.artifacts/http-conformance/run.eIGJro` released its database lease after all
+six suites and the typed pagination walks passed. The server test interrupted
+a catalog rebuild and verified a fenced reader withheld partial data. Resuming
+the rebuild restored the same submitted answer and path rows. The active-worker
+test repeatedly read results while a saved response awaited submission and
+verified the draft never contributed to the group.
+
+The owner-approved visibility and the snapshot boundary are recorded in
+[ADR-16](../adr/16-disclose-results-from-submitted-response-projections.md). Wide
+scales represent zero-valued levels as inclusive `zeroRanges` to keep a large
+authored interval from producing an unbounded list in the response. EP-7 can use
+the real result, progress, invitation and response readers for removal tests.
 
 
 ## Context and Orientation

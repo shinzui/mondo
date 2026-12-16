@@ -94,6 +94,8 @@ data ProblemCode
   | LinkNotFound
   | LinkReplacementUnavailable
   | ResponseNotFound
+  | ResultQuestionNotFound
+  | ResultRevisionNotFound
   | ResponseEnded
   | ResponseChanged
   | RevisionAcknowledgementRequired
@@ -143,6 +145,8 @@ problemFor value =
       LinkNotFound -> ("link_not_found", 404, "Link unavailable", "No invitation is available for this link.", False)
       LinkReplacementUnavailable -> ("link_replacement_unavailable", 409, "Link replacement unavailable", "This invitation does not allow replacement links.", False)
       ResponseNotFound -> ("response_not_found", 404, "Response unavailable", "No response is available to this caller.", False)
+      ResultQuestionNotFound -> ("question_not_found", 404, "Question unavailable", "No open-answer result is available for this question in the selected revisions.", False)
+      ResultRevisionNotFound -> ("revision_not_found", 404, "Revision unavailable", "No results are available for this revision.", False)
       ResponseEnded -> ("response_ended", 409, "Response ended", "This response is no longer in progress.", False)
       ResponseChanged -> ("response_changed", 409, "Response changed", "Read the current response before retrying the change.", False)
       RevisionAcknowledgementRequired -> ("revision_acknowledgement_required", 422, "Acknowledge the invitation revision", "Send the revision shown in the invitation preview.", False)

@@ -15,6 +15,7 @@ import Mondo.Invitation.Handler (InvitationRuntime (..), myInvitationsHandler)
 import Mondo.Invitation.LinkHandler (declineSubjectHandler, linkHandlers, ownerInvitationHandlers, refusedLink, refusedOwnerInvitation)
 import Mondo.Receipt (makeReceiptKeyring)
 import Mondo.Response.Handler (linkResponseHandlers, refusedResponse, refusedSubjectResponse, subjectResponseHandlers)
+import Mondo.Results.Handler (instrumentResultsHandlers, refusedResults, responseResultHandler)
 import Mondo.Server.Identity (TokenDirectory, authenticateBearer)
 import Mondo.Server.RequestLog (observeRequests)
 import Mondo.Subject (Caller)
@@ -45,7 +46,9 @@ serviceServer liveCheck readyCheck context =
           myInvitationDecline = declineSubjectHandler runtime,
           links = linkHandlers runtime,
           subjectResponse = subjectResponseHandlers runtime,
-          linkResponse = linkResponseHandlers runtime
+          linkResponse = linkResponseHandlers runtime,
+          results = instrumentResultsHandlers runtime.config,
+          responseResult = responseResultHandler runtime.config
         }
     Nothing ->
       ServiceApi
@@ -56,7 +59,9 @@ serviceServer liveCheck readyCheck context =
           myInvitationDecline = \_ _ _ -> pure (resultFor Forbidden),
           links = refusedLink,
           subjectResponse = \_ _ -> refusedSubjectResponse Forbidden,
-          linkResponse = \_ -> refusedResponse LinkNotFound
+          linkResponse = \_ -> refusedResponse LinkNotFound,
+          results = \_ _ -> refusedResults InstrumentNotFound,
+          responseResult = \_ _ -> pure (resultFor ResponseNotFound)
         }
   where
     health = healthServer liveCheck readyCheck
@@ -76,7 +81,7 @@ mkApp liveCheck readyCheck =
 mkRuntimeApp :: AppConfig -> TokenDirectory -> ProbeCheck -> ProbeCheck -> IO Application
 mkRuntimeApp config tokens liveCheck readyCheck =
   pure
-    ( observeRequests config.tracer . protectLinkResponses . bodyLimit settings.limits.requestBytes $
+    ( observeRequests config.tracer . protectPrivateResponses . bodyLimit settings.limits.requestBytes $
         serviceApplication authenticate (serviceServer liveCheck readyCheck (Just invitations))
     )
   where
@@ -97,15 +102,18 @@ serviceApplication authenticate server =
     authHandler :: AuthHandler Request Caller
     authHandler = mkAuthHandler (maybe (throwError (problemError Unauthenticated)) pure . authenticate)
 
-protectLinkResponses :: Middleware
-protectLinkResponses app request reply
-  | linkRoute (pathInfo request) = app request (reply . mapResponseHeaders ((hCacheControl, "no-store") :))
+protectPrivateResponses :: Middleware
+protectPrivateResponses app request reply
+  | privateRoute (pathInfo request) = app request (reply . mapResponseHeaders ((hCacheControl, "no-store") :))
   | otherwise = app request reply
   where
-    linkRoute ("link" : _) = True
-    linkRoute ["instruments", _, "link-invitations"] = True
-    linkRoute ["invitations", _, "links"] = True
-    linkRoute _ = False
+    privateRoute ("link" : _) = True
+    privateRoute ("my" : "invitations" : _) = True
+    privateRoute ("responses" : _) = True
+    privateRoute ("instruments" : _ : "results" : _) = True
+    privateRoute ["instruments", _, name] = name `elem` ["link-invitations", "progress", "invitations", "responses"]
+    privateRoute ["invitations", _, "links"] = True
+    privateRoute _ = False
 
 formatters :: ErrorFormatters
 formatters =
