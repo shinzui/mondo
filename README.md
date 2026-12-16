@@ -73,9 +73,11 @@ as Mondo, without the macron.
 
 ## Status
 
-The six-package Haskell workspace can create attributed instruments, save and
-publish question revisions, and open and close instruments. It supports durable
-command receipts, a worker-maintained read model, and signed webhook facts. The
+The six-package Haskell workspace can create attributed instruments, publish
+question revisions, and open and close instruments. Owners can issue invitations
+to a fixed audience or create one-time links for link holders. Subjects can list
+and decline their invitations. The workers maintain query views, expire
+outstanding invitations and deliver signed webhook facts. The
 [initial specification](docs/initial-spec.md) describes the broader service contract.
 
 ## Run locally
@@ -95,6 +97,14 @@ operator-provisioned bearer token, `Idempotency-Key`, and a JSON body such as
 `{"title":"Workshop feedback","identityPolicy":"attributed"}` to
 `POST /instruments`. Read the draft at `GET /instruments/{instrumentId}`.
 The request and response contracts are in [OpenAPI](docs/openapi.json).
+
+Issue a batch with `POST /instruments/{instrumentId}/invitations` and retry
+the same audience and deadline with the same idempotency key to finish an
+interrupted request. Link holders supply their credential in the `Mondo-Link`
+header. Store the token from the first successful issue response for delivery
+to its intended recipient. The default link lifetime without an invitation
+deadline is 30 days and the maximum is 180 days. Configure these with
+`MONDO_LINK_DEFAULT_DAYS` and `MONDO_LINK_MAXIMUM_DAYS`.
 
 In a deployment, run the migrator as the database owner. Apply
 `psql --set=runtime_role=<role> --file=mondo-migrations/runtime-grants.sql`

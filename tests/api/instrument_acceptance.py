@@ -13,15 +13,17 @@ def sql(statement):
     ).strip()
 
 
-def request(method, path, *, token, headers=None, body=None, wait=10):
+def request(method, path, *, token, headers=None, body=None, wait=10, raw_response=False):
     connection = http.client.HTTPConnection(
         "127.0.0.1", int(os.environ["MONDO_HTTP_PORT"]), timeout=wait
     )
-    request_headers = {"Authorization": "Bearer " + os.environ[token]} | (headers or {})
+    authorization = {"Authorization": "Bearer " + os.environ[token]} if token is not None else {}
+    request_headers = authorization | (headers or {})
     try:
         connection.request(method, path, body, request_headers)
         response = connection.getresponse()
-        return response.status, json.loads(response.read())
+        data = response.read()
+        return response.status, data if raw_response else json.loads(data)
     finally:
         connection.close()
 
@@ -133,14 +135,14 @@ def after_worker():
 
 
 def rewind_worker():
-    previous = sql("UPDATE kiroku.subscriptions SET last_seen=0 WHERE last_seen > 0 RETURNING subscription_name")
+    previous = sql("UPDATE kiroku.subscriptions SET last_seen=0 WHERE last_seen > 0 AND subscription_name='mondo-instrument-projection' RETURNING subscription_name")
     assert previous == "mondo-instrument-projection", previous
 
 
 def after_restart():
     assert eventually_create("lost-response") == receipt("lost-response")
     deadline = time.monotonic() + 15
-    while int(sql("SELECT last_seen FROM kiroku.subscriptions")) < 5:
+    while int(sql("SELECT last_seen FROM kiroku.subscriptions WHERE subscription_name='mondo-instrument-projection'")) < 5:
         assert time.monotonic() < deadline, "The worker did not replay the rewound checkpoint."
         time.sleep(0.1)
     assert sql("SELECT count(*) FROM mondo.instruments") == "5"

@@ -9,19 +9,29 @@ module Mondo.Generated.ProjectionCatalog
   , projectionCatalogQuerySupplies
   , registerProjectionCatalog
   , instrumentStateWriterProjectionSet
+  , invitationAuthorityWriterProjectionSet
   , instrumentWriterProjectionSet
+  , invitationViewWriterProjectionSet
   , instrumentStateWriterInlineProjections
+  , invitationAuthorityWriterInlineProjections
   , instrumentInlineProjections
+  , invitationInlineProjections
   , instrumentAuthorityRebuildGroupId
   , startInstrumentAuthorityRebuild
   , instrumentViewsRebuildGroupId
   , startInstrumentViewsRebuild
+  , invitationAuthorityRebuildGroupId
+  , startInvitationAuthorityRebuild
+  , invitationViewsRebuildGroupId
+  , startInvitationViewsRebuild
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Effectful (Eff, IOE, (:>))
 import Mondo.Instrument.Generated.Codec qualified as InstrumentCodec
 import Mondo.Instrument.Generated.Domain qualified as InstrumentDomain
+import Mondo.Invitation.Generated.Codec qualified as InvitationCodec
+import Mondo.Invitation.Generated.Domain qualified as InvitationDomain
 import Keiro.Projection (AsyncProjection (..), InlineProjection (..))
 import Keiro.Projection.Catalog qualified as Catalog
 import Keiro.ReadModel.Rebuild qualified as Rebuild
@@ -31,6 +41,7 @@ import Kiroku.Store.Subscription.Types qualified as KirokuSubscription
 import Mondo.ProjectionCatalog.ProjectionCatalogHoles qualified as Holes
 import Mondo.InstrumentStateLookup.Generated.ReadModel qualified as RMInstrumentStateLookup
 import Mondo.InstrumentView.Generated.ReadModel qualified as RMInstrumentView
+import Mondo.InvitationView.Generated.ReadModel qualified as RMInvitationView
 
 must :: Show error => Either error value -> value
 must = either (error . show) id
@@ -52,6 +63,23 @@ instrumentStateWriterProjectionSet =
 instrumentStateWriterInlineProjections :: [InlineProjection InstrumentDomain.InstrumentEvent]
 instrumentStateWriterInlineProjections = Catalog.typedInlineProjections validatedProjectionCatalog instrumentStateWriterProjectionSet
 
+invitationAuthorityWriterProjectionSet :: Catalog.ProjectionSet InvitationDomain.InvitationEvent
+invitationAuthorityWriterProjectionSet =
+  Catalog.ProjectionSet
+    (must (Catalog.mkSourceId "aggregate:Invitation"))
+    (Catalog.ProjectionDefinition
+      (must (Catalog.mkProjectionId "invitation_authority_writer"))
+      (must (Catalog.mkRebuildGroupId "invitation_authority"))
+      ((must (Catalog.mkTargetId "invitation_identity")) :| [(must (Catalog.mkTargetId "invitation_links"))])
+      (Catalog.Replayable (Catalog.replayAdapterFromCodec InvitationCodec.invitationCodec Holes.applyInvitationAuthorityWriterReplay))
+      (Catalog.InlineHandler (InlineProjection "invitation_authority_writer" Holes.applyInvitationAuthorityWriterLive) (must (Catalog.mkClaimSite "projection-owner invitation_authority_writer inline-handler")) :| [])
+      (must (Catalog.mkClaimSite "projection-owner invitation_authority_writer"))
+      :| [])
+    (must (Catalog.mkClaimSite "projection-owner invitation_authority_writer source"))
+
+invitationAuthorityWriterInlineProjections :: [InlineProjection InvitationDomain.InvitationEvent]
+invitationAuthorityWriterInlineProjections = Catalog.typedInlineProjections validatedProjectionCatalog invitationAuthorityWriterProjectionSet
+
 instrumentWriterProjectionSet :: Catalog.ProjectionSet InstrumentDomain.InstrumentEvent
 instrumentWriterProjectionSet =
   Catalog.ProjectionSet
@@ -66,21 +94,38 @@ instrumentWriterProjectionSet =
       :| [])
     (must (Catalog.mkClaimSite "projection-owner instrument_writer source"))
 
+invitationViewWriterProjectionSet :: Catalog.ProjectionSet InvitationDomain.InvitationEvent
+invitationViewWriterProjectionSet =
+  Catalog.ProjectionSet
+    (must (Catalog.mkSourceId "aggregate:Invitation"))
+    (Catalog.ProjectionDefinition
+      (must (Catalog.mkProjectionId "invitation_view_writer"))
+      (must (Catalog.mkRebuildGroupId "invitation_views"))
+      ((must (Catalog.mkTargetId "invitations")) :| [])
+      (Catalog.Replayable (Catalog.replayAdapterFromCodec InvitationCodec.invitationCodec Holes.applyInvitationViewWriterReplay))
+      (Catalog.AsyncHandler (AsyncProjection "mondo-invitation-view-v1" "mondo-invitation-view" "mondo-invitation-view" Holes.applyInvitationViewWriterLive Holes.invitationViewWriterIdempotencyKey) (must (Catalog.mkSubscriptionId "mondo-invitation-view")) (must (Catalog.mkDedupKeyId "mondo-invitation-view-v1")) (must (Catalog.mkClaimSite "projection-owner invitation_view_writer async-handler")) :| [])
+      (must (Catalog.mkClaimSite "projection-owner invitation_view_writer"))
+      :| [])
+    (must (Catalog.mkClaimSite "projection-owner invitation_view_writer source"))
+
 instrumentInlineProjections :: [InlineProjection InstrumentDomain.InstrumentEvent]
 instrumentInlineProjections = concat [instrumentStateWriterInlineProjections]
+
+invitationInlineProjections :: [InlineProjection InvitationDomain.InvitationEvent]
+invitationInlineProjections = concat [invitationAuthorityWriterInlineProjections]
 
 projectionCatalog :: Catalog.ProjectionCatalog
 projectionCatalog =
   Catalog.ProjectionCatalog
-    [Catalog.SourceDeclaration (must (Catalog.mkSourceId "aggregate:Instrument")) (Catalog.CategorySource (Kiroku.CategoryName "instrument")) "aggregate:Instrument/generated-codec/v1/mapped-a8d31fe038d6b69c" (must (Catalog.mkClaimSite "source aggregate:Instrument"))]
-    [Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_state")) (Catalog.QualifiedTable "mondo" "instrument_state") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_state")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_drafts")) (Catalog.QualifiedTable "mondo" "instrument_drafts") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_drafts")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "revisions")) (Catalog.QualifiedTable "mondo" "revisions") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target revisions")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "question_domains")) (Catalog.QualifiedTable "mondo" "question_domains") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target question_domains")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instruments")) (Catalog.QualifiedTable "mondo" "instruments") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instruments"))]
-    [Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_authority")) [(must (Catalog.mkTargetId "question_domains")), (must (Catalog.mkTargetId "revisions")), (must (Catalog.mkTargetId "instrument_drafts")), (must (Catalog.mkTargetId "instrument_state"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_authority")), Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_views")) [(must (Catalog.mkTargetId "instruments"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_views"))]
+    [Catalog.SourceDeclaration (must (Catalog.mkSourceId "aggregate:Instrument")) (Catalog.CategorySource (Kiroku.CategoryName "instrument")) "aggregate:Instrument/generated-codec/v1/mapped-a8d31fe038d6b69c" (must (Catalog.mkClaimSite "source aggregate:Instrument")), Catalog.SourceDeclaration (must (Catalog.mkSourceId "aggregate:Invitation")) (Catalog.CategorySource (Kiroku.CategoryName "invitation")) "aggregate:Invitation/generated-codec/v1/mapped-cdd5ec098c7e938e" (must (Catalog.mkClaimSite "source aggregate:Invitation"))]
+    [Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_state")) (Catalog.QualifiedTable "mondo" "instrument_state") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_state")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_drafts")) (Catalog.QualifiedTable "mondo" "instrument_drafts") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_drafts")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "revisions")) (Catalog.QualifiedTable "mondo" "revisions") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target revisions")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "question_domains")) (Catalog.QualifiedTable "mondo" "question_domains") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target question_domains")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instruments")) (Catalog.QualifiedTable "mondo" "instruments") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instruments")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "invitation_identity")) (Catalog.QualifiedTable "mondo" "invitation_identity") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target invitation_identity")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "invitation_links")) (Catalog.QualifiedTable "mondo" "invitation_links") Catalog.ClearBeforeReplay [(must (Catalog.mkTargetId "invitation_identity"))] (must (Catalog.mkClaimSite "target invitation_links")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "invitations")) (Catalog.QualifiedTable "mondo" "invitations") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target invitations"))]
+    [Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_authority")) [(must (Catalog.mkTargetId "question_domains")), (must (Catalog.mkTargetId "revisions")), (must (Catalog.mkTargetId "instrument_drafts")), (must (Catalog.mkTargetId "instrument_state"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_authority")), Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_views")) [(must (Catalog.mkTargetId "instruments"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_views")), Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "invitation_authority")) [(must (Catalog.mkTargetId "invitation_identity")), (must (Catalog.mkTargetId "invitation_links"))] [] (must (Catalog.mkClaimSite "rebuild-group invitation_authority")), Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "invitation_views")) [(must (Catalog.mkTargetId "invitations"))] [] (must (Catalog.mkClaimSite "rebuild-group invitation_views"))]
     []
     []
-    [Catalog.SubscriptionDeclaration (must (Catalog.mkSubscriptionId "mondo-instrument-projection")) "mondo-instrument-projection" (must (Catalog.mkSourceId "aggregate:Instrument")) KirokuSubscription.FromBeginning (must (Catalog.mkClaimSite "projection-owner instrument_writer subscription"))]
-    [Catalog.DedupKeyDeclaration (must (Catalog.mkDedupKeyId "mondo-instrument-projection-v1")) "mondo-instrument-projection-v1" (must (Catalog.mkClaimSite "projection-owner instrument_writer dedup"))]
-    [Catalog.SomeQueryModelBinding (Catalog.QueryModelBinding (must (Catalog.mkQueryModelId "instrument_state_lookup")) RMInstrumentStateLookup.instrumentStateLookupReadModel (must (Catalog.mkRebuildGroupId "instrument_authority")) [(must (Catalog.mkTargetId "instrument_state"))] (must (Catalog.mkClaimSite "readmodel instrument_state_lookup"))), Catalog.SomeQueryModelBinding (Catalog.QueryModelBinding (must (Catalog.mkQueryModelId "instrument_view")) RMInstrumentView.instrumentViewReadModel (must (Catalog.mkRebuildGroupId "instrument_views")) [(must (Catalog.mkTargetId "instruments"))] (must (Catalog.mkClaimSite "readmodel instrument_view")))]
-    [Catalog.SomeProjectionSet instrumentStateWriterProjectionSet, Catalog.SomeProjectionSet instrumentWriterProjectionSet]
+    [Catalog.SubscriptionDeclaration (must (Catalog.mkSubscriptionId "mondo-instrument-projection")) "mondo-instrument-projection" (must (Catalog.mkSourceId "aggregate:Instrument")) KirokuSubscription.FromBeginning (must (Catalog.mkClaimSite "projection-owner instrument_writer subscription")), Catalog.SubscriptionDeclaration (must (Catalog.mkSubscriptionId "mondo-invitation-view")) "mondo-invitation-view" (must (Catalog.mkSourceId "aggregate:Invitation")) KirokuSubscription.FromBeginning (must (Catalog.mkClaimSite "projection-owner invitation_view_writer subscription"))]
+    [Catalog.DedupKeyDeclaration (must (Catalog.mkDedupKeyId "mondo-instrument-projection-v1")) "mondo-instrument-projection-v1" (must (Catalog.mkClaimSite "projection-owner instrument_writer dedup")), Catalog.DedupKeyDeclaration (must (Catalog.mkDedupKeyId "mondo-invitation-view-v1")) "mondo-invitation-view-v1" (must (Catalog.mkClaimSite "projection-owner invitation_view_writer dedup"))]
+    [Catalog.SomeQueryModelBinding (Catalog.QueryModelBinding (must (Catalog.mkQueryModelId "instrument_state_lookup")) RMInstrumentStateLookup.instrumentStateLookupReadModel (must (Catalog.mkRebuildGroupId "instrument_authority")) [(must (Catalog.mkTargetId "instrument_state"))] (must (Catalog.mkClaimSite "readmodel instrument_state_lookup"))), Catalog.SomeQueryModelBinding (Catalog.QueryModelBinding (must (Catalog.mkQueryModelId "instrument_view")) RMInstrumentView.instrumentViewReadModel (must (Catalog.mkRebuildGroupId "instrument_views")) [(must (Catalog.mkTargetId "instruments"))] (must (Catalog.mkClaimSite "readmodel instrument_view"))), Catalog.SomeQueryModelBinding (Catalog.QueryModelBinding (must (Catalog.mkQueryModelId "invitation_view")) RMInvitationView.invitationViewReadModel (must (Catalog.mkRebuildGroupId "invitation_views")) [(must (Catalog.mkTargetId "invitations"))] (must (Catalog.mkClaimSite "readmodel invitation_view")))]
+    [Catalog.SomeProjectionSet instrumentStateWriterProjectionSet, Catalog.SomeProjectionSet invitationAuthorityWriterProjectionSet, Catalog.SomeProjectionSet instrumentWriterProjectionSet, Catalog.SomeProjectionSet invitationViewWriterProjectionSet]
 
 validatedProjectionCatalog :: Catalog.ValidatedProjectionCatalog
 validatedProjectionCatalog = case Catalog.validateProjectionCatalog projectionCatalog of
@@ -113,3 +158,15 @@ instrumentViewsRebuildGroupId = (must (Catalog.mkRebuildGroupId "instrument_view
 
 startInstrumentViewsRebuild :: (IOE :> es, Store :> es) => Rebuild.RebuildOptions -> Eff es (Either Rebuild.CatalogRebuildError Rebuild.RebuildRunReport)
 startInstrumentViewsRebuild = Rebuild.startCatalogRebuild validatedProjectionCatalog instrumentViewsRebuildGroupId
+
+invitationAuthorityRebuildGroupId :: Catalog.RebuildGroupId
+invitationAuthorityRebuildGroupId = (must (Catalog.mkRebuildGroupId "invitation_authority"))
+
+startInvitationAuthorityRebuild :: (IOE :> es, Store :> es) => Rebuild.RebuildOptions -> Eff es (Either Rebuild.CatalogRebuildError Rebuild.RebuildRunReport)
+startInvitationAuthorityRebuild = Rebuild.startCatalogRebuild validatedProjectionCatalog invitationAuthorityRebuildGroupId
+
+invitationViewsRebuildGroupId :: Catalog.RebuildGroupId
+invitationViewsRebuildGroupId = (must (Catalog.mkRebuildGroupId "invitation_views"))
+
+startInvitationViewsRebuild :: (IOE :> es, Store :> es) => Rebuild.RebuildOptions -> Eff es (Either Rebuild.CatalogRebuildError Rebuild.RebuildRunReport)
+startInvitationViewsRebuild = Rebuild.startCatalogRebuild validatedProjectionCatalog invitationViewsRebuildGroupId

@@ -226,7 +226,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | Complete |
 | 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Complete |
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Complete |
-| 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | In Progress |
+| 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Complete |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Not Started |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Not Started |
 | 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Not Started |
@@ -456,7 +456,10 @@ The owner approved the retry window, payload limits, and Instrument lifecycle
 rules. EP-3 passed `just check` on 2026-12-16, including isolated Instrument
 authoring, revision pagination, the webhook retry fixture and projection
 rebuild. Its ExecPlan records the symbolic coverage and opaque codec evidence.
-EP-4 is in progress with both invitation rules approved.
+EP-4 passed `just check` on 2026-12-16. Its evidence includes resumable
+audiences, one-time link delivery, generation checks, opaque durable timers,
+close expiry and signed facts. The Invitation authority rebuild preserved the
+credential and published no second fact.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
@@ -621,6 +624,11 @@ These findings from research on 2026-12-16 affect more than one child plan.
 - Decision (owner-approved for EP-4): Inviting a subject whose invitation has ended returns
   the original invitation. An interrupted bulk request preserves members already accepted
   so the caller can finish the request by retrying.
+  Date: 2026-12-16
+
+- Decision (owner-approved for EP-4): Owners can issue a first link for a voluntary
+  invitation. Owner replacement is unavailable in every state of a voluntary
+  invitation to avoid disclosing whether it remains outstanding.
   Date: 2026-12-16
 
 - Also provisional after review are explicit acknowledgement of the displayed revision,

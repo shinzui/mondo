@@ -6,10 +6,12 @@ module Mondo.Receipt
     ReceiptKeyring,
     makeReceiptKeyring,
     ReceiptInput (..),
+    ReceiptActor (..),
     ReceiptResult (..),
     ReceiptLookup (..),
     ClaimResult (..),
     lookupReceipt,
+    lookupReceiptLocked,
     claimReceipt,
     expireReceipts,
   )
@@ -31,7 +33,7 @@ import Hasql.Encoders qualified as Encode
 import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Types (GlobalPosition (..))
-import Mondo.Generated.Nominals (CommandId, commandIdText)
+import Mondo.Generated.Nominals (CommandId, InvitationId, commandIdText, invitationIdText, parseCommandId)
 import Mondo.Subject (Caller (..), callerOwner, subjectKindText, subjectRefText)
 import "ram" Data.ByteArray qualified as Bytes
 
@@ -58,8 +60,10 @@ makeReceiptKeyring active previous = ReceiptKeyring (key active) (map key previo
       let bytes = Text.encodeUtf8 secret
        in ReceiptKey (Text.pack (show (hash bytes :: Digest SHA256))) bytes
 
+data ReceiptActor = BearerActor !Caller | LinkActor !InvitationId
+
 data ReceiptInput = ReceiptInput
-  { caller :: !Caller,
+  { actor :: !ReceiptActor,
     key :: !RequestKey,
     operation :: !Text,
     target :: !(Maybe Text),
@@ -68,6 +72,7 @@ data ReceiptInput = ReceiptInput
 
 data ReceiptResult = ReceiptResult
   { resourceId :: !Text,
+    commandId :: !CommandId,
     position :: !(Maybe GlobalPosition)
   }
   deriving stock (Eq, Show)
@@ -93,7 +98,9 @@ fingerprint (ReceiptKey _ secret) input =
     encoded = ByteString.concat (map framed fields)
     fields =
       [ input.operation,
-        subjectRefText (callerOwner input.caller),
+        case input.actor of
+          BearerActor caller -> subjectRefText (callerOwner caller)
+          LinkActor invitation -> invitationIdText invitation,
         maybe "no-target" (const "target") input.target,
         maybe "" id input.target
       ]
@@ -104,11 +111,17 @@ fingerprint (ReceiptKey _ secret) input =
        in lengthPrefix <> bytes
 
 lookupReceipt :: ReceiptKeyring -> ReceiptInput -> Tx.Transaction ReceiptLookup
-lookupReceipt (ReceiptKeyring current previous) input = do
+lookupReceipt = queryReceipt ""
+
+lookupReceiptLocked :: ReceiptKeyring -> ReceiptInput -> Tx.Transaction ReceiptLookup
+lookupReceiptLocked = queryReceipt " FOR UPDATE"
+
+queryReceipt :: Text -> ReceiptKeyring -> ReceiptInput -> Tx.Transaction ReceiptLookup
+queryReceipt lockingClause (ReceiptKeyring current previous) input = do
   found <-
     Tx.statement input $
       preparable
-        "SELECT fingerprint_key_id, fingerprint, resource_id, committed_position FROM mondo.command_receipts WHERE actor_kind = $1 AND actor_subject = $2 AND request_key = $3 AND expires_at > statement_timestamp()"
+        ("SELECT fingerprint_key_id, fingerprint, resource_id, command_id, committed_position FROM mondo.command_receipts WHERE actor_kind = $1 AND actor_subject = $2 AND request_key = $3 AND expires_at > statement_timestamp()" <> lockingClause)
         receiptScope
         ( Decode.rowMaybe $
             StoredReceipt
@@ -116,6 +129,7 @@ lookupReceipt (ReceiptKeyring current previous) input = do
               <*> Decode.column (Decode.nonNullable Decode.bytea)
               <*> ( ReceiptResult
                       <$> Decode.column (Decode.nonNullable Decode.text)
+                      <*> Decode.column (Decode.nonNullable (Decode.refine parseCommandId Decode.text))
                       <*> Decode.column (Decode.nullable (GlobalPosition <$> Decode.int8))
                   )
         )
@@ -139,10 +153,16 @@ claimReceipt ::
   Tx.Transaction ClaimResult
 claimReceipt (ReceiptKeyring active@(ReceiptKey keyId _) _) window input command resource = do
   let digest = fingerprint active input
+  -- Removing an expired scope also removes its old member dependencies.
+  Tx.statement input $
+    preparable
+      "DELETE FROM mondo.command_receipts WHERE actor_kind = $1 AND actor_subject = $2 AND request_key = $3 AND expires_at <= statement_timestamp()"
+      receiptScope
+      Decode.noResult
   count <-
     Tx.statement (input, keyId, digest, commandIdText command, resource, realToFrac window) $
       preparable
-        "INSERT INTO mondo.command_receipts (actor_kind, actor_subject, request_key, operation, fingerprint_key_id, fingerprint, command_id, resource_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,statement_timestamp() + make_interval(secs => $9)) ON CONFLICT (actor_kind, actor_subject, request_key) DO UPDATE SET operation=EXCLUDED.operation, fingerprint_key_id=EXCLUDED.fingerprint_key_id, fingerprint=EXCLUDED.fingerprint, command_id=EXCLUDED.command_id, resource_id=EXCLUDED.resource_id, expires_at=EXCLUDED.expires_at, committed_position=NULL WHERE mondo.command_receipts.expires_at <= statement_timestamp()"
+        "INSERT INTO mondo.command_receipts (actor_kind, actor_subject, request_key, operation, fingerprint_key_id, fingerprint, command_id, resource_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,statement_timestamp() + make_interval(secs => $9)) ON CONFLICT (actor_kind, actor_subject, request_key) DO NOTHING"
         ( ((\(v, _, _, _, _, _) -> v) >$< receiptScope)
             <> ((\(v, _, _, _, _, _) -> v.operation) >$< textParam)
             <> ((\(_, v, _, _, _, _) -> v) >$< textParam)
@@ -164,9 +184,13 @@ expireReceipts =
 
 receiptScope :: Encode.Params ReceiptInput
 receiptScope =
-  ((subjectKindText . (.kind) . (.caller)) >$< textParam)
-    <> ((subjectRefText . (.subject) . (.caller)) >$< textParam)
+  ((fst . actorScope . (.actor)) >$< textParam)
+    <> ((snd . actorScope . (.actor)) >$< textParam)
     <> ((requestKeyText . (.key)) >$< textParam)
+  where
+    actorScope = \case
+      BearerActor caller -> (subjectKindText caller.kind, subjectRefText caller.subject)
+      LinkActor invitation -> ("link", invitationIdText invitation)
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)

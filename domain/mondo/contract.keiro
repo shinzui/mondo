@@ -27,4 +27,34 @@ contract mondo {
     revision: int
     actor: text
   }
+
+  event InvitationIssued on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    invitationId: InvitationId
+    deadline: Optional text
+    subject: Optional text
+  }
+
+  event InvitationRevoked on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    invitationId: InvitationId
+    deadline: Optional text
+    subject: Optional text
+  }
+
+  event InvitationExpired on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    invitationId: Optional InvitationId
+    deadline: Optional text
+    subject: Optional text
+  }
 }

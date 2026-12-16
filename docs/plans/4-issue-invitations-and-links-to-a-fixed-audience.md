@@ -59,14 +59,22 @@ No one can answer yet. This plan produces the invitation that a response is open
       All 51 concrete behavior witnesses passed, including a stale expiry after
       extending and a replacement after explicitly revoking the first credential.
       The symbolic classifier verified 42 and left 9 unverified.
-- [ ] M2: Inviting a list of subjects creates one invitation per subject, only for an open
-      instrument, and a second call creates none.
-- [ ] M3: A link is issued, resolved, replaced, and revoked, and every refusal of a token is
-      the same response.
-- [ ] M4: The timer worker runs in `mondo-worker`, a passed deadline expires an invitation,
-      and closing an instrument expires its outstanding invitations.
-- [ ] M5: The my-invitations query, the three fact types, the routes, and the `invitations` Hurl
-      suite are complete.
+- [x] M2 (2026-12-16): Isolated PostgreSQL acceptance pinned each invitation's
+      revision, kept the first member of an interrupted batch, rejected changes
+      to the same key, and admitted one invitation from fifty callers racing
+      with different keys.
+- [x] M3 (2026-12-16): Isolated HTTP acceptance verified one-time issuance,
+      concurrent rotation, uniform token refusals and token redaction in logs
+      and spans. A voluntary replacement produced the same refusal before and
+      after a decline.
+- [x] M4 (2026-12-16): The isolated HTTP run exercised deadline expiry, stale timer
+      retirement after an extension, and close expiry. The rebuild test preserved
+      the active digest and fact count, then cancelled the timer and removed its
+      application target mapping.
+- [x] M5 (2026-12-16): The standalone HTTP suite passed the 14-request Invitations
+      Hurl workflow and the typed forward and backward walks across tied issuance
+      timestamps. The receiver checked signed issued, revoked, expired and
+      redacted voluntary expiry facts.
 
 
 ## Surprises & Discoveries
@@ -75,6 +83,10 @@ No one can answer yet. This plan produces the invitation that a response is open
   The released checker supports projections in guards and whole-value
   assignments to registers. The generated coverage ledger records the register
   even though the generated event stream disables snapshots.
+- The compiler accepted a rebuild order that conformance rejected at runtime.
+  Dependency-first order works with the foreign key because Keiro truncates the
+  two authority targets together. See
+  [FRIC-6](../friction-log/6-dsl-check-misses-invalid-projection-dependency-order.md).
 
 
 ## Decision Log
@@ -113,6 +125,13 @@ No one can answer yet. This plan produces the invitation that a response is open
   simple to reason about.
   Date: 2026-12-16
 
+- Decision (owner-approved): Initial link issuance is available for voluntary
+  invitations. Owner-initiated replacement is unavailable throughout the
+  voluntary invitation's lifecycle.
+  Rationale: A working replacement credential would confirm that the invitation
+  is still outstanding.
+  Date: 2026-12-16
+
 - Decision (owner-approved): Inviting a subject whose invitation was revoked, declined, or has
   expired returns that invitation and creates no second one.
   Rationale: This is the literal reading of "at most one invitation". Asking the same person
@@ -139,7 +158,21 @@ voluntary disclosure limits and an erasable timer lookup.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+`nix develop -c just check` passed, including the standalone HTTP orchestration
+and isolated PostgreSQL lease cleanup. The batch fixture verified the revision
+pin across interruption, publication and a race with closing. The link fixture
+checked byte-identical refusals and searched logs and recorded spans for the
+issued credentials. The domain and generated conformance suites passed all 51
+Invitation witnesses.
+
+The run exercised framework timer cancellation and an authority rebuild. The
+application mapping owns the Invitation identifier. Framework columns retain an
+opaque timer identity and completion marker. FRIC-6 was accepted with its
+dependency-first ordering and runtime conformance check.
+
+See [ADR-12](../adr/12-pin-invitations-to-a-fixed-audience-and-revision.md) for
+issuance, deadlines and rebuilds and [ADR-13](../adr/13-deliver-invitation-links-once.md)
+for links and voluntary disclosure.
 
 
 ## Context and Orientation

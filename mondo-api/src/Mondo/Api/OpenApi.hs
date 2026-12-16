@@ -45,6 +45,16 @@ openApi =
     & paths . ix "/instruments/{instrumentId}/open" . post . traverse . operationId ?~ "openInstrument"
     & paths . ix "/instruments/{instrumentId}/deadline" . put . traverse . operationId ?~ "changeDeadline"
     & paths . ix "/instruments/{instrumentId}/close" . post . traverse . operationId ?~ "closeInstrument"
+    & paths . ix "/instruments/{instrumentId}/invitations" . post . traverse . operationId ?~ "issueAudience"
+    & paths . ix "/instruments/{instrumentId}/link-invitations" . post . traverse . operationId ?~ "inviteLinkHolder"
+    & paths . ix "/invitations/{invitationId}/links" . post . traverse . operationId ?~ "replaceLink"
+    & paths . ix "/invitations/{invitationId}/links/{number}/revoke" . post . traverse . operationId ?~ "revokeLink"
+    & paths . ix "/invitations/{invitationId}/revoke" . post . traverse . operationId ?~ "revokeInvitation"
+    & paths . ix "/invitations/{invitationId}/deadline" . put . traverse . operationId ?~ "extendInvitationDeadline"
+    & paths . ix "/my/invitations" . get . traverse . operationId ?~ "listMyInvitations"
+    & paths . ix "/my/invitations/{invitationId}/decline" . post . traverse . operationId ?~ "declineMyInvitation"
+    & paths . ix "/link/invitation" . get . traverse . operationId ?~ "getLinkInvitation"
+    & paths . ix "/link/decline" . post . traverse . operationId ?~ "declineLink"
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
     -- derived property without copying the library contract or its schema.
     -- mori://shinzui/openapi-hs/packages/openapi-hs

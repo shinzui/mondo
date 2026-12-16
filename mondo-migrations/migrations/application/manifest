@@ -1,3 +1,8 @@
 0001-create-instrument-and-receipt-tables.sql
 0002-store-instrument-drafts-and-revisions.sql
 0003-add-fact-delivery-storage.sql
+0004-store-invitation-authority.sql
+0005-scope-link-holder-receipts.sql
+0006-store-opaque-timer-targets.sql
+0007-index-invitation-fact-deliveries.sql
+0008-store-invitation-query-view.sql

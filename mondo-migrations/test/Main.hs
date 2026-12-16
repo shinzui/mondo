@@ -26,7 +26,7 @@ main = do
     bracket (checked (Connection.acquire settings)) Connection.release $ \connection -> do
       tables <- checked (Connection.use connection (Session.statement () applicationTables))
       assert "fresh Mondo database has its application tables" $
-        tables == ["command_receipts", "fact_deliveries", "instrument_drafts", "instrument_state", "instruments", "question_domains", "revisions"]
+        tables == ["command_receipts", "fact_deliveries", "instrument_drafts", "instrument_state", "instruments", "invitation_identity", "invitation_links", "invitation_receipt_members", "invitations", "question_domains", "revisions", "timer_targets"]
       schemas <- checked (Connection.use connection (Session.statement () frameworkSchemas))
       assert "Kiroku and Keiro own distinct schemas" (schemas == ["keiro", "kiroku"])
     reapplied <- checked (runMigrationPlan defaultRunOptions settings plan)

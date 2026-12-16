@@ -2,6 +2,10 @@
 
 ## 2026-12-16
 
+* **Decision**: Record ADR-13 for one-time invitation link credentials and voluntary disclosure.
+
+* **Decision**: Record ADR-12 for fixed audiences, pinned revisions, receipts and timer targets.
+
 * **Decision**: Record ADR-11 for the v1 fact contract and signed webhook delivery.
 
 * **Decision**: Record ADR-10 for the reviewed draft, immutable revision, and question identity.

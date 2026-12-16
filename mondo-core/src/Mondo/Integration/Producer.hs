@@ -2,6 +2,8 @@ module Mondo.Integration.Producer
   ( PendingInstrumentFact,
     prepareInstrumentFact,
     enqueueInstrumentFact,
+    prepareInvitationFact,
+    enqueueInvitationFact,
     publicFact,
     parsePublicFact,
     loadDelivery,
@@ -27,23 +29,37 @@ import Keiro.Integration.Event (IntegrationContentType (ApplicationJson), Integr
 import Keiro.Outbox (enqueueIntegrationEventTx)
 import Keiro.Outbox.Types (OutboxId (..))
 import Keiro.Telemetry (traceContextFromCurrentSpan)
-import Mondo.Generated.Nominals (DeliveryId, deliveryIdText, parseDeliveryId)
+import Mondo.Generated.Nominals (DeliveryId, InvitationId, deliveryIdText, invitationIdText, parseDeliveryId)
 import Mondo.Instrument.Event
-import Mondo.Instrument.Identity (InstrumentId, instrumentIdText)
+import Mondo.Instrument.Identity (IdentityPolicy (Attributed), InstrumentId, instrumentIdText)
 import Mondo.Instrument.Persistence (InstrumentAuthority (..), loadAuthority)
+import Mondo.Invitation.Generated.Domain qualified as Invitation
+import Mondo.Invitation.Persistence qualified as Invitation
+import Mondo.Invitation.Types (deadlineTime)
 import Mondo.Mondo.Generated.Contract qualified as Contract
-import Mondo.Subject (SubjectRef, subjectRefText)
+import Mondo.Subject (SubjectKind, SubjectRef, subjectKindText, subjectRefText)
+
+data DeliveryStamp = DeliveryStamp
+  { delivery :: !DeliveryId,
+    outboxId :: !OutboxId,
+    at :: !UTCTime,
+    trace :: !(Maybe TraceContext)
+  }
+
+data DeliveryOrigin = DeliveryOrigin
+  { instrument :: !InstrumentId,
+    actor :: !(Maybe SubjectRef),
+    invitation :: !(Maybe InvitationId),
+    recipient :: !(Maybe (SubjectKind, SubjectRef))
+  }
 
 data FactKind = Published !Int | Opened | Closed
 
 data PendingInstrumentFact = PendingInstrumentFact
-  { delivery :: !DeliveryId,
-    outboxId :: !OutboxId,
+  { stamp :: !DeliveryStamp,
     actor :: !SubjectRef,
-    at :: !UTCTime,
     instrument :: !InstrumentId,
-    kind :: !FactKind,
-    trace :: !(Maybe TraceContext)
+    kind :: !FactKind
   }
 
 prepareInstrumentFact :: InstrumentCommand -> IO (Either Text (Maybe PendingInstrumentFact))
@@ -53,14 +69,16 @@ prepareInstrumentFact command = case command of
   CloseInstrument closed -> fmap Just <$> prepare Closed closed.actor closed.changedAt
   _ -> pure (Right Nothing)
   where
-    -- The generated ID is allocated once per command attempt, outside the SQL
-    -- transaction. The caller's receipt elects only one durable attempt.
-    prepare kind actor at = do
-      allocated <- KindId.genKindID @"delivery"
-      trace <- traceContextFromCurrentSpan
-      pure $
-        (\delivery -> PendingInstrumentFact delivery (OutboxId (KindId.getUUID allocated)) actor at (fst (instrumentCommandIdentity command)) kind trace)
-          <$> parseDeliveryId (KindId.toText allocated)
+    prepare kind actor at =
+      fmap (\stamp -> PendingInstrumentFact stamp actor (fst (instrumentCommandIdentity command)) kind) <$> prepareStamp at True
+
+prepareStamp :: UTCTime -> Bool -> IO (Either Text DeliveryStamp)
+prepareStamp at propagateTrace = do
+  allocated <- KindId.genKindID @"delivery"
+  trace <- if propagateTrace then traceContextFromCurrentSpan else pure Nothing
+  pure $
+    (\delivery -> DeliveryStamp delivery (OutboxId (KindId.getUUID allocated)) at trace)
+      <$> parseDeliveryId (KindId.toText allocated)
 
 enqueueInstrumentFact :: PendingInstrumentFact -> Tx.Transaction Bool
 enqueueInstrumentFact fact = do
@@ -69,45 +87,153 @@ enqueueInstrumentFact fact = do
     Nothing -> pure False
     Just live -> do
       let actor = subjectRefText fact.actor
-          occurredAt = Text.pack (iso8601Show fact.at)
+          occurredAt = timeText fact.stamp.at
           revision = fromIntegral live.currentRevision
+          delivery = fact.stamp.delivery
           payload = case fact.kind of
-            Published number -> Contract.RevisionPublished (Contract.RevisionPublishedData fact.delivery occurredAt fact.instrument number actor)
-            Opened -> Contract.InstrumentOpened (Contract.InstrumentOpenedData fact.delivery occurredAt fact.instrument revision actor)
-            Closed -> Contract.InstrumentClosed (Contract.InstrumentClosedData fact.delivery occurredAt fact.instrument revision actor)
-          body = Lazy.toStrict (encode (publicFact payload))
-          delivery = deliveryIdText fact.delivery
-      Tx.statement (fact, body) $
-        preparable
-          "INSERT INTO mondo.fact_deliveries (outbox_id, delivery_id, instrument_id, actor_subject, body, created_at) VALUES ($1,$2,$3,$4,$5,$6)"
-          ( ((unOutboxId . (.outboxId) . fst) >$< Encode.param (Encode.nonNullable Encode.uuid))
-              <> ((deliveryIdText . (.delivery) . fst) >$< textParam)
-              <> ((instrumentIdText . (.instrument) . fst) >$< textParam)
-              <> ((subjectRefText . (.actor) . fst) >$< textParam)
-              <> (snd >$< Encode.param (Encode.nonNullable Encode.bytea))
-              <> (((.at) . fst) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
-          )
-          Decode.noResult
-      enqueueIntegrationEventTx fact.outboxId $
-        IntegrationEvent
-          { messageId = delivery,
-            source = "mondo",
-            destination = Contract.mondoEventsTopic,
-            key = Nothing,
-            eventType = "fact.delivery",
-            schemaVersion = 1,
-            contentType = ApplicationJson,
-            schemaReference = Nothing,
-            sourceEventId = Nothing,
-            sourceGlobalPosition = Nothing,
-            payloadBytes = Lazy.toStrict (encode (object ["deliveryId" .= delivery])),
-            occurredAt = fact.at,
-            causationId = Nothing,
-            correlationId = Nothing,
-            traceContext = fact.trace,
-            attributes = Nothing
-          }
+            Published number -> Contract.RevisionPublished (Contract.RevisionPublishedData delivery occurredAt fact.instrument number actor)
+            Opened -> Contract.InstrumentOpened (Contract.InstrumentOpenedData delivery occurredAt fact.instrument revision actor)
+            Closed -> Contract.InstrumentClosed (Contract.InstrumentClosedData delivery occurredAt fact.instrument revision actor)
+      persistFact fact.stamp (DeliveryOrigin fact.instrument (Just fact.actor) Nothing Nothing) payload
       pure True
+
+data InvitationFactKind = InvitationIssued | InvitationRevoked | InvitationExpired
+
+data PendingInvitationFact = PendingInvitationFact !DeliveryStamp !InvitationFactKind !(Tx.Transaction (Maybe InvitationFactSource))
+
+data InvitationFactSource = InvitationFactSource
+  { invitation :: !InvitationId,
+    instrument :: !InstrumentId,
+    revision :: !Int,
+    policy :: !IdentityPolicy,
+    voluntary :: !Bool,
+    deadline :: !(Maybe UTCTime),
+    issuer :: !(Maybe SubjectRef),
+    recipient :: !(Maybe (SubjectKind, SubjectRef))
+  }
+
+prepareInvitationFact :: Invitation.InvitationCommand -> IO (Either Text (Maybe PendingInvitationFact))
+prepareInvitationFact = \case
+  Invitation.InviteSubject payload ->
+    let source =
+          InvitationFactSource
+            payload.invitationId
+            payload.instrumentId
+            (fromIntegral payload.revisionNumber)
+            payload.identityPolicy
+            payload.voluntary
+            (deadlineTime payload.deadline)
+            (Just payload.issuer)
+            (Just (payload.subjectKind, payload.subject))
+     in prepare payload.changedAt True InvitationIssued (pure (Just source))
+  Invitation.InviteLinkHolder payload ->
+    let source =
+          InvitationFactSource
+            payload.invitationId
+            payload.instrumentId
+            (fromIntegral payload.revisionNumber)
+            payload.identityPolicy
+            payload.voluntary
+            (deadlineTime payload.deadline)
+            (Just payload.issuer)
+            Nothing
+     in prepare payload.changedAt True InvitationIssued (pure (Just source))
+  Invitation.RevokeInvitation payload ->
+    prepare payload.changedAt True InvitationRevoked (lookupSource payload.invitationId (Just payload.issuer))
+  Invitation.ExpireInvitation payload ->
+    prepare payload.changedAt False InvitationExpired (lookupSource payload.invitationId Nothing)
+  Invitation.ExpireInvitationOnClose payload ->
+    prepare payload.changedAt False InvitationExpired (lookupSource payload.invitationId Nothing)
+  _ -> pure (Right Nothing)
+  where
+    prepare at trace kind source = fmap (\stamp -> Just (PendingInvitationFact stamp kind source)) <$> prepareStamp at trace
+
+    lookupSource identifier issuer = fmap (fmap fromRow) (Invitation.findInvitation identifier)
+      where
+        fromRow row =
+          InvitationFactSource
+            row.invitationId
+            row.instrumentId
+            (fromIntegral row.revisionNumber)
+            row.identityPolicy
+            row.voluntary
+            row.deadline
+            issuer
+            ((,) <$> row.subjectKind <*> row.subject)
+
+enqueueInvitationFact :: PendingInvitationFact -> Tx.Transaction ()
+enqueueInvitationFact (PendingInvitationFact stamp kind load) =
+  load >>= \case
+    Nothing -> pure ()
+    Just source -> do
+      let delivery = stamp.delivery
+          occurredAt = timeText stamp.at
+          participant = case source.policy of
+            Attributed -> subjectRefText . snd <$> source.recipient
+            _ -> Nothing
+          deadline = timeText <$> source.deadline
+          origin = DeliveryOrigin source.instrument source.issuer (Just source.invitation) source.recipient
+          instrument = source.instrument
+          revision = source.revision
+          invitation = source.invitation
+      case kind of
+        InvitationIssued ->
+          let publicDeadline = if source.voluntary then Nothing else deadline
+           in persistFact stamp origin (Contract.InvitationIssued (Contract.InvitationIssuedData delivery occurredAt instrument revision invitation publicDeadline participant))
+        InvitationRevoked
+          -- A conditional revocation fact would defeat the uniform owner
+          -- acknowledgement for a voluntary invitation.
+          | source.voluntary -> pure ()
+          | otherwise ->
+              persistFact stamp origin (Contract.InvitationRevoked (Contract.InvitationRevokedData delivery occurredAt instrument revision invitation deadline participant))
+        InvitationExpired ->
+          let info = if source.voluntary then (Nothing, Nothing, Nothing) else (Just invitation, deadline, participant)
+              (identifier, deadlineField, subjectField) = info
+           in persistFact stamp origin (Contract.InvitationExpired (Contract.InvitationExpiredData delivery occurredAt instrument revision identifier deadlineField subjectField))
+
+persistFact :: DeliveryStamp -> DeliveryOrigin -> Contract.MondoPayload -> Tx.Transaction ()
+persistFact stamp origin payload = do
+  let body = Lazy.toStrict (encode (publicFact payload))
+      delivery = deliveryIdText stamp.delivery
+  Tx.statement (stamp, origin, body) $
+    preparable
+      "INSERT INTO mondo.fact_deliveries (outbox_id, delivery_id, instrument_id, actor_subject, body, created_at, invitation_id, recipient_kind, recipient_subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)"
+      ( ((\(value, _, _) -> unOutboxId value.outboxId) >$< Encode.param (Encode.nonNullable Encode.uuid))
+          <> ((\(value, _, _) -> deliveryIdText value.delivery) >$< textParam)
+          <> ((\(_, value, _) -> instrumentIdText value.instrument) >$< textParam)
+          <> ((\(_, value, _) -> subjectRefText <$> value.actor) >$< optionalTextParam)
+          <> ((\(_, _, value) -> value) >$< Encode.param (Encode.nonNullable Encode.bytea))
+          <> ((\(value, _, _) -> value.at) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
+          <> ((\(_, value, _) -> invitationIdText <$> value.invitation) >$< optionalTextParam)
+          <> ((\(_, value, _) -> subjectKindText . fst <$> value.recipient) >$< optionalTextParam)
+          <> ((\(_, value, _) -> subjectRefText . snd <$> value.recipient) >$< optionalTextParam)
+      )
+      Decode.noResult
+  enqueueIntegrationEventTx stamp.outboxId $
+    IntegrationEvent
+      { messageId = delivery,
+        source = "mondo",
+        destination = Contract.mondoEventsTopic,
+        key = Nothing,
+        eventType = "fact.delivery",
+        schemaVersion = 1,
+        contentType = ApplicationJson,
+        schemaReference = Nothing,
+        sourceEventId = Nothing,
+        sourceGlobalPosition = Nothing,
+        payloadBytes = Lazy.toStrict (encode (object ["deliveryId" .= delivery])),
+        occurredAt = stamp.at,
+        causationId = Nothing,
+        correlationId = Nothing,
+        traceContext = stamp.trace,
+        attributes = Nothing
+      }
+
+timeText :: UTCTime -> Text
+timeText = Text.pack . iso8601Show
+
+optionalTextParam :: Encode.Params (Maybe Text)
+optionalTextParam = Encode.param (Encode.nullable Encode.text)
 
 publicFact :: Contract.MondoPayload -> Value
 publicFact payload =
@@ -123,6 +249,9 @@ parsePublicFact (Object fields) =
         "revision.published" -> Right "RevisionPublished"
         "instrument.opened" -> Right "InstrumentOpened"
         "instrument.closed" -> Right "InstrumentClosed"
+        "invitation.issued" -> Right "InvitationIssued"
+        "invitation.revoked" -> Right "InvitationRevoked"
+        "invitation.expired" -> Right "InvitationExpired"
         _ -> Left "Unknown Mondo fact type."
       Contract.parseMondoPayload (Object (Keys.insert "eventKind" (String generated) fields))
     _ -> Left "Invalid Mondo fact envelope."
@@ -133,6 +262,9 @@ wireKind = \case
   Contract.RevisionPublished {} -> "revision.published"
   Contract.InstrumentOpened {} -> "instrument.opened"
   Contract.InstrumentClosed {} -> "instrument.closed"
+  Contract.InvitationIssued {} -> "invitation.issued"
+  Contract.InvitationRevoked {} -> "invitation.revoked"
+  Contract.InvitationExpired {} -> "invitation.expired"
 
 loadDelivery :: OutboxId -> Tx.Transaction (Maybe (Text, ByteString))
 loadDelivery outboxId =

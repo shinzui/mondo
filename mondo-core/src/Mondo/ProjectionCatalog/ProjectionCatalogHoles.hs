@@ -4,6 +4,11 @@ module Mondo.ProjectionCatalog.ProjectionCatalogHoles
     applyInstrumentWriterLive,
     instrumentWriterIdempotencyKey,
     applyInstrumentWriterReplay,
+    applyInvitationAuthorityWriterLive,
+    applyInvitationAuthorityWriterReplay,
+    applyInvitationViewWriterLive,
+    applyInvitationViewWriterReplay,
+    invitationViewWriterIdempotencyKey,
   )
 where
 
@@ -20,6 +25,10 @@ import Mondo.Instrument.Event
 import Mondo.Instrument.Generated.Domain
 import Mondo.Instrument.Persistence (applyInstrumentAuthority)
 import Mondo.Instrument.Title (instrumentTitleText)
+import Mondo.Invitation.Generated.Codec (invitationCodec)
+import Mondo.Invitation.Generated.Domain (InvitationEvent)
+import Mondo.Invitation.Persistence (applyInvitationAuthority)
+import Mondo.InvitationView.ReadModelHoles (applyInvitationView)
 import Mondo.Subject (subjectKindText, subjectRefText)
 
 applyInstrumentStateWriterLive :: InstrumentEvent -> RecordedEvent -> Tx.Transaction ()
@@ -91,5 +100,23 @@ applyInstrumentWriterReplay event _ = case validateStoredInstrumentEvent event o
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)
 
+applyInvitationAuthorityWriterLive :: InvitationEvent -> RecordedEvent -> Tx.Transaction ()
+applyInvitationAuthorityWriterLive = applyInvitationAuthorityWriterReplay
+
+applyInvitationAuthorityWriterReplay :: InvitationEvent -> RecordedEvent -> Tx.Transaction ()
+applyInvitationAuthorityWriterReplay event _ = applyInvitationAuthority event
+
 rejectStoredEvent :: Tx.Transaction ()
 rejectStoredEvent = Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Invalid stored Instrument event'; END $$"
+
+applyInvitationViewWriterLive :: RecordedEvent -> Tx.Transaction ()
+applyInvitationViewWriterLive recorded =
+  case invitationCodec.decode recorded.eventType recorded.payload of
+    Left _ -> Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Invalid stored Invitation event'; END $$"
+    Right event -> applyInvitationViewWriterReplay event recorded
+
+applyInvitationViewWriterReplay :: InvitationEvent -> RecordedEvent -> Tx.Transaction ()
+applyInvitationViewWriterReplay event _ = applyInvitationView event
+
+invitationViewWriterIdempotencyKey :: RecordedEvent -> EventId
+invitationViewWriterIdempotencyKey = (.eventId)

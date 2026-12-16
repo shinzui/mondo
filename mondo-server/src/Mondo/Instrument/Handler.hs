@@ -9,6 +9,8 @@ import Mondo.Instrument.AuthoringHandler (authoringHandlers)
 import Mondo.Instrument.Identity (instrumentIdText, parseIdentityPolicy, parseInstrumentId)
 import Mondo.Instrument.ReadModel (InstrumentViewRow (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
+import Mondo.Invitation.Handler (audienceHandler)
+import Mondo.Invitation.LinkHandler (InvitationRuntime (..), issueLinkInvitation)
 import Mondo.Receipt (ReceiptKeyring, parseRequestKey)
 import Mondo.Server.Identity ()
 import Mondo.Server.Seam (acceptCreateInstrument, lookupInstrument)
@@ -17,7 +19,13 @@ import Servant.Server.Generic (AsServerT)
 
 instrumentHandlers :: AppConfig -> ReceiptKeyring -> NominalDiffTime -> InstrumentApi (AsServerT Handler)
 instrumentHandlers config keys window =
-  InstrumentApi {createInstrument, getInstrument, authoring = authoringHandlers config keys window}
+  InstrumentApi
+    { createInstrument,
+      getInstrument,
+      inviteAudience = audienceHandler config keys window,
+      inviteLinkHolder = issueLinkInvitation (InvitationRuntime config keys window),
+      authoring = authoringHandlers config keys window
+    }
   where
     createInstrument caller key request =
       case (parseRequestKey key, parseInstrumentTitle request.title, parseIdentityPolicy request.identityPolicy) of

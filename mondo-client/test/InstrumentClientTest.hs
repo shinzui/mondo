@@ -1,10 +1,13 @@
 module Main (main) where
 
 import Data.Text qualified as Text
+import Mondo.Api (ServiceApi (..))
 import Mondo.Api.Problem (Problem (..), Result (..))
 import Mondo.Client (bearerToken, instrumentClient)
+import Mondo.Client qualified as Service
 import Mondo.Instrument.Api (CreateInstrumentRequest (..), InstrumentApi (..), InstrumentResponse (..))
 import Mondo.Instrument.AuthoringApi (AuthoringApi (..), RevisionPage (..), RevisionResponse (..))
+import Mondo.Invitation.Api (InvitationResponse (..), MyInvitation (..), MyInvitationPage (..))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Relay.Pagination (Direction (..), Edge (..), PageRequest (..))
 import Relay.Pagination.Conformance (Walk (..), walkBackward, walkForward)
@@ -52,6 +55,24 @@ main = do
               verifyWalk walked = case walked of
                 Right walk | map (\edge -> edge.node.revision) walk.walkEdges == [1, 2] -> pure ()
                 _ -> fail "The typed revision walk skipped or duplicated a revision."
+          walkForward fetch 1 >>= verifyWalk
+          walkBackward fetch 1 >>= verifyWalk
+      invitationsFixture <- lookupEnv "MONDO_INVITATION_FIXTURE"
+      case invitationsFixture of
+        Nothing -> pure ()
+        Just path -> do
+          expected <- map Text.pack . lines <$> readFile path
+          recipient <- lookupEnv "MONDO_OTHER_TOKEN" >>= maybe (fail "Invitation fixture is missing its recipient token.") pure
+          let fetch request = do
+                let args = case request.direction of
+                      Forward -> forwardPage request.pageSize request.cursor
+                      Backward -> backwardPage request.pageSize request.cursor
+                runClientM (Service.client.myInvitations (bearerToken (Text.pack recipient)) args) environment >>= \case
+                  Right (MyInvitationPageOk page) -> pure page
+                  _ -> fail "The typed client could not read an invitation page."
+              verifyWalk walked = case walked of
+                Right walk | map (\edge -> edge.node.invitation.invitationId) walk.walkEdges == expected -> pure ()
+                _ -> fail "The invitation walk skipped, duplicated or reordered an invitation."
           walkForward fetch 1 >>= verifyWalk
           walkBackward fetch 1 >>= verifyWalk
     _ -> fail "Configure both the fixture URL and token."

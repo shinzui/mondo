@@ -14,10 +14,27 @@ secret = os.environ["MONDO_WEBHOOK_SIGNING_KEY"].encode()
 attempts = collections.Counter()
 effects = set()
 failed = set()
-contracts = {}
+contracts = collections.defaultdict(list)
 for path in Path("tests/contracts").glob("*-v1.json"):
     fixture = json.loads(path.read_text())
-    contracts[fixture["type"]] = {key: type(value) for key, value in fixture.items()}
+    contracts[fixture["type"]].append({key: type(value) for key, value in fixture.items()})
+
+optional_fields = {
+    "invitation.issued": {"deadline", "subject"},
+    "invitation.revoked": {"deadline", "subject"},
+    "invitation.expired": {"deadline", "subject"},
+}
+
+
+def valid_shape(fact):
+    fields = {key: type(value) for key, value in fact.items()}
+    kind = fact.get("type")
+    for shape in contracts[kind]:
+        if shape.keys() - fields.keys() <= optional_fields.get(kind, set()) and all(
+            shape.get(key) == value for key, value in fields.items()
+        ):
+            return True
+    return False
 
 
 class Receiver(http.server.BaseHTTPRequestHandler):
@@ -27,8 +44,7 @@ class Receiver(http.server.BaseHTTPRequestHandler):
             return
         body = self.rfile.read(int(self.headers["Content-Length"]))
         fact = json.loads(body)
-        fields = {key: type(value) for key, value in fact.items()}
-        if contracts.get(fact.get("type")) != fields or fact.get("schemaVersion") != 1:
+        if not valid_shape(fact) or fact.get("schemaVersion") != 1:
             self.send_error(400)
             return
         identifier = self.headers.get("Mondo-Event-Id")

@@ -26,12 +26,24 @@ expectedServiceConformanceFacts =
     ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event LinkHolderInvited .deadline : InvitationDeadline", invitationDeadlineConsequences),
     ("mapped-surface/private-event-payload/Invitation/InvitationDeadline/Invitation event SubjectInvited .deadline : InvitationDeadline", invitationDeadlineConsequences),
     ("mapped-surface/snapshot-register/Invitation/InvitationDeadline/Invitation register deadline : InvitationDeadline", invitationDeadlineConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/InvitationDeadline/Invitation event InvitationDeadlineExtended .deadline : InvitationDeadline", invitationDeadlineConsequences <> invitationAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/InvitationDeadline/Invitation event LinkHolderInvited .deadline : InvitationDeadline", invitationDeadlineConsequences <> invitationAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/InvitationDeadline/Invitation event SubjectInvited .deadline : InvitationDeadline", invitationDeadlineConsequences <> invitationAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/InvitationDeadline/Invitation event InvitationDeadlineExtended .deadline : InvitationDeadline", invitationDeadlineConsequences <> invitationViewTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/InvitationDeadline/Invitation event LinkHolderInvited .deadline : InvitationDeadline", invitationDeadlineConsequences <> invitationViewTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/InvitationDeadline/Invitation event SubjectInvited .deadline : InvitationDeadline", invitationDeadlineConsequences <> invitationViewTarget),
     ("mapped-surface/aggregate-command/Invitation/LinkDigest/Invitation command InviteLinkHolder .digest : LinkDigest", invitationConsequences),
     ("mapped-surface/aggregate-command/Invitation/LinkDigest/Invitation command IssueLink .digest : LinkDigest", invitationConsequences),
     ("mapped-surface/private-event-payload/Invitation/LinkDigest/Invitation event LinkHolderInvited .digest : LinkDigest", invitationConsequences),
     ("mapped-surface/private-event-payload/Invitation/LinkDigest/Invitation event LinkIssued .digest : LinkDigest", invitationConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/LinkDigest/Invitation event LinkHolderInvited .digest : LinkDigest", invitationConsequences <> invitationAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/LinkDigest/Invitation event LinkIssued .digest : LinkDigest", invitationConsequences <> invitationAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/LinkDigest/Invitation event LinkHolderInvited .digest : LinkDigest", invitationConsequences <> invitationViewTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/LinkDigest/Invitation event LinkIssued .digest : LinkDigest", invitationConsequences <> invitationViewTarget),
     ("mapped-surface/aggregate-command/Invitation/RecipientReference/Invitation command InviteLinkHolder .recipientReference : RecipientReference", invitationConsequences),
-    ("mapped-surface/private-event-payload/Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences)
+    ("mapped-surface/private-event-payload/Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_authority_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences <> invitationAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:invitation_view_writer:Invitation/RecipientReference/Invitation event LinkHolderInvited .recipientReference : RecipientReference", invitationConsequences <> invitationViewTarget)
   ]
 
 mappedConsequences :: String
@@ -52,7 +64,27 @@ viewTarget :: String
 viewTarget = ";projection-operation:group=instrument_views;targets=instruments;read-models=instrument_view;replayable=yes"
 
 invitationConsequences :: String
-invitationConsequences = "consumer-build:Invitation,private-event-history:Invitation"
+invitationConsequences = invitationConsumer <> invitationProjection
 
 invitationDeadlineConsequences :: String
-invitationDeadlineConsequences = invitationConsequences <> ",snapshot-hydration:Invitation"
+invitationDeadlineConsequences = invitationConsumer <> "snapshot-hydration:Invitation," <> invitationProjection
+
+invitationConsumer :: String
+invitationConsumer =
+  "consumer-build:Invitation,"
+    <> "consumer-build:catalog-projection:invitation_authority_writer:Invitation,"
+    <> "consumer-build:catalog-projection:invitation_view_writer:Invitation,"
+    <> "private-event-history:Invitation,"
+
+invitationProjection :: String
+invitationProjection =
+  "projection-handler-review:catalog-projection:invitation_authority_writer:Invitation,"
+    <> "projection-handler-review:catalog-projection:invitation_view_writer:Invitation,"
+    <> "projection-rebuild:catalog-projection:invitation_authority_writer:Invitation:invitation_authority,"
+    <> "projection-rebuild:catalog-projection:invitation_view_writer:Invitation:invitation_views"
+
+invitationAuthorityTarget :: String
+invitationAuthorityTarget = ";projection-operation:group=invitation_authority;targets=invitation_identity,invitation_links;read-models=;replayable=yes"
+
+invitationViewTarget :: String
+invitationViewTarget = ";projection-operation:group=invitation_views;targets=invitations;read-models=invitation_view;replayable=yes"

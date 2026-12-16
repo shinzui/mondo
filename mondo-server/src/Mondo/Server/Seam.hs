@@ -1,4 +1,4 @@
-module Mondo.Server.Seam (withReceipt, acceptCreateInstrument, lookupInstrument) where
+module Mondo.Server.Seam (withReceipt, withReceiptOutcome, acceptCreateInstrument, lookupInstrument) where
 
 import Data.Time (NominalDiffTime, getCurrentTime)
 import Keiro.ReadModel (ReadModelError (..))
@@ -31,7 +31,19 @@ withReceipt ::
   (outcome -> IO response) ->
   (ReceiptResult -> IO response) ->
   IO response
-withReceipt config keys input reject acceptNew withoutReceipt recover = do
+withReceipt config keys input reject acceptNew withoutReceipt recover =
+  withReceiptOutcome config keys input reject acceptNew withoutReceipt (const recover)
+
+withReceiptOutcome ::
+  AppConfig ->
+  ReceiptKeyring ->
+  ReceiptInput ->
+  (ProblemCode -> response) ->
+  IO outcome ->
+  (outcome -> IO response) ->
+  (Maybe outcome -> ReceiptResult -> IO response) ->
+  IO response
+withReceiptOutcome config keys input reject acceptNew withoutReceipt recover = do
   known <- lookupCurrent
   case known of
     Right MissingReceipt -> do
@@ -39,12 +51,12 @@ withReceipt config keys input reject acceptNew withoutReceipt recover = do
       -- Recheck the winner even if the domain refused the local attempt
       -- without invoking the guarded callback.
       winning <- lookupCurrent
-      respond (withoutReceipt outcome) winning
-    _ -> respond (pure (reject DependencyUnavailable)) known
+      respond (Just outcome) (withoutReceipt outcome) winning
+    _ -> respond Nothing (pure (reject DependencyUnavailable)) known
   where
     lookupCurrent = runStore config.store (runTransaction (lookupReceipt keys input))
-    respond fallback = \case
-      Right (MatchingReceipt result) -> recover result
+    respond attempt fallback = \case
+      Right (MatchingReceipt result) -> recover attempt result
       Right MismatchedReceipt -> pure (reject RequestKeyConflict)
       Right MissingReceipt -> fallback
       _ -> pure (reject DependencyUnavailable)
@@ -65,7 +77,7 @@ acceptCreateInstrument config keys window caller key title policy
     owner = callerOwner caller
     input =
       ReceiptInput
-        { caller,
+        { actor = BearerActor caller,
           key,
           operation = "create-instrument",
           target = Nothing,

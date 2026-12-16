@@ -209,11 +209,12 @@ def verify_purged(directory):
         assert all(json.loads(line)["fact"]["instrumentId"] != instrument for line in received)
 
 
-directory = Path(sys.argv[1])
-stage = sys.argv[2] if len(sys.argv) > 2 else "main"
-if stage == "main":
-    test_lifecycle_and_outbox(directory)
-    test_revision_history(directory)
-    test_replacement_race()
-else:
-    {"setup-purge": setup_purge, "purge": purge_outbox_delivery, "verify-purged": verify_purged}[stage](directory)
+if __name__ == "__main__":
+    directory = Path(sys.argv[1])
+    stage = sys.argv[2] if len(sys.argv) > 2 else "main"
+    if stage == "main":
+        test_lifecycle_and_outbox(directory)
+        test_revision_history(directory)
+        test_replacement_race()
+    else:
+        {"setup-purge": setup_purge, "purge": purge_outbox_delivery, "verify-purged": verify_purged}[stage](directory)

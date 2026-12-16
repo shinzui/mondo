@@ -13,20 +13,24 @@ in Schema.Workspace::{
     [ Schema.Fragment::{ name = "health", path = "tests/api/health.hurl" }
     , Schema.Fragment::{ name = "instruments", path = "tests/api/instruments.hurl" }
     , Schema.Fragment::{ name = "authoring", path = "tests/api/authoring.hurl" }
+    , Schema.Fragment::{ name = "invitations", path = "tests/api/invitations.hurl" }
     ]
   , workflows =
     [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
     , Schema.Workflow::{ name = "instruments", fragments = [ "instruments" ], parameters = [ "base_url", "owner_token", "other_token" ] }
     , Schema.Workflow::{ name = "authoring", fragments = [ "authoring" ], parameters = [ "base_url", "owner_token", "agent_token" ] }
+    , Schema.Workflow::{ name = "invitations", fragments = [ "invitations" ], parameters = [ "base_url", "owner_token", "other_token" ] }
     ]
   , recipes =
     [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
     , Schema.Recipe::{ name = "instruments", workflow = "instruments", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "authoring", workflow = "authoring", safety = Schema.Safety.Mutating }
+    , Schema.Recipe::{ name = "invitations", workflow = "invitations", safety = Schema.Safety.Mutating }
     ]
   , suites =
     [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
     , Schema.Suite::{ name = "instruments", runs = [ Schema.RunReference.Recipe "instruments" ], failFast = True }
     , Schema.Suite::{ name = "authoring", runs = [ Schema.RunReference.Recipe "authoring" ], failFast = True }
+    , Schema.Suite::{ name = "invitations", runs = [ Schema.RunReference.Recipe "invitations" ], failFast = True }
     ]
 }

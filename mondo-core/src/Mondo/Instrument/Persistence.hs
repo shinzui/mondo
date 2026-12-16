@@ -3,6 +3,7 @@ module Mondo.Instrument.Persistence
     DraftRow (..),
     RevisionRow (..),
     loadAuthority,
+    loadAuthorityShared,
     loadDraft,
     loadRevision,
     revisionPage,
@@ -67,10 +68,16 @@ data RevisionRow = RevisionRow
   deriving stock (Eq, Show)
 
 loadAuthority :: InstrumentId -> Tx.Transaction (Maybe InstrumentAuthority)
-loadAuthority instrument =
+loadAuthority = queryAuthority ""
+
+loadAuthorityShared :: InstrumentId -> Tx.Transaction (Maybe InstrumentAuthority)
+loadAuthorityShared = queryAuthority " FOR SHARE"
+
+queryAuthority :: Text -> InstrumentId -> Tx.Transaction (Maybe InstrumentAuthority)
+queryAuthority lockingClause instrument =
   Tx.statement instrument $
     preparable
-      "SELECT owner_subject, identity_policy, state, current_revision, draft_sequence, default_deadline, voluntary, minimum_group_size, retention_days, updated_at FROM mondo.instrument_state WHERE instrument_id = $1"
+      ("SELECT owner_subject, identity_policy, state, current_revision, draft_sequence, default_deadline, voluntary, minimum_group_size, retention_days, updated_at FROM mondo.instrument_state WHERE instrument_id = $1" <> lockingClause)
       instrumentParam
       ( Decode.rowMaybe $
           InstrumentAuthority

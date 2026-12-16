@@ -161,6 +161,7 @@ in  Schema.Project::{
           , released "shinzui/kiroku:shibuya-kiroku-adapter" "^>=0.8.0.0"
           , released "shinzui/shibuya:shibuya-core" "^>=0.13.0.1"
           , released "text" ">=2.1 && <2.2"
+          , released "time" ">=1.14 && <1.15"
           , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
           , released "unix" ">=2.8 && <2.9"
           , testDependency "tasty" ">=1.4 && <1.6"

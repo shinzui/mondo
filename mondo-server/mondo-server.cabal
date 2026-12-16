@@ -38,6 +38,8 @@ library
   exposed-modules:
     Mondo.Instrument.AuthoringHandler
     Mondo.Instrument.Handler
+    Mondo.Invitation.Handler
+    Mondo.Invitation.LinkHandler
     Mondo.Server.App
     Mondo.Server.Boot
     Mondo.Server.Config

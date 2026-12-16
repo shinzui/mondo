@@ -88,6 +88,11 @@ data ProblemCode
   | RevisionConflict
   | InstrumentClosed
   | InstrumentNotOpen
+  | AudienceTooLarge
+  | InvitationNotFound
+  | InvitationEnded
+  | LinkNotFound
+  | LinkReplacementUnavailable
   | PublishRequiresPerson
   | DefinitionInvalid
   | QuestionDomainChanged
@@ -124,6 +129,11 @@ problemFor value =
       RevisionConflict -> ("revision_conflict", 409, "Revision conflict", "Review the current revision before publishing.", False)
       InstrumentClosed -> ("instrument_closed", 409, "Instrument closed", "The instrument is closed.", False)
       InstrumentNotOpen -> ("instrument_not_open", 409, "Instrument unavailable", "The instrument must be open for this operation.", False)
+      AudienceTooLarge -> ("audience_too_large", 413, "Audience too large", "Split the audience into requests within the configured limit.", False)
+      InvitationNotFound -> ("invitation_not_found", 404, "Invitation unavailable", "No invitation is available to this caller.", False)
+      InvitationEnded -> ("invitation_ended", 409, "Invitation ended", "The invitation is no longer outstanding.", False)
+      LinkNotFound -> ("link_not_found", 404, "Link unavailable", "No invitation is available for this link.", False)
+      LinkReplacementUnavailable -> ("link_replacement_unavailable", 409, "Link replacement unavailable", "This invitation does not allow replacement links.", False)
       PublishRequiresPerson -> ("publish_requires_person", 403, "Person required", "A person with authority must publish the draft.", False)
       DefinitionInvalid -> ("definition_invalid", 422, "Invalid definition", "Resolve the reported definition problems.", False)
       QuestionDomainChanged -> ("question_domain_changed", 422, "Question domain changed", "Use a new question identifier for a changed answer domain.", False)

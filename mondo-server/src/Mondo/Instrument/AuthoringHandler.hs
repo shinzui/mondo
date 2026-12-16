@@ -136,7 +136,7 @@ authoringHandlers config keys window caller rawInstrument =
         Nothing -> pure (resultFor InvalidRequest)
         Just key ->
           withAuthority instrument permission $ \_ -> do
-            let input = ReceiptInput caller key operation (Just (instrumentIdText instrument)) values
+            let input = ReceiptInput (BearerActor caller) key operation (Just (instrumentIdText instrument)) values
                 claim cmd resource = do
                   result <- claimReceipt keys window input cmd (resourceText resource)
                   pure (case result of Claimed -> Right (); ExistingReceipt -> Left MatchingKeyClaimed)

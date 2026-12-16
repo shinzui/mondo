@@ -52,6 +52,13 @@ library
     Mondo.Instrument.Schedule
     Mondo.Instrument.Title
     Mondo.Integration.Producer
+    Mondo.Invitation.Audience
+    Mondo.Invitation.Command
+    Mondo.Invitation.Link
+    Mondo.Invitation.Persistence
+    Mondo.Invitation.Precondition
+    Mondo.Invitation.ReadModel
+    Mondo.Invitation.Timer
     Mondo.Invitation.Types
     Mondo.Postgres.Pool
     Mondo.Postgres.Runner
@@ -100,6 +107,10 @@ library
     Mondo.Invitation.Generated.Harness
     Mondo.Invitation.Generated.Projection
     Mondo.Invitation.Generated.Transducer
+    Mondo.InvitationView.Generated.ReadModel
+    Mondo.InvitationView.Generated.ReadModelHarness
+    Mondo.InvitationView.Generated.ReadModelTable
+    Mondo.InvitationView.ReadModelHoles
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
 

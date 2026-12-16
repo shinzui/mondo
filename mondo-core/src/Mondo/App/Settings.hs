@@ -49,6 +49,8 @@ data Settings = Settings
     webhookUrl :: !(Maybe Text),
     webhookSigningKey :: !(Maybe SecretText),
     webhookWaitMillis :: !Int,
+    linkDefaultDays :: !Int,
+    linkMaximumDays :: !Int,
     limits :: !Limits
   }
 
@@ -69,6 +71,8 @@ settingsConfig =
     <*> optional (publicSetting (keyOf "webhook.url") "Endpoint for committed facts" textDecoder)
     <*> optional (secretSetting (keyOf "webhook.signing-key") "Signing key for committed facts" (SecretText <$> textDecoder))
     <*> defaultSetting "webhook.wait-ms" "Maximum time for one webhook attempt" boundedIntegralDecoder 3000
+    <*> defaultSetting "links.default-days" "Link lifetime without an invitation deadline" boundedIntegralDecoder 30
+    <*> defaultSetting "links.maximum-days" "Maximum link lifetime" boundedIntegralDecoder 180
     <*> ( Limits
             <$> defaultSetting "limits.questions" "Questions in a revision" boundedIntegralDecoder 200
             <*> defaultSetting "limits.options" "Options in one closed question" boundedIntegralDecoder 100
@@ -84,6 +88,11 @@ settingsValidators project =
       [keyOf "database.url"]
       "Provide an explicit, non-empty PostgreSQL connection string."
       (not . Text.null . Text.strip . revealSecret . (.databaseUrl) . project),
+    check
+      (InvariantRule "link-lifetimes")
+      (map keyOf ["links.default-days", "links.maximum-days"])
+      "Set positive default and maximum link lifetimes, with the default no greater than the maximum."
+      (\input -> let settings = project input in settings.linkDefaultDays > 0 && settings.linkMaximumDays >= settings.linkDefaultDays),
     check
       (InvariantRule "owned-schema")
       [keyOf "database.schema"]
@@ -159,6 +168,8 @@ environmentKeys =
     ("MONDO_WEBHOOK_URL", "webhook.url"),
     ("MONDO_WEBHOOK_SIGNING_KEY", "webhook.signing-key"),
     ("MONDO_WEBHOOK_WAIT_MS", "webhook.wait-ms"),
+    ("MONDO_LINK_DEFAULT_DAYS", "links.default-days"),
+    ("MONDO_LINK_MAXIMUM_DAYS", "links.maximum-days"),
     ("MONDO_LIMIT_QUESTIONS", "limits.questions"),
     ("MONDO_LIMIT_OPTIONS", "limits.options"),
     ("MONDO_LIMIT_TEXT_CHARACTERS", "limits.text-characters"),

@@ -4,14 +4,17 @@ module Mondo.Mondo.Generated.Contract
   , RevisionPublishedData (..)
   , InstrumentOpenedData (..)
   , InstrumentClosedData (..)
+  , InvitationIssuedData (..)
+  , InvitationRevokedData (..)
+  , InvitationExpiredData (..)
   , mondoEventsTopic
   , messageTypeOf
   , encodeMondoPayload
   , parseMondoPayload
   ) where
 
-import Data.Aeson (Value, object, withObject, withText, (.:), (.=))
-import Data.Aeson.Types (Parser, explicitParseField, parseEither)
+import Data.Aeson (Value, object, withObject, withText, (.:), (.:?), (.=))
+import Data.Aeson.Types (Parser, explicitParseField, explicitParseFieldMaybe, parseEither)
 import Mondo.Generated.Nominals qualified as Nominals
 import Mondo.Generated.Structural.NominalLeaves qualified as NominalLeaves
 import Data.Text (Text)
@@ -31,10 +34,22 @@ data InstrumentOpenedData = InstrumentOpenedData {eventId :: !Nominals.DeliveryI
 data InstrumentClosedData = InstrumentClosedData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, actor :: !Text}
   deriving stock (Eq, Show)
 
+data InvitationIssuedData = InvitationIssuedData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, invitationId :: !Nominals.InvitationId, deadline :: !(Maybe Text), subject :: !(Maybe Text)}
+  deriving stock (Eq, Show)
+
+data InvitationRevokedData = InvitationRevokedData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, invitationId :: !Nominals.InvitationId, deadline :: !(Maybe Text), subject :: !(Maybe Text)}
+  deriving stock (Eq, Show)
+
+data InvitationExpiredData = InvitationExpiredData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, invitationId :: !(Maybe Nominals.InvitationId), deadline :: !(Maybe Text), subject :: !(Maybe Text)}
+  deriving stock (Eq, Show)
+
 data MondoPayload
   = RevisionPublished !RevisionPublishedData
   | InstrumentOpened !InstrumentOpenedData
   | InstrumentClosed !InstrumentClosedData
+  | InvitationIssued !InvitationIssuedData
+  | InvitationRevoked !InvitationRevokedData
+  | InvitationExpired !InvitationExpiredData
   deriving stock (Eq, Show)
 
 messageTypeOf :: MondoPayload -> Text
@@ -42,6 +57,9 @@ messageTypeOf = \case
   RevisionPublished {} -> "RevisionPublished"
   InstrumentOpened {} -> "InstrumentOpened"
   InstrumentClosed {} -> "InstrumentClosed"
+  InvitationIssued {} -> "InvitationIssued"
+  InvitationRevoked {} -> "InvitationRevoked"
+  InvitationExpired {} -> "InvitationExpired"
 
 encodeMondoPayload :: MondoPayload -> Value
 encodeMondoPayload = \case
@@ -72,6 +90,42 @@ encodeMondoPayload = \case
         "revision" .= payload.revision,
         "actor" .= payload.actor
       ]
+  InvitationIssued payload ->
+    object
+      ( [ "eventKind" .= ("InvitationIssued" :: Text),
+          "eventId" .= NominalLeaves.encodeDeliveryIdLeaf payload.eventId,
+          "occurredAt" .= payload.occurredAt,
+          "instrumentId" .= NominalLeaves.encodeInstrumentIdLeaf payload.instrumentId,
+          "revision" .= payload.revision,
+          "invitationId" .= NominalLeaves.encodeInvitationIdLeaf payload.invitationId
+        ]
+          <> ["deadline" .= value | Just value <- [payload.deadline]]
+          <> ["subject" .= value | Just value <- [payload.subject]]
+      )
+  InvitationRevoked payload ->
+    object
+      ( [ "eventKind" .= ("InvitationRevoked" :: Text),
+          "eventId" .= NominalLeaves.encodeDeliveryIdLeaf payload.eventId,
+          "occurredAt" .= payload.occurredAt,
+          "instrumentId" .= NominalLeaves.encodeInstrumentIdLeaf payload.instrumentId,
+          "revision" .= payload.revision,
+          "invitationId" .= NominalLeaves.encodeInvitationIdLeaf payload.invitationId
+        ]
+          <> ["deadline" .= value | Just value <- [payload.deadline]]
+          <> ["subject" .= value | Just value <- [payload.subject]]
+      )
+  InvitationExpired payload ->
+    object
+      ( [ "eventKind" .= ("InvitationExpired" :: Text),
+          "eventId" .= NominalLeaves.encodeDeliveryIdLeaf payload.eventId,
+          "occurredAt" .= payload.occurredAt,
+          "instrumentId" .= NominalLeaves.encodeInstrumentIdLeaf payload.instrumentId,
+          "revision" .= payload.revision
+        ]
+          <> ["invitationId" .= NominalLeaves.encodeInvitationIdLeaf value | Just value <- [payload.invitationId]]
+          <> ["deadline" .= value | Just value <- [payload.deadline]]
+          <> ["subject" .= value | Just value <- [payload.subject]]
+      )
 
 parseMondoPayload :: Value -> Either Text MondoPayload
 parseMondoPayload = mapLeftText . parseEither (withObject "MondoPayload" go)
@@ -106,6 +160,39 @@ parseMondoPayload = mapLeftText . parseEither (withObject "MondoPayload" go)
                     <*> o .: "revision"
                     <*> o .: "actor"
                 )
+        "InvitationIssued" ->
+          InvitationIssued
+            <$> ( InvitationIssuedData
+                    <$> explicitParseField NominalLeaves.parseDeliveryIdLeaf o "eventId"
+                    <*> o .: "occurredAt"
+                    <*> explicitParseField NominalLeaves.parseInstrumentIdLeaf o "instrumentId"
+                    <*> o .: "revision"
+                    <*> explicitParseField NominalLeaves.parseInvitationIdLeaf o "invitationId"
+                    <*> o .:? "deadline"
+                    <*> o .:? "subject"
+                )
+        "InvitationRevoked" ->
+          InvitationRevoked
+            <$> ( InvitationRevokedData
+                    <$> explicitParseField NominalLeaves.parseDeliveryIdLeaf o "eventId"
+                    <*> o .: "occurredAt"
+                    <*> explicitParseField NominalLeaves.parseInstrumentIdLeaf o "instrumentId"
+                    <*> o .: "revision"
+                    <*> explicitParseField NominalLeaves.parseInvitationIdLeaf o "invitationId"
+                    <*> o .:? "deadline"
+                    <*> o .:? "subject"
+                )
+        "InvitationExpired" ->
+          InvitationExpired
+            <$> ( InvitationExpiredData
+                    <$> explicitParseField NominalLeaves.parseDeliveryIdLeaf o "eventId"
+                    <*> o .: "occurredAt"
+                    <*> explicitParseField NominalLeaves.parseInstrumentIdLeaf o "instrumentId"
+                    <*> o .: "revision"
+                    <*> explicitParseFieldMaybe NominalLeaves.parseInvitationIdLeaf o "invitationId"
+                    <*> o .:? "deadline"
+                    <*> o .:? "subject"
+                )
         _ -> fail "validated message type was not handled"
 
 mapLeftText :: Either String b -> Either Text b
@@ -113,5 +200,5 @@ mapLeftText = either (Left . T.pack) Right
 
 validateMessageType :: Text -> Parser Text
 validateMessageType kind
-  | kind `elem` ["RevisionPublished", "InstrumentOpened", "InstrumentClosed"] = pure kind
-  | otherwise = fail ("unknown message type " <> show kind <> "; expected one of: RevisionPublished, InstrumentOpened, InstrumentClosed")
+  | kind `elem` ["RevisionPublished", "InstrumentOpened", "InstrumentClosed", "InvitationIssued", "InvitationRevoked", "InvitationExpired"] = pure kind
+  | otherwise = fail ("unknown message type " <> show kind <> "; expected one of: RevisionPublished, InstrumentOpened, InstrumentClosed, InvitationIssued, InvitationRevoked, InvitationExpired")

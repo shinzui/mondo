@@ -53,6 +53,10 @@ other-modules:
     Mondo.Invitation.Generated.Harness
     Mondo.Invitation.Generated.Projection
     Mondo.Invitation.Generated.Transducer
+    Mondo.InvitationView.Generated.ReadModel
+    Mondo.InvitationView.Generated.ReadModelHarness
+    Mondo.InvitationView.Generated.ReadModelTable
+    Mondo.InvitationView.ReadModelHoles
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
 

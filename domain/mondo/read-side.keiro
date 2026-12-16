@@ -101,3 +101,72 @@ readmodel instrument_view {
   group = instrument_views
   targets = [ instruments ]
 }
+
+target invitation_identity {
+  schema = "mondo"
+  table = "invitation_identity"
+  reset = clear
+}
+
+target invitation_links {
+  schema = "mondo"
+  table = "invitation_links"
+  reset = clear
+  depends-on = [ invitation_identity ]
+}
+
+rebuild-group invitation_authority {
+  targets = [ invitation_identity invitation_links ]
+  order = [ invitation_identity invitation_links ]
+}
+
+projection-owner invitation_authority_writer {
+  source = aggregate Invitation
+  delivery = inline
+  group = invitation_authority
+  targets = [ invitation_identity invitation_links ]
+  order = 10
+  replay = explicit
+}
+
+target invitations {
+  schema = "mondo"
+  table = "invitations"
+  reset = clear
+}
+
+rebuild-group invitation_views {
+  targets = [ invitations ]
+  order = [ invitations ]
+}
+
+projection-owner invitation_view_writer {
+  source = aggregate Invitation
+  delivery = subscription
+  group = invitation_views
+  targets = [ invitations ]
+  order = 20
+  subscription = "mondo-invitation-view"
+  dedup = "mondo-invitation-view-v1"
+  checkpoint-on-missing = from-beginning
+  replay = explicit
+}
+
+readmodel invitation_view {
+  columns {
+    invitation_id text required
+    instrument_id text required
+    subject_ref text
+    subject_kind text
+    revision bigint required
+    state text required
+    deadline timestamptz
+    issued_at timestamptz required
+    ended_at timestamptz
+  }
+  version = 1
+  shape = "fnv1a:b314fa402413955b"
+  freshness = wait-for-head category "invitation"
+  group = invitation_views
+  targets = [ invitations ]
+}

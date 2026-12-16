@@ -21,3 +21,11 @@ encodeInstrumentIdLeaf = String . Nominals.instrumentIdText
 parseInstrumentIdLeaf :: Value -> Parser Nominals.InstrumentId
 parseInstrumentIdLeaf = withText "InstrumentId" (either (fail . T.unpack) pure . Nominals.parseInstrumentId)
 {-# NOINLINE parseInstrumentIdLeaf #-}
+
+encodeInvitationIdLeaf :: Nominals.InvitationId -> Value
+encodeInvitationIdLeaf = String . Nominals.invitationIdText
+{-# NOINLINE encodeInvitationIdLeaf #-}
+
+parseInvitationIdLeaf :: Value -> Parser Nominals.InvitationId
+parseInvitationIdLeaf = withText "InvitationId" (either (fail . T.unpack) pure . Nominals.parseInvitationId)
+{-# NOINLINE parseInvitationIdLeaf #-}

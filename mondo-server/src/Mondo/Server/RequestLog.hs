@@ -66,6 +66,16 @@ routeFor request = case pathInfo request of
   ["instruments", _, "open"] -> Just (method, "/instruments/{instrumentId}/open")
   ["instruments", _, "deadline"] -> Just (method, "/instruments/{instrumentId}/deadline")
   ["instruments", _, "close"] -> Just (method, "/instruments/{instrumentId}/close")
+  ["instruments", _, "invitations"] -> Just (method, "/instruments/{instrumentId}/invitations")
+  ["instruments", _, "link-invitations"] -> Just (method, "/instruments/{instrumentId}/link-invitations")
+  ["invitations", _, "links"] -> Just (method, "/invitations/{invitationId}/links")
+  ["invitations", _, "links", _, "revoke"] -> Just (method, "/invitations/{invitationId}/links/{number}/revoke")
+  ["invitations", _, "revoke"] -> Just (method, "/invitations/{invitationId}/revoke")
+  ["invitations", _, "deadline"] -> Just (method, "/invitations/{invitationId}/deadline")
+  ["my", "invitations", _, "decline"] -> Just (method, "/my/invitations/{invitationId}/decline")
+  ["link", "invitation"] -> Just (method, "/link/invitation")
+  ["link", "decline"] -> Just (method, "/link/decline")
+  ["my", "invitations"] -> Just (method, "/my/invitations")
   _ -> Just (method, "<unmatched>")
   where
     method = case requestMethod request of

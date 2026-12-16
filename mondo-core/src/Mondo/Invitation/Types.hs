@@ -10,7 +10,7 @@ where
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString (ByteString)
 import Data.Text (Text)
-import Data.Time (UTCTime (..), fromGregorian)
+import Data.Time (UTCTime (..), diffTimeToPicoseconds, fromGregorian, picosecondsToDiffTime)
 import GHC.Generics (Generic)
 import Keiki.Shape (CanonicalTypeName (..))
 
@@ -22,9 +22,12 @@ data InvitationDeadline = InvitationDeadline
   deriving anyclass (FromJSON, ToJSON)
 
 invitationDeadline :: Maybe UTCTime -> InvitationDeadline
-invitationDeadline = maybe (InvitationDeadline False epoch) (InvitationDeadline True)
+invitationDeadline = maybe (InvitationDeadline False epoch) (InvitationDeadline True . toMicroseconds)
   where
     epoch = UTCTime (fromGregorian 1970 1 1) 0
+    -- PostgreSQL timestamps and timer targets share microsecond precision.
+    toMicroseconds (UTCTime day offset) =
+      UTCTime day (picosecondsToDiffTime ((diffTimeToPicoseconds offset `quot` 1000000) * 1000000))
 
 deadlineTime :: InvitationDeadline -> Maybe UTCTime
 deadlineTime deadline

@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+* **Update**: FRIC-6 accepted: Verified the corrected order in conformance and exercised the foreign key across an Invitation authority rebuild.
+
+
+* **Addition**: FRIC-6 records slowdown tooling friction with mori://shinzui/keiro/packages/keiro-dsl: DSL check misses invalid projection dependency order
+
+
 * **Update**: FRIC-5 accepted: Continued with the released compiler after verifying generation and conformance with a separate binding module.
 
 

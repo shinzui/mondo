@@ -43,6 +43,7 @@ library
     Mondo.Instrument.Worker
     Mondo.Integration.Webhook
     Mondo.Integration.Worker
+    Mondo.Invitation.Worker
     Mondo.Workers.Subscription
 
   build-depends:
@@ -61,6 +62,7 @@ library
     shibuya-core ^>=0.13.0.1,
     shibuya-kiroku-adapter ^>=0.8.0.0,
     text >=2.1 && <2.2,
+    time >=1.14 && <1.15,
     unix >=2.8 && <2.9,
 
 test-suite mondo-workers-subscription
