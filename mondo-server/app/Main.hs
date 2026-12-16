@@ -1,7 +1,7 @@
 module Main (main) where
 
 import Data.Text qualified as Text
-import Mondo.App.Config (adoptInstrumentCatalog)
+import Mondo.App.Config (adoptProjections)
 import Mondo.Migrations (resolveMondoPlan)
 import Mondo.Server.Boot (runServer)
 import System.Environment (getArgs, lookupEnv)
@@ -16,6 +16,6 @@ main = do
       configured <- maybe "" Text.pack <$> lookupEnv "DATABASE_URL"
       if Text.null (Text.strip configured)
         then die "Set DATABASE_URL to the migration connection for this command."
-        else adoptInstrumentCatalog plan configured
+        else adoptProjections plan configured
       putStrLn "Mondo projection catalog is current."
     _ -> runServer plan

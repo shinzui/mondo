@@ -128,4 +128,4 @@ responseAuthorityTarget :: String
 responseAuthorityTarget = ";projection-operation:group=response_authority;targets=response_state;read-models=;replayable=yes"
 
 responseViewTarget :: String
-responseViewTarget = ";projection-operation:group=response_views;targets=responses;read-models=response_view;replayable=yes"
+responseViewTarget = ";projection-operation:group=response_views;targets=response_answers,response_path_steps,responses;read-models=response_view;replayable=yes"

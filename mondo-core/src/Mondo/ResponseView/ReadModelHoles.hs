@@ -4,9 +4,11 @@ module Mondo.ResponseView.ReadModelHoles
     ResponseViewQueryResult,
     responseViewQuery,
     applyResponseView,
+    responseViewNeedsReplay,
   )
 where
 
+import Control.Monad (unless)
 import Data.Aeson (Result (..), fromJSON, toJSON)
 import Data.Functor.Contravariant ((>$<))
 import Data.Text (Text)
@@ -87,16 +89,96 @@ applyResponseView = \case
             <> ((.openedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
         )
         Decode.noResult
-  AnswersSaved _ -> pure ()
-  ResponseSubmitted submitted ->
-    Tx.statement submitted $
-      preparable
-        ("UPDATE " <> responseViewQualifiedTable <> " SET state='submitted', submitted_at=$2, submitted_path=$3 WHERE response_id=$1 AND state='in_progress'")
-        (((.responseId) >$< responseParam) <> ((.changedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz)) <> ((toJSON . (.submittedPath)) >$< Encode.param (Encode.nonNullable Encode.jsonb)))
-        Decode.noResult
+  AnswersSaved saved -> do
+    applied <-
+      Tx.statement saved $
+        preparable
+          ( "WITH edits AS ("
+              <> " SELECT edit->>'question' AS question_id, edit->'answer' AS answer"
+              <> " FROM jsonb_array_elements($2::jsonb) AS edit"
+              <> "), current_response AS ("
+              <> " UPDATE "
+              <> responseViewQualifiedTable
+              <> " SET projected_save_count=projected_save_count+1"
+              <> " WHERE response_id=$1 AND state='in_progress' AND projected_save_count=$3"
+              <> " RETURNING response_id,instrument_id,revision"
+              <> "), cleared AS ("
+              <> " DELETE FROM mondo.response_answers existing USING edits, current_response live"
+              <> " WHERE existing.response_id=live.response_id AND existing.question_id=edits.question_id AND edits.answer IS NULL"
+              <> "), written AS ("
+              <> " INSERT INTO mondo.response_answers (response_id,instrument_id,revision,question_id,answer)"
+              <> " SELECT live.response_id,live.instrument_id,live.revision,edits.question_id,edits.answer"
+              <> " FROM edits CROSS JOIN current_response live WHERE edits.answer IS NOT NULL"
+              <> " ON CONFLICT (response_id,question_id) DO UPDATE SET answer=EXCLUDED.answer"
+              <> ") SELECT EXISTS (SELECT 1 FROM current_response) OR EXISTS ("
+              <> " SELECT 1 FROM "
+              <> responseViewQualifiedTable
+              <> " WHERE response_id=$1 AND (state <> 'in_progress' OR projected_save_count > $3))"
+          )
+          ( ((.responseId) >$< responseParam)
+              <> ((toJSON . (.answerPatch)) >$< Encode.param (Encode.nonNullable Encode.jsonb))
+              <> ((fromIntegral . (.expectedSaveCount)) >$< Encode.param (Encode.nonNullable Encode.int8))
+          )
+          (Decode.singleRow (Decode.column (Decode.nonNullable Decode.bool)))
+    requireApplied applied
+  ResponseSubmitted submitted -> do
+    applied <-
+      Tx.statement submitted $
+        preparable
+          ( "WITH final_path AS ("
+              <> " SELECT step->>'question' AS question_id, (step->>'asked')::boolean AS asked"
+              <> " FROM jsonb_array_elements($3::jsonb) AS step"
+              <> "), current_response AS ("
+              <> " UPDATE "
+              <> responseViewQualifiedTable
+              <> " SET state='submitted', submitted_at=$2, submitted_path=$3"
+              <> " WHERE response_id=$1 AND state='in_progress' AND projected_save_count=$4"
+              <> " RETURNING response_id,instrument_id,revision"
+              <> "), steps AS ("
+              <> " INSERT INTO mondo.response_path_steps (response_id,instrument_id,revision,question_id,asked)"
+              <> " SELECT live.response_id,live.instrument_id,live.revision,path.question_id,path.asked"
+              <> " FROM final_path path CROSS JOIN current_response live"
+              <> "), cleared AS ("
+              <> " DELETE FROM mondo.response_answers existing USING current_response live"
+              <> " WHERE existing.response_id=live.response_id AND NOT EXISTS ("
+              <> " SELECT 1 FROM final_path path WHERE path.question_id=existing.question_id AND path.asked)"
+              <> ") SELECT EXISTS (SELECT 1 FROM current_response) OR EXISTS ("
+              <> " SELECT 1 FROM "
+              <> responseViewQualifiedTable
+              <> " WHERE response_id=$1 AND state='submitted')"
+          )
+          ( ((.responseId) >$< responseParam)
+              <> ((.changedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
+              <> ((toJSON . (.submittedPath)) >$< Encode.param (Encode.nonNullable Encode.jsonb))
+              <> ((fromIntegral . (.expectedSaveCount)) >$< Encode.param (Encode.nonNullable Encode.int8))
+          )
+          (Decode.singleRow (Decode.column (Decode.nonNullable Decode.bool)))
+    requireApplied applied
   ResponseExpired expired ->
     Tx.statement expired.responseId $
-      preparable ("UPDATE " <> responseViewQualifiedTable <> " SET state='expired' WHERE response_id=$1 AND state='in_progress'") responseParam Decode.noResult
+      preparable
+        ( "WITH expired AS ("
+            <> " UPDATE "
+            <> responseViewQualifiedTable
+            <> " SET state='expired' WHERE response_id=$1 AND state='in_progress' RETURNING response_id"
+            <> "), cleared AS ("
+            <> " DELETE FROM mondo.response_answers existing USING expired WHERE existing.response_id=expired.response_id"
+            <> ") DELETE FROM mondo.response_path_steps existing USING expired WHERE existing.response_id=expired.response_id"
+        )
+        responseParam
+        Decode.noResult
+
+requireApplied :: Bool -> Tx.Transaction ()
+requireApplied applied =
+  unless applied (Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Response view is missing earlier events'; END $$")
+
+responseViewNeedsReplay :: Tx.Transaction Bool
+responseViewNeedsReplay =
+  Tx.statement () $
+    preparable
+      ("SELECT EXISTS (SELECT 1 FROM " <> responseViewQualifiedTable <> " WHERE projected_save_count IS NULL)")
+      Encode.noParams
+      (Decode.singleRow (Decode.column (Decode.nonNullable Decode.bool)))
 
 responseParam :: Encode.Params ResponseId
 responseParam = responseIdText >$< textParam

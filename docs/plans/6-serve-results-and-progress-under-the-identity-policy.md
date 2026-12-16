@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Test threshold and pagination rules on live submitted responses and supply the removal acceptance surfaces."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T19:12:12Z
+      mode: "implement"
+      note: "Record owner-approved results disclosure and implement the results and progress slice."
 ---
 
 # Serve results and progress under the identity policy
@@ -51,8 +56,11 @@ policy cannot be read through these routes by accident.
 
 ## Progress
 
-- [ ] M1: Answers and path steps of responses are projected into two tables, and a rebuild of
-      the projection produces the same rows.
+- [x] M1 (2026-12-16): The response subscription writes answers and final path steps.
+      The PostgreSQL test replayed both tables, redelivered an earlier save, and
+      verified adoption rebuilt a fixture with pre-results rows. The live worker
+      projected the branch changes and cleared expired drafts in the isolated
+      HTTP fixture. Generated conformance passed with all three response targets.
 - [ ] M2: The results query returns counts, open answers, and blank and skipped counts, for
       one revision and across revisions, and withholds a group below the minimum size.
 - [ ] M3: The progress query and the invitation list work, and a voluntary instrument reports
@@ -65,7 +73,10 @@ policy cannot be read through these routes by accident.
 
 ## Surprises & Discoveries
 
-(None yet.)
+- An existing response subscription may have checkpointed the saves needed to
+  populate the new targets. The migration marks existing rows for replay.
+  `mondo-server adopt-projections` rebuilds the catalog group before those rows
+  can serve results, and retries resume an interrupted replay.
 
 
 ## Decision Log
@@ -83,7 +94,7 @@ policy cannot be read through these routes by accident.
   revisions, which is what makes the counts comparable.
   Date: 2026-12-16
 
-- Decision (provisional): The minimum group size governs counts, breakdowns, and the read
+- Decision (owner-approved): The minimum group size governs counts, breakdowns, and the read
   for a program. Under the attributed policy it does not hide an individual response from
   the owner. Its default is 1.
   Rationale: The specification's section 9 says the attributed reader sees each answer with
@@ -91,11 +102,16 @@ policy cannot be read through these routes by accident.
   only if the rule applies to aggregates.
   Date: 2026-12-16
 
-- Decision (provisional): On a voluntary instrument, progress lists the individuals who
+- Decision (owner-approved): On a voluntary instrument, progress lists the individuals who
   submitted and reports everyone else as one count, which is itself withheld when it is
   below the minimum group size and not zero.
   Rationale: Section 6 says declining or not answering is reported for no individual. A count
   of one would report it for an individual.
+  Date: 2026-12-16
+
+- Decision (owner-approved). Withhold a breakdown if it contains a nonzero cell
+  below the minimum. Omit totals and page metadata that would reconstruct a
+  suppressed cell. A disclosed group can show true zero counts.
   Date: 2026-12-16
 
 - Decision: One function decides what a reader may see, and it withholds everything under a
@@ -241,7 +257,7 @@ Across revisions count only responses whose definition contained the question.
 Keep the actual revision on each row. Count multiple choice once per selected option.
 Apply the threshold before pagination to each requested group, including answer
 buckets, blank and skipped counts, number and date summaries and progress states.
-Provisionally withhold the whole affected breakdown if any nonzero cell is below
+Withhold the whole affected breakdown if any nonzero cell is below
 the minimum. Omit totals and page metadata that would reconstruct a suppressed cell.
 A withdrawn response must change the threshold decision on the next read.
 

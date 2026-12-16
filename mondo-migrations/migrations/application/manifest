@@ -9,3 +9,4 @@
 0009-reserve-responses-and-store-state.sql
 0010-index-response-fact-deliveries.sql
 0011-store-response-query-view.sql
+0012-store-response-answers-and-path-steps.sql

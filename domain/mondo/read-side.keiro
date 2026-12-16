@@ -197,16 +197,30 @@ target responses {
   reset = clear
 }
 
+target response_answers {
+  schema = "mondo"
+  table = "response_answers"
+  reset = clear
+  depends-on = [ responses ]
+}
+
+target response_path_steps {
+  schema = "mondo"
+  table = "response_path_steps"
+  reset = clear
+  depends-on = [ responses ]
+}
+
 rebuild-group response_views {
-  targets = [ responses ]
-  order = [ responses ]
+  targets = [ responses response_answers response_path_steps ]
+  order = [ responses response_answers response_path_steps ]
 }
 
 projection-owner response_view_writer {
   source = aggregate Response
   delivery = subscription
   group = response_views
-  targets = [ responses ]
+  targets = [ responses response_answers response_path_steps ]
   order = 20
   subscription = "mondo-response-view"
   dedup = "mondo-response-view-v1"
@@ -228,10 +242,12 @@ readmodel response_view {
     opened_at timestamptz required
     submitted_at timestamptz
     submitted_path jsonb
+    projected_save_count bigint
   }
-  version = 1
-  shape = "fnv1a:bab9bb8ee248a3e8"
+  version = 2
+  shape = "fnv1a:edf1708ed22f926c"
   freshness = wait-for-head category "response"
   group = response_views
-  targets = [ responses ]
+  targets = [ responses response_answers response_path_steps ]
+  backing = responses
 }

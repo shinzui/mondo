@@ -3,6 +3,7 @@ module Main (main) where
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (throwIO)
 import Control.Monad (forM, unless)
+import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, getCurrentTime)
@@ -10,13 +11,16 @@ import Hasql.Decoders qualified as Decode
 import Hasql.Encoders qualified as Encode
 import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
+import Keiro.Projection (CatalogAsyncApplyOutcome (..))
 import Keiro.Projection.Catalog (mkRebuildGroupId)
 import Keiro.ReadModel.Rebuild
+import Keiro.Stream qualified as Stream
+import Kiroku.Store.Read (readStreamForward)
 import Kiroku.Store.Subscription (initializeSubscriptionCheckpoint)
 import Kiroku.Store.Subscription.Types (MissingCheckpointPolicy (FromBeginning), SubscriptionName (..))
 import Kiroku.Store.Transaction (runTransaction)
-import Kiroku.Store.Types (GlobalPosition (..))
-import Mondo.App.Config (AppConfig (..), adoptInstrumentCatalog, withAppConfig)
+import Kiroku.Store.Types (EventType (..), GlobalPosition (..), RecordedEvent (..), StreamVersion (..))
+import Mondo.App.Config (AppConfig (..), adoptProjections, withAppConfig)
 import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
 import Mondo.Instrument.Authoring
 import Mondo.Instrument.Command (CreateDecision (..), applyCreateInstrument, mintCommandId, prepareCreate)
@@ -36,12 +40,14 @@ import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Admission qualified as Response
 import Mondo.Response.Answer qualified as Response
 import Mondo.Response.Authoring qualified as Response
+import Mondo.Response.Command qualified as Response (responseStreamFor)
 import Mondo.Response.Expiration qualified as Response
 import Mondo.Response.Fold qualified as Response
 import Mondo.Response.Identity qualified as Response
 import Mondo.Response.Opening qualified as Response
 import Mondo.Response.Participation qualified as Response
 import Mondo.Response.Path qualified as Response
+import Mondo.Response.ReadModel (deliverResponseView, resolveResponseViewDelivery)
 import Mondo.Response.Reservation qualified as Response (lookupReservation)
 import Mondo.Subject (Caller (..), SubjectKind (..), SubjectRef, parseSubjectRef)
 import ResponseHttpFixture (verifyResponseSaveHttp)
@@ -83,7 +89,7 @@ main =
           runTransaction $
             Tx.sql "UPDATE keiro.keiro_projection_rebuild_groups SET slice_fingerprint='slice-v6:previous-fixture' WHERE group_id='instrument_authority'"
       either (fail . show) pure changed
-      adoptInstrumentCatalog plan url
+      adoptProjections plan url
       adopted <- readSnapshot
       unless (before == adopted) (fail "Catalog adoption changed the existing Instrument data.")
       group <- either (fail . show) pure (mkRebuildGroupId "instrument_authority")
@@ -99,8 +105,8 @@ main =
         _ -> fail "Authority replay changed the revision or enqueued a second fact."
 
       verifyInvitationReplay config owner created.instrumentId
-      verifyResponseReservation config owner created.instrumentId
-      verifyResponseViewReplay config
+      response <- verifyResponseReservation config owner created.instrumentId
+      verifyResponseViewReplay config (adoptProjections plan url) response
 
 verifyInvitationReplay :: AppConfig -> SubjectRef -> InstrumentId -> IO ()
 verifyInvitationReplay config owner instrument = do
@@ -143,7 +149,7 @@ timerResidue =
       Encode.noParams
       (Decode.singleRow ((,,) <$> Decode.column (Decode.nonNullable Decode.text) <*> Decode.column (Decode.nonNullable Decode.bool) <*> (fromIntegral <$> Decode.column (Decode.nonNullable Decode.int8))))
 
-verifyResponseReservation :: AppConfig -> SubjectRef -> InstrumentId -> IO ()
+verifyResponseReservation :: AppConfig -> SubjectRef -> InstrumentId -> IO Response.ResponseId
 verifyResponseReservation config owner instrument = do
   respondent <- maybe (fail "Invalid fixture respondent.") pure (parseSubjectRef "person:response-recipient")
   invitation <- mintInvitationId >>= either (fail . Text.unpack) pure
@@ -198,6 +204,7 @@ verifyResponseReservation config owner instrument = do
   verifyResponseSaves config direct
   verifyResponseSubmission config direct response
   verifyUnfinishedExpiry config respondent owner instrument
+  pure response
   where
     matches identifier = \case
       Right (Response.Opened actual) -> actual == identifier
@@ -270,6 +277,10 @@ verifyUnfinishedExpiry config respondent owner instrument = do
   case incomplete of
     Left (Response.SubmissionIncomplete _) -> pure ()
     _ -> fail "A required-answer omission submitted."
+  question <- either (fail . Text.unpack) pure (parseQuestionId "question_01h455vb4pex5vsknk084sn021")
+  let patch = Response.AnswerPatch [Response.PatchEntry question (Response.Enter (Response.BooleanAnswer False))]
+  saved <- Response.saveRespondentAnswers config direct 0 patch (\_ _ -> pure (Right ()))
+  unless (saved == Right 1) (fail "The expiry fixture could not save its draft answer.")
   let revoke = RevokeInvitation (RevokeInvitationData invitation owner ending now)
   ended <- runInvitationCommand config revoke (pure (Right () :: Either () ()))
   unless (ended == InvitationAccepted) (fail "Fixture revocation failed.")
@@ -285,8 +296,8 @@ countResponseStreams =
     preparable "SELECT count(*) FROM kiroku.streams WHERE category='response'" Encode.noParams $
       fromIntegral <$> Decode.singleRow (Decode.column (Decode.nonNullable Decode.int8))
 
-verifyResponseViewReplay :: AppConfig -> IO ()
-verifyResponseViewReplay config = do
+verifyResponseViewReplay :: AppConfig -> IO () -> Response.ResponseId -> IO ()
+verifyResponseViewReplay config adopt response = do
   initialized <- runStore config.store (initializeSubscriptionCheckpoint (SubscriptionName "mondo-response-view") 0 FromBeginning)
   case initialized of
     Right (Right _) -> pure ()
@@ -307,6 +318,44 @@ verifyResponseViewReplay config = do
             Encode.noParams
             (Decode.singleRow ((,,) <$> Decode.column (Decode.nonNullable Decode.int8) <*> Decode.column (Decode.nonNullable Decode.int8) <*> Decode.column (Decode.nullable Decode.bool)))
   unless (shape == Right (1, 1, Just True)) (fail "The rebuilt response view changed participation or copied an answer.")
+  let readTargets =
+        runStore config.store $
+          runTransaction $
+            Tx.statement () $
+              preparable
+                ( "SELECT (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.response_id,a.question_id)::text FROM mondo.response_answers a),"
+                    <> " (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.response_id,p.question_id)::text FROM mondo.response_path_steps p)"
+                )
+                Encode.noParams
+                (Decode.singleRow ((,) <$> Decode.column (Decode.nonNullable Decode.text) <*> Decode.column (Decode.nonNullable Decode.text)))
+  first <- readTargets
+  case first of
+    Right (answers, steps)
+      | Text.isInfixOf "\"value\": true" answers,
+        Text.isInfixOf "\"asked\": true" steps,
+        not (Text.isInfixOf "\"value\": false" answers) ->
+          pure ()
+    _ -> fail "The response projection lost a submitted answer or kept an expired draft."
+
+  events <- runStore config.store (readStreamForward (Stream.streamName (Response.responseStreamFor response)) (StreamVersion 0) 3)
+  olderSave <- case fmap (filter ((== EventType "AnswersSaved") . (.eventType)) . toList) events of
+    Right [saved] -> pure saved
+    _ -> fail "The submitted response does not have its fixture save event."
+  (identity, writer, _, _, _, _) <- either (fail . Text.unpack) pure resolveResponseViewDelivery
+  redelivered <- runStore config.store (deliverResponseView config identity writer olderSave)
+  unless (redelivered `elem` [Right CatalogAsyncApplied, Right CatalogAsyncDuplicate]) (fail "The response view rejected harmless redelivery.")
+  afterRedelivery <- readTargets
+  unless (afterRedelivery == first) (fail "Redelivering an older save changed the submitted projection.")
+
+  legacy <- runStore config.store $ runTransaction $ do
+    Tx.sql "TRUNCATE mondo.response_answers, mondo.response_path_steps"
+    Tx.sql "UPDATE mondo.responses SET projected_save_count=NULL"
+    Tx.sql "UPDATE keiro.keiro_projection_rebuild_groups SET slice_fingerprint='slice-v6:legacy-response-view' WHERE group_id='response_views'"
+  either (fail . show) pure legacy
+  adopt
+  adopt
+  adopted <- readTargets
+  unless (adopted == first) (fail "Catalog adoption failed to rebuild the response answer and path tables.")
 
 countFacts :: Tx.Transaction Int
 countFacts =

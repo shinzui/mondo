@@ -20,8 +20,8 @@ responseViewReadModelBlueprint =
     { name = "mondo-response-view"
     , tableName = "responses"
     , schema = "mondo"
-    , version = 1
-    , shapeHash = "fnv1a:bab9bb8ee248a3e8"
+    , version = 2
+    , shapeHash = "fnv1a:edf1708ed22f926c"
     , cursorAuthority = DurableQueryCursor "mondo-response-view"
     , query = responseViewQuery
     }

@@ -12,7 +12,7 @@ import Keiro.ReadModel (readModelCursorAuthority, readModelDefaultFreshness, rea
 readModelFacts :: [(String, String, String)]
 readModelFacts =
   [ ("registryName", "mondo-response-view", T.unpack (readModelName responseViewReadModel))
-  , ("shapeHash", "fnv1a:bab9bb8ee248a3e8", T.unpack (readModelShapeHash responseViewReadModel))
+  , ("shapeHash", "fnv1a:edf1708ed22f926c", T.unpack (readModelShapeHash responseViewReadModel))
   , ("freshness", "WaitForHead (CategoryVisibleHead \"response\")", show (readModelDefaultFreshness responseViewReadModel))
   , ("cursorAuthority", "DurableQueryCursor \"mondo-response-view\"", show (readModelCursorAuthority responseViewReadModel))
   ]
@@ -20,8 +20,8 @@ readModelFacts =
 
 catalogFactsAgainst :: [Catalog.CatalogRegistration] -> [Catalog.AsyncProjectionRegistration] -> [Catalog.ResolvedQuerySupply] -> [(String, String, String)]
 catalogFactsAgainst registrations asyncRegistrations supplies =
-  [ ("catalogRegistration", "mondo-response-view|1|fnv1a:bab9bb8ee248a3e8|response_views", renderRegistration [entry | entry <- registrations, Catalog.queryModelIdText entry.queryModelId == "response_view"])
-  , ("querySupply", "response_view_writer|response_views|responses", renderSupply [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "response_view"])
+  [ ("catalogRegistration", "mondo-response-view|2|fnv1a:edf1708ed22f926c|response_views", renderRegistration [entry | entry <- registrations, Catalog.queryModelIdText entry.queryModelId == "response_view"])
+  , ("querySupply", "response_view_writer|response_views|response_answers,response_path_steps,responses", renderSupply [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "response_view"])
   , ("projectionDelivery", "subscription", renderDelivery [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "response_view"])
   , ("asyncRegistration:response_view_writer", "mondo-response-view|mondo-response-view-v1", renderAsync [entry | entry <- asyncRegistrations, Catalog.projectionIdText entry.projectionId == "response_view_writer"])
   ]

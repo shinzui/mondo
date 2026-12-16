@@ -1,19 +1,23 @@
-module Mondo.App.Config (AppConfig (..), withAppConfig, adoptInstrumentCatalog) where
+module Mondo.App.Config (AppConfig (..), withAppConfig, adoptProjections) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.PostgreSQL.Migrate (MigrationPlan)
-import Keiro.Projection.Catalog (ValidatedProjectionCatalog, mkRebuildGroupId)
+import Keiro.Projection.Catalog (ValidatedProjectionCatalog)
 import Keiro.ReadModel.Rebuild qualified as Rebuild
 import Keiro.Telemetry (KeiroMetrics, newKeiroMetrics)
 import Kiroku.Store (KirokuStore)
+import Kiroku.Store.Transaction (runTransaction)
+import Kiroku.Store.Types (GlobalPosition (..))
 import Mondo.App.Settings (Settings (..), revealSecret)
-import Mondo.Generated.ProjectionCatalog (registerProjectionCatalog, validatedProjectionCatalog)
+import Mondo.Generated.ProjectionCatalog (registerProjectionCatalog, responseViewsRebuildGroupId, validatedProjectionCatalog)
 import Mondo.Instrument.Event (InstrumentEventStream, instrumentEventStream)
 import Mondo.Postgres.Runner (requireMigrations, runStore, withStore)
+import Mondo.ResponseView.ReadModelHoles (responseViewNeedsReplay)
 import OpenTelemetry.Metric.Core (getMeter)
 import OpenTelemetry.SDK (OTelSignals (..), withOpenTelemetry)
 import OpenTelemetry.Trace.Core (Tracer, makeTracer, tracerOptions)
@@ -45,30 +49,54 @@ withAppConfig plan settings action = do
         Right (Left Rebuild.RegisteredGroupSliceDrift {}) ->
           fail "Mondo projection catalog changed. Apply the migrations and run mondo-server adopt-projections with the migration role before starting the service."
         Right (Left problem) -> fail ("Mondo projection catalog refused registration: " <> show problem)
-        Right (Right _) ->
-          action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics}
+        Right (Right _) -> do
+          needsReplay <- runStore store (runTransaction responseViewNeedsReplay)
+          case needsReplay of
+            Right False -> action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics}
+            Right True -> fail "The response views need replay. Run mondo-server adopt-projections with the migration role before starting the service."
+            Left _ -> fail "Mondo could not check whether the response views have been rebuilt."
 
-adoptInstrumentCatalog :: MigrationPlan -> Text -> IO ()
-adoptInstrumentCatalog plan connection = do
+adoptProjections :: MigrationPlan -> Text -> IO ()
+adoptProjections plan connection = do
   requireMigrations connection plan
   catalog <- evaluate validatedProjectionCatalog
-  authority <- either (fail . show) pure (mkRebuildGroupId "instrument_authority")
-  view <- either (fail . show) pure (mkRebuildGroupId "instrument_views")
   withOpenTelemetry $ \signals -> do
     metrics <- getMeter signals.otelMeterProvider "mondo" >>= newKeiroMetrics
     withStore connection "mondo" 2 metrics $ \store -> do
+      registerGroups store catalog Set.empty
+      replayResponseViews store catalog
+  where
+    registerGroups store catalog adopted = do
       result <- runStore store registerProjectionCatalog
       case result of
         Right (Right _) -> pure ()
-        Right (Left Rebuild.RegisteredGroupSliceDrift {}) -> do
-          outcome <- runStore store (Rebuild.adoptCatalogGroups catalog (authority :| [view]))
-          case outcome of
-            Right (Right _) -> do
-              checked <- runStore store registerProjectionCatalog
-              case checked of
-                Right (Right _) -> pure ()
-                _ -> fail "Mondo projection registration failed after adoption."
-            Right (Left problem) -> fail ("Mondo projection adoption was refused: " <> show problem)
-            Left _ -> fail "Mondo could not adopt the projection catalog in PostgreSQL."
+        Right (Left (Rebuild.RegisteredGroupSliceDrift group _ _))
+          | Set.notMember group adopted -> do
+              outcome <- runStore store (Rebuild.adoptCatalogGroups catalog (group :| []))
+              case outcome of
+                Right (Right _) -> registerGroups store catalog (Set.insert group adopted)
+                Right (Left problem) -> fail ("Mondo projection adoption was refused: " <> show problem)
+                Left _ -> fail "Mondo could not adopt the projection catalog in PostgreSQL."
         Right (Left problem) -> fail ("Mondo projection catalog refused registration: " <> show problem)
         Left _ -> fail "Mondo could not read its projection catalog in PostgreSQL."
+
+    replayResponseViews store catalog = do
+      runId <- either (fail . show) pure (Rebuild.mkRebuildRunId "response-results-v1")
+      let request = Rebuild.RebuildRequest runId "operator" "Populate response answers and path steps" (GlobalPosition 0)
+          options = Rebuild.defaultRebuildOptions request
+      previous <- runStore store (Rebuild.inspectCatalogRebuild runId)
+      case previous of
+        Right (Right report)
+          | report.runStatus == Rebuild.RebuildRunPromoted -> pure ()
+          | otherwise -> runStore store (Rebuild.resumeCatalogRebuild catalog runId options) >>= requirePromotion
+        Right (Left (Rebuild.CatalogRebuildRunNotFound _)) -> do
+          needsReplay <- runStore store (runTransaction responseViewNeedsReplay)
+          case needsReplay of
+            Right False -> pure ()
+            Right True -> runStore store (Rebuild.startCatalogRebuild catalog responseViewsRebuildGroupId options) >>= requirePromotion
+            Left _ -> fail "Mondo could not check whether the response views need replay."
+        _ -> fail "Mondo could not inspect the response view rebuild."
+
+    requirePromotion = \case
+      Right (Right report) | report.runStatus == Rebuild.RebuildRunPromoted -> pure ()
+      _ -> fail "Mondo did not finish rebuilding the response views. Retry adopt-projections after checking the catalog rebuild report."

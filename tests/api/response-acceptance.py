@@ -317,6 +317,11 @@ def replayed(directory, artifacts):
     eventually(lambda: sql(f"SELECT run_reference FROM mondo.responses WHERE response_id='{agent}'") == "fixture-run", "Agent provenance did not project.")
     for identifier in expired:
         eventually(lambda: sql(f"SELECT state FROM mondo.responses WHERE response_id='{identifier}'") == "expired", "An unfinished response did not expire.")
+        assert sql(f"SELECT count(*) FROM mondo.response_answers WHERE response_id='{identifier}'") == "0"
+        assert sql(f"SELECT count(*) FROM mondo.response_path_steps WHERE response_id='{identifier}'") == "0"
+    current_answers = sql(f"SELECT string_agg(answer->>'value', ',' ORDER BY answer->>'value') FROM mondo.response_answers WHERE response_id='{response}'")
+    assert current_answers == "9,Second answer"
+    assert sql(f"SELECT count(*) FROM mondo.response_path_steps WHERE response_id='{response}' AND NOT asked") == "1"
     probe = artifacts / "webhook.jsonl"
 
     def submitted_facts():
