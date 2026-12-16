@@ -81,6 +81,7 @@ in  Schema.Project::{
           , released "optparse-applicative" ">=0.18 && <0.20"
           , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
           , released "jappeace/ram:ram" ">=0.22 && <0.23"
+          , released "scientific" ">=0.3.10 && <0.4"
           , released "shinzui/settei:settei" "^>=0.3.0.0"
           , released "shinzui/settei:settei-env" "^>=0.3.0.0"
           , released "shinzui/settei:settei-kubernetes" "^>=0.3.0.0"
@@ -88,6 +89,9 @@ in  Schema.Project::{
           , released "shinzui/settei:settei-yaml" "^>=0.3.0.0"
           , released "text" ">=2.1 && <2.2"
           , released "time" ">=1.14 && <1.15"
+          , testDependency "QuickCheck" ">=2.16 && <2.20"
+          , testDependency "tasty" ">=1.4 && <1.6"
+          , testDependency "tasty-hunit" ">=0.10 && <0.11"
           ]
       , package "mondo-api" Schema.PackageType.Library
           [ local "mondo-core"

@@ -12,6 +12,7 @@ source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path"
 source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/read-side.keiro","sourceForm":"declared"}
 source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/shared.keiro","sourceForm":"declared"}
 semantic-contract {"languageSupport":"stable","languageVersion":6,"runtimeSemantics":"keiro-dsl/runtime-semantics/5"}
+module {"kind":"generated","path":"Mondo/Generated/StructuralConformance.hs","roleFamily":"StructuralConformance","roleOwnerKind":"context","roleOwnerName":"context mondo structural conformance"}
 module {"kind":"generated","path":"Mondo/Generated/BehaviorSourceMap.hs","roleFamily":"BehaviorSourceMap","roleOwnerKind":"context","roleOwnerName":"context mondo behavior source map"}
 module {"kind":"generated","path":"Mondo/Generated/Nominals.hs","roleFamily":"Nominals","roleOwnerKind":"context","roleOwnerName":"context mondo generated nominal declarations"}
 module {"kind":"generated","path":"Mondo/Generated/Nominals/Internal.hs","roleFamily":"Internal","roleOwnerKind":"context","roleOwnerName":"context mondo generated nominal ID internals"}
@@ -38,15 +39,18 @@ module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/Instrum
 module {"kind":"hole","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentView/ReadModelHoles.hs","roleFamily":"ReadModelHoles","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_view (line 108)"}
 module {"kind":"generated","owner":"mondo/read-side.keiro","path":"Mondo/InstrumentView/Generated/ReadModelHarness.hs","roleFamily":"ReadModelHarness","roleOwnerKind":"mondo/read-side.keiro:","roleOwnerName":"mondo/read-side.keiro: readmodel instrument_view (line 108)"}
 module {"kind":"generated","path":"Mondo/Generated/Conformance.hs","roleFamily":"Conformance","roleOwnerKind":"context","roleOwnerName":"context mondo service conformance facade"}
+mapping {"codecIdentity":"mondo.instrument-definition.json","codecVersion":"1","mode":"opaque","module":"Mondo.Instrument.Definition","package":"mondo-core","schema":1,"specName":"Definition","type":"Definition"}
 nominal-mapping {"bindingSymbol":"Mondo.Bindings.instrumentTitleBinding","bindingVersion":"1","canonicalType":"mondo.InstrumentTitle.v1","category":"scalar","fixtureSymbol":"Mondo.Bindings.instrumentTitleFixtures","initialSymbol":null,"mode":"nominal","module":"Mondo.Instrument.Title","package":"mondo-core","representation":"Text","schema":1,"specName":"InstrumentTitle","type":"InstrumentTitle"}
 nominal-mapping {"bindingSymbol":"Mondo.Bindings.subjectRefBinding","bindingVersion":"1","canonicalType":"mondo.SubjectRef.v1","category":"scalar","fixtureSymbol":"Mondo.Bindings.subjectRefFixtures","initialSymbol":null,"mode":"nominal","module":"Mondo.Subject","package":"mondo-core","representation":"Text","schema":1,"specName":"SubjectRef","type":"SubjectRef"}
 id-domain id-domain|name=InstrumentId|contract=keiro-dsl/id-domain/typeid-v7/1|prefix=instrument|separator=_|json=canonical-json-text
 id-domain id-domain|name=CommandId|contract=keiro-dsl/id-domain/typeid-v7/1|prefix=command|separator=_|json=canonical-json-text
+id-domain id-domain|name=QuestionId|contract=keiro-dsl/id-domain/typeid-v7/1|prefix=question|separator=_|json=canonical-json-text
 nominal-equality nominal-equality|name=CommandId|contract=keiro-dsl/nominal-equality/2|key=Text|domain=typeid-v7-text:command:keiro-dsl/id-domain/typeid-v7/1|owner=generated
 nominal-equality nominal-equality|name=IdentityPolicy|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:attributed,confidential,anonymous|owner=generated
 nominal-equality nominal-equality|name=InstrumentId|contract=keiro-dsl/nominal-equality/2|key=Text|domain=typeid-v7-text:instrument:keiro-dsl/id-domain/typeid-v7/1|owner=generated
 nominal-equality nominal-equality|name=InstrumentNoOp|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:instrument-unchanged|owner=generated
 nominal-equality nominal-equality|name=InstrumentRejection|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:instrument-already-exists,identity-policy-not-supported|owner=generated
+nominal-equality nominal-equality|name=QuestionId|contract=keiro-dsl/nominal-equality/2|key=Text|domain=typeid-v7-text:question:keiro-dsl/id-domain/typeid-v7/1|owner=generated
 nominal-equality nominal-equality|name=SubjectKind|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:person,agent|owner=generated
 binding {"kind":"binding","mappedName":"InstrumentTitle","module":"Mondo.Bindings","path":null,"schema":1,"signature":"instrumentTitleBinding :: NominalBinding Mondo.Instrument.Title.InstrumentTitle Text","symbol":"instrumentTitleBinding"}
 binding {"kind":"fixtures","mappedName":"InstrumentTitle","module":"Mondo.Bindings","path":null,"schema":1,"signature":"instrumentTitleFixtures :: NominalFixtureCases Mondo.Instrument.Title.InstrumentTitle","symbol":"instrumentTitleFixtures"}
@@ -71,4 +75,4 @@ projection-catalog-fact supply|instrument_state_lookup|instrument_state_writer|i
 projection-catalog-fact supply|instrument_view|instrument_writer|instrument_views|instruments|108|96
 projection-catalog-fact target|instrument_state|mondo|instrument_state|clear||52
 projection-catalog-fact target|instruments|mondo|instruments|clear||85
-semantic-impact {"declarations":[],"mappedSurfaceEvidenceVersion":1,"serviceInventory":[]}
+semantic-impact {"declarations":[{"consequences":[],"consumerEvidence":[],"consumers":[],"declaration":"Definition","identity":"opaque\u001fmondo-core:Mondo.Instrument.Definition:Definition\u001fmondo.instrument-definition.json\u001f1\u001fMondo.Instrument.DefinitionFixtures.definitionFixtures\u001f\u001f2a12905d8e8b1df2"}],"mappedSurfaceEvidenceVersion":1,"serviceInventory":["Definition"]}

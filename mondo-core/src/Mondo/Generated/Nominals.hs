@@ -18,6 +18,10 @@ module Mondo.Generated.Nominals
   , instrumentNoOpText
   , InstrumentRejection (..)
   , instrumentRejectionText
+  , QuestionId
+  , parseQuestionId
+  , mkQuestionId
+  , questionIdText
   , SubjectKind (..)
   , subjectKindText
   ) where
@@ -26,7 +30,7 @@ import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Keiki.Shape (CanonicalTypeName)
-import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText)
+import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText)
 import Keiki.Core (FieldProjection (..), FieldWitness, ExactFieldProjection (..), exactFieldWitness)
 import Data.List.NonEmpty (NonEmpty (..))
 import Keiki.ProjectionDomain (finiteProjectionDomain)
@@ -87,6 +91,8 @@ instrumentRejectionText :: InstrumentRejection -> Text
 instrumentRejectionText = \case
   InstrumentAlreadyExists -> "instrument-already-exists"
   IdentityPolicyNotSupported -> "identity-policy-not-supported"
+
+
 
 data SubjectKind = Person | Agent
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)

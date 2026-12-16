@@ -10,6 +10,7 @@ author: Nadeem Bitar
 maintainer: nadeem@gmail.com
 copyright: 2026 Nadeem Bitar
 build-type: Simple
+extra-source-files: test/golden/definition/*.json
 
 common warnings
   ghc-options:
@@ -41,6 +42,7 @@ library
     Mondo.Diagrams
     Mondo.Generated.Conformance
     Mondo.Instrument.Command
+    Mondo.Instrument.Definition
     Mondo.Instrument.Event
     Mondo.Instrument.Identity
     Mondo.Instrument.Projection
@@ -61,7 +63,9 @@ library
     Mondo.Generated.Nominals.Internal
     Mondo.Generated.ProjectionCatalog
     Mondo.Generated.ReplayAudit
+    Mondo.Generated.StructuralConformance
     Mondo.Instrument.BehaviorHoles
+    Mondo.Instrument.DefinitionFixtures
     Mondo.Instrument.Generated.BehaviorContract
     Mondo.Instrument.Generated.Codec
     Mondo.Instrument.Generated.Domain
@@ -103,6 +107,7 @@ library
     optparse-applicative >=0.18 && <0.20,
     pg-migrate ^>=1.2.0.0,
     ram >=0.22 && <0.23,
+    scientific >=0.3.10 && <0.4,
     settei ^>=0.3.0.0,
     settei-env ^>=0.3.0.0,
     settei-kubernetes ^>=0.3.0.0,
@@ -140,4 +145,19 @@ test-suite mondo-core-domain
     base,
     keiro ^>=0.28.0.0,
     mondo-core,
+    text,
+
+test-suite mondo-core-definition
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-definition
+  main-is: Main.hs
+  build-depends:
+    QuickCheck >=2.16 && <2.20,
+    aeson,
+    base,
+    containers,
+    mondo-core,
+    tasty >=1.4 && <1.6,
+    tasty-hunit >=0.10 && <0.11,
     text,

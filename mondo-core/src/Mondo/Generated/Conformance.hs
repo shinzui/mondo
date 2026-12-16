@@ -5,6 +5,7 @@ module Mondo.Generated.Conformance
   , runServiceBehaviorChecks
   ) where
 
+import Mondo.Generated.StructuralConformance qualified as StructuralConformance
 import Mondo.Instrument.Generated.Harness qualified as Instrument
 import Mondo.InstrumentStateLookup.Generated.ReadModelHarness qualified as InstrumentStateLookup
 import Mondo.InstrumentView.Generated.ReadModelHarness qualified as InstrumentView
@@ -15,7 +16,8 @@ import Data.Text qualified as Text
 runServiceConformanceChecks :: IO [(String, Bool)]
 runServiceConformanceChecks =
   pure (
-    [("aggregate/Instrument/" <> fact, passed) | (fact, passed) <- Instrument.harnessAssertions]
+    [("structural/" <> fact, passed) | (fact, passed) <- StructuralConformance.structuralConformanceAssertions]
+    <> [("aggregate/Instrument/" <> fact, passed) | (fact, passed) <- Instrument.harnessAssertions]
     <> [("readmodel/instrument_state_lookup/" <> fact, passed) | (fact, passed) <- InstrumentStateLookup.readModelFactResults]
     <> [("readmodel/instrument_view/" <> fact, passed) | (fact, passed) <- InstrumentView.readModelFactResults]
   )

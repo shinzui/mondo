@@ -3,6 +3,7 @@ context mondo
 
 id InstrumentId prefix=instrument
 id CommandId prefix=command
+id QuestionId prefix=question
 
 enum IdentityPolicy { Attributed=attributed Confidential=confidential Anonymous=anonymous }
 enum SubjectKind { Person=person Agent=agent }
@@ -13,4 +14,11 @@ mapped nominal SubjectRef : Text {
   binding-version = "1"
   canonical-type = "mondo.SubjectRef.v1"
   fixtures = "Mondo.Bindings.subjectRefFixtures"
+}
+
+mapped opaque Definition {
+  haskell package=mondo-core module=Mondo.Instrument.Definition type=Definition
+  codec = "mondo.instrument-definition.json"
+  version = "1"
+  fixtures = "Mondo.Instrument.DefinitionFixtures.definitionFixtures"
 }

@@ -55,9 +55,11 @@ responses are validated against.
 
 ## Progress
 
-- [ ] M1: `Mondo.Instrument.Definition` exists with its validation, and one representative
-      definition round-trips through the generated domain harness as a command and event
-      field.
+- [x] M1 (2026-12-16): All eight answer domains and the condition forms appear
+      in the v1 golden. The domain harness passed the representative definition
+      through a temporary command, event, and replay. After removing the probe,
+      the definition suite passed its 100 round-trip cases, and both conformance
+      gates passed.
 - [ ] M2: A draft is saved and read, a revision is published and read, and a published
       revision never changes.
 - [ ] M3: Settings, the identity policy, opening, closing, and the deadline work, and
@@ -70,7 +72,11 @@ responses are validated against.
 
 ## Surprises & Discoveries
 
-(None yet.)
+- Keiro's `mapped opaque` supports the hand-owned recursive JSON codec
+  directly. The probe emitted `CoverageOpaqueSurface` for its persisted
+  definition field and the generated domain harness verified that field.
+  The production gates will account for the declared definition boundary
+  and reject unexpected warnings and mapped consumers.
 
 
 ## Decision Log

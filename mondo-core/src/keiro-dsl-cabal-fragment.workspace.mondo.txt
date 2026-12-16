@@ -22,6 +22,7 @@ other-modules:
     Mondo.Generated.Nominals.Internal
     Mondo.Generated.ProjectionCatalog
     Mondo.Generated.ReplayAudit
+    Mondo.Generated.StructuralConformance
     Mondo.Instrument.BehaviorHoles
     Mondo.Instrument.Generated.BehaviorContract
     Mondo.Instrument.Generated.Codec
@@ -57,5 +58,7 @@ consumer-packages:
 
 consumer-modules:
     Mondo.Bindings
+    Mondo.Instrument.Definition
+    Mondo.Instrument.DefinitionFixtures
     Mondo.Instrument.Title
     Mondo.Subject

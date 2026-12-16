@@ -1,0 +1,18 @@
+{
+  "consentText": "The team reads these answers.",
+  "questions": [
+    {"id":"question_01h455vb4pex5vsknk084sn021","prompt":"Do you use Mondo?","required":true,"domain":{"kind":"yesNo"}},
+    {"id":"question_01h455vb4pex5vsknk084sn022","prompt":"Which tool do you use most?","required":true,"domain":{"kind":"singleChoice","options":[{"key":"web","label":"Web"},{"key":"cli","label":"Command line"}]}},
+    {"id":"question_01h455vb4pex5vsknk084sn023","prompt":"Which tools have you tried?","required":true,"domain":{"kind":"multipleChoice","options":[{"key":"web","label":"Web"},{"key":"cli","label":"Command line"}],"minSelected":0,"maxSelected":2}},
+    {"id":"question_01h455vb4pex5vsknk084sn024","prompt":"How easy was setup?","required":true,"domain":{"kind":"scale","low":1,"high":5,"lowLabel":"Difficult","highLabel":"Easy"}},
+    {"id":"question_01h455vb4pex5vsknk084sn025","prompt":"How many hours did it take?","required":true,"domain":{"kind":"number","low":0,"high":40.5}},
+    {"id":"question_01h455vb4pex5vsknk084sn026","prompt":"When did you first start?","required":true,"domain":{"kind":"date","low":"2025-01-01","high":"2026-12-31"}},
+    {"id":"question_01h455vb4pex5vsknk084sn027","prompt":"What should we improve?","required":true,"domain":{"kind":"text","maxLength":2000},"rule":{"kind":"condition","when":{"kind":"all","conditions":[
+      {"kind":"equals","question":"question_01h455vb4pex5vsknk084sn021","value":true},
+      {"kind":"any","conditions":[{"kind":"includes","question":"question_01h455vb4pex5vsknk084sn023","option":"cli"},{"kind":"atLeast","question":"question_01h455vb4pex5vsknk084sn024","value":2}]},
+      {"kind":"not","condition":{"kind":"atMost","question":"question_01h455vb4pex5vsknk084sn025","value":0}},
+      {"kind":"answered","question":"question_01h455vb4pex5vsknk084sn026"}
+    ]}}},
+    {"id":"question_01h455vb4pex5vsknk084sn028","prompt":"How can we follow up?","required":true,"domain":{"kind":"formattedText","format":"email"}}
+  ]
+}

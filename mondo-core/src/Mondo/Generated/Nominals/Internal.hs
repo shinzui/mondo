@@ -10,6 +10,11 @@ module Mondo.Generated.Nominals.Internal
   , mkInstrumentId
   , instrumentIdText
   , unsafeInstrumentIdFromLegacyText
+  , QuestionId
+  , parseQuestionId
+  , mkQuestionId
+  , questionIdText
+  , unsafeQuestionIdFromLegacyText
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), withText)
@@ -68,3 +73,28 @@ instrumentIdText (InstrumentId value) = value
 
 unsafeInstrumentIdFromLegacyText :: Text -> InstrumentId
 unsafeInstrumentIdFromLegacyText = InstrumentId
+
+newtype QuestionId = QuestionId Text
+  deriving stock (Generic, Eq, Ord, Show)
+
+instance CanonicalTypeName QuestionId
+
+instance ToJSON QuestionId where
+  toJSON = toJSON . questionIdText
+
+instance FromJSON QuestionId where
+  parseJSON = withText "QuestionId" (either (fail . T.unpack) pure . parseQuestionId)
+
+parseQuestionId :: Text -> Either Text QuestionId
+parseQuestionId input = case validateIdDomainText (typeIdV7Domain "question") input of
+  Left reason -> Left (T.pack (show reason))
+  Right () -> Right (QuestionId input)
+
+mkQuestionId :: Text -> Either Text QuestionId
+mkQuestionId = parseQuestionId
+
+questionIdText :: QuestionId -> Text
+questionIdText (QuestionId value) = value
+
+unsafeQuestionIdFromLegacyText :: Text -> QuestionId
+unsafeQuestionIdFromLegacyText = QuestionId
