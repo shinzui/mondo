@@ -1,0 +1,468 @@
+---
+title: "Mondo (問答) — Initial Specification"
+type: service-spec
+status: initial specification; independent project decided; boundary proposed; implementation pending
+canonical: mori://shinzui/mondo/docs/initial-spec
+---
+
+# Mondo (問答) — Initial Specification
+
+## 1. Purpose and status
+
+Mondo asks typed questions of many respondents and keeps what they answer. It answers **what
+did we ask, whom did we ask, and what did each of them say**. One service holds a readiness
+check put to a team, a retrospective, the form behind a landing page, and a customer survey
+whose later questions depend on earlier answers. The name 問答 means question and answer.
+
+This document was drafted on 2026-12-16. It specifies intended behavior. No runtime, API,
+storage, or integration exists. Names written in `code` are provisional until a plan in this
+repository ratifies them.
+
+Two things are decided. The project owner decided both on 2026-12-16, and
+`mori://shinzui/kikan/okf/research/concepts/RES-8` records them:
+
+- Mondo is an independent project. Its core has no Kikan dependency, and it joins the Kikan
+  platform (`mori://shinzui/kikan`) through a binding (section 14).
+- A decision that chooses the next question runs on `mori://shinzui/shikumi`, linked
+  in-process (section 8).
+
+Everything else here is a proposal. Kikan has not accepted the boundary in section 2, and
+section 16 lists the decisions that are still open.
+
+### 1.1 Why a separate service
+
+RES-8 read twelve Kikan projects on 2026-12-16 and found that none owns a set of typed
+questions asked of many respondents, or the answers they give:
+
+- A `mori://shinzui/rei` reflection is one person's text, with no respondent and no answer
+  domain.
+- `mori://shinzui/danwa` can mark a message as a question and as answered. The answers are
+  messages that every participant sees.
+- `mori://shinzui/kizashi` delivers a request for attention and holds neither questions nor
+  answers.
+- A `mori://shinzui/shikigami` approval parks one run for one decision.
+- `mori://shinzui/kanmon` verifies a foreign provider's payload. A form the organization
+  designs is not foreign, and a visitor's submission carries no provider signature.
+- `mori://shinzui/jinmyaku` records the outside person and the fact of a touchpoint, and keeps
+  raw content out.
+
+If each of them grew its own forms, each would hold its own responses and its own rule for
+confidentiality and erasure, and one instrument could not reach members and customers alike.
+
+### 1.2 The first release
+
+The first release covers:
+
+- instruments made of typed questions, with immutable revisions;
+- invitations to named respondents and to holders of a link, with a deadline;
+- responses that are saved in part and submitted once;
+- conditions over closed answers, and decision programs over free text;
+- three identity policies;
+- a public endpoint for instruments marked public;
+- facts published without answers, and results read through an authorized query;
+- a core that builds and runs with no Kikan service, and a Kikan binding.
+
+Later or separate work: a visual builder, file uploads, payments, signatures, scoring and
+quizzes, translation of instruments, scheduling of recurring instruments, and analysis of
+responses. Analysis is a program that reads responses through section 11. It is not part of
+Mondo.
+
+## 2. Ownership and exclusions
+
+| Concern | Authority |
+|---|---|
+| Instruments and their revisions; questions and answer domains; conditions; decision programs pinned to a revision | Mondo |
+| Invitations, links, deadlines, and who has been asked | Mondo |
+| Responses, partial and submitted; the path asked; the evidence behind each model decision | Mondo |
+| The identity policy of an instrument and its enforcement on every read and every published fact | Mondo |
+| The consent text shown and the retention period | Mondo |
+| The public endpoint and its limits | Mondo |
+
+In a Kikan deployment these stay with their owners:
+
+| Concern | Authority |
+|---|---|
+| Authentication of people and agents | `mori://shinzui/shomei` |
+| Principals, and the teams an audience is resolved from | `mori://shinzui/meibo` |
+| Authorization decisions and the relationship schema | `mori://shinzui/en`, `mori://shinzui/kikan-en` |
+| Delivery of invitations, reminders, and escalation | `mori://shinzui/kizashi` |
+| A conversation in which answers are collected or results discussed | `mori://shinzui/danwa` |
+| Decision types and how an answer is derived from evidence | `mori://shinzui/shikumi` |
+| Runs that analyze responses | `mori://shinzui/shikigami` |
+| The outside person and the touchpoint | `mori://shinzui/jinmyaku` |
+| Retrospective results as reflections and intentions | `mori://shinzui/rei` |
+| Appraisal of reported evidence | `mori://shinzui/keiei` |
+| Counts of views, starts, and submissions | `mori://shinzui/kansoku` |
+| Activity history | `mori://shinzui/kawa` |
+| Composition and member surfaces, including a builder | `mori://shinzui/madoguchi`, `mori://shinzui/hiroba` |
+| The public endpoint's domain and network isolation | `mori://shinzui/nagare` |
+
+A response says what a respondent answered. It does not say the answer is true, and it is not
+a decision, an approval, or a measurement. Mondo delivers no notifications and keeps no copy of
+a directory. It is not a page builder and hosts no site.
+
+The interface comes before the builder. Agents author instruments and answer them, so Mondo is
+an API first. A web form is one way to answer. A conversation with an agent is another.
+
+## 3. Domain model
+
+An **instrument** is a set of typed questions with an owner, one identity policy, and a state:
+`draft`, `open`, or `closed`. An open instrument accepts responses. A closed one accepts none.
+
+A **revision** is one published state of an instrument: its questions, their answer domains,
+its conditions, its decision programs with the model and settings pinned to them, and its
+consent text. Revisions are numbered and never change. One revision is current.
+
+A **question** has an identifier that is stable across revisions, a prompt, an answer domain,
+and a flag that says whether an answer is required. The identifier names one meaning and one
+answer domain, so that counts stay comparable across revisions. Changing the domain makes a
+new question.
+
+An **invitation** asks one respondent to answer one instrument, usually by a deadline. It is
+tied to the revision that was current when it was issued.
+
+A **respondent** is whoever answers. There are three kinds:
+
+| Kind | Who | How Mondo knows them |
+|---|---|---|
+| Subject | A signed-in person or agent | An opaque reference supplied by the authentication port, with a flag that separates agents from people |
+| Link holder | A known person who does not sign in | The invitation link they hold |
+| Visitor | Anyone, on a public instrument | Not at all |
+
+A **response** is one respondent's answers to one revision. Its state is `in_progress`,
+`submitted`, `expired`, or `withdrawn`. It records how it was collected: a form, the API, or a
+conversation.
+
+A **path** is the ordered list of questions the respondent was actually asked, with the reason
+each branch was taken.
+
+An **identity policy** is `attributed`, `confidential`, or `anonymous` (section 9).
+
+Each of these has an opaque identifier. The prefixes are provisional.
+
+## 4. Questions and answer domains
+
+A closed domain can be counted. An open domain cannot.
+
+| Domain | Kind | An answer is |
+|---|---|---|
+| Yes or no | Closed | One of two values |
+| Single choice | Closed | One of the authored options |
+| Multiple choice | Closed | A set of the authored options, with authored bounds on its size |
+| Scale | Closed | One level of an ordered scale with labelled ends |
+| Number | Closed | A number within authored bounds |
+| Date | Closed | A date within authored bounds |
+| Text | Open | Short or long text within an authored length |
+| Formatted text | Open | Text that matches a declared format: an email address, a URL, or a telephone number |
+
+- Every answer is checked against its domain when it is saved and again at submission. A
+  refusal names the question.
+- A required question blocks submission. It does not block saving.
+- A question that the path skipped has no answer, and that is different from an optional
+  question left blank. Results distinguish the two.
+- An instrument under the anonymous policy cannot contain a formatted-text question, because
+  such an answer names the respondent.
+
+## 5. Revisions
+
+- A draft is edited freely. Publishing it makes the next revision.
+- Drafting and publishing are separate permissions. A draft written by an agent stays a draft
+  until a person with authority publishes it.
+- A response belongs to one revision for its whole life and reads back with that revision's
+  wording and answer domains.
+- Publishing a revision while the instrument is open leaves responses in progress on their own
+  revision. New invitations and new visits use the current one.
+- A revision that carries a decision program cannot be published without a stored evaluation
+  (section 8.3).
+
+## 6. Invitations and respondents
+
+- The caller supplies the audience as a list of subjects. The list is fixed when the
+  invitations are issued. Someone who joins a team afterwards is not added silently.
+- Only an invited respondent can open an instrument that is not public.
+- A respondent has at most one invitation to an instrument.
+- An invitation link is unguessable, expires, and can be revoked. It opens that invitation's
+  response and nothing else. An unknown, an expired, and a revoked link all get the same
+  answer. Mondo stores a digest of the link and not the link.
+- An invitation records whether the respondent has been asked, has started, or has submitted.
+  Who may read that record depends on the identity policy.
+- An instrument can be marked voluntary. Declining it, or not answering, is then reported for
+  no individual respondent.
+- Mondo does not deliver an invitation. It records the invitation, returns the link, and
+  publishes a fact. The caller or the binding delivers it and sends reminders.
+
+## 7. Responses
+
+- A response is saved in part and can be resumed on another device by the same subject or the
+  same link.
+- A response is submitted once. Submitting it again changes nothing. A submitted response does
+  not change.
+- A response that is not submitted by the deadline expires and is left out of results.
+- A response from an agent names the agent as respondent and the agent's run as provenance. It
+  is never counted as a person's.
+- A respondent who can be identified may withdraw a response. A withdrawn response is removed
+  from results and then erased (section 13).
+- On a public instrument each accepted submission is one response.
+
+## 8. Adaptive paths
+
+A model decides only where a condition cannot.
+
+### 8.1 Conditions
+
+A condition shows or skips a question from earlier closed answers. It is evaluated without a
+model. The same answers always produce the same path.
+
+### 8.2 Decision programs
+
+A decision program chooses the next question from a free-text answer. It is a typed decision
+from `Shikumi.Decision` (`mori://shinzui/shikumi/okf/capabilities/concepts/CAP-39`), linked
+in-process because it runs while a respondent waits.
+
+- Its output is closed: a yes or no that asks or skips one follow-up, or a choice among the
+  instrument's own question identifiers. The output type admits nothing else, so a model
+  selects among the questions an author wrote and cannot write one.
+- A model never writes text that a respondent reads, and never writes an answer.
+- Shikumi separates the model's probability evidence from the local setting that derives an
+  answer: a threshold, a cut, or a set of weights. The program, the model, and the settings are
+  part of the revision. Changing a setting publishes a new revision and needs no model call.
+- Every program has a time limit and an authored default path. When the program fails or
+  passes its limit, the respondent continues on the default path.
+- An instrument bounds the decision calls one response may cause, and the total for the
+  instrument. When the total is spent, branches take the default path and the owner is told
+  once.
+- A visitor's submission to a public instrument causes no model call in the first release
+  (section 10).
+
+### 8.3 Evaluation before publication
+
+Shikumi states that probability evidence is range-checked and is not guaranteed to be
+calibrated. A threshold therefore means little until it has been tried on example answers for
+that instrument. Publishing a revision with a decision program requires a stored evaluation
+over labelled example answers. The revision records the program, the model, and the settings
+that were evaluated.
+
+The capability Mondo depends on is shipped and marked experimental. Mondo follows its released
+versions and keeps decision programs optional: an instrument that uses only conditions needs no
+model and no Shikumi program.
+
+### 8.4 What a response records
+
+For each response the path lists the questions asked, in order. For each branch a model chose
+it keeps the revision of the program, the probability evidence, and the setting that derived
+the answer. A later change to a setting affects later responses and leaves recorded paths as
+they were.
+
+## 9. Identity policy
+
+| Policy | Mondo records | A reader of results sees |
+|---|---|---|
+| Attributed | Who answered and what they answered | Each answer with its respondent |
+| Confidential | Who was invited and who submitted, and the answers with no readable link between them | Who has submitted, and answers with no respondent |
+| Anonymous | The answers only | Answers and a count |
+
+- An instrument has one policy for its whole life. The respondent reads it before the first
+  question. Changing it after a response has been saved is refused.
+- The text a respondent reads must say what the policy protects against. If an operator with
+  access to the store can undo a confidential policy, the text says so.
+- Under the confidential and anonymous policies, no published fact, no measurement, and no
+  read that leaves Mondo carries a respondent's identity together with an answer.
+- An instrument has a minimum group size. A count or a breakdown for a smaller group is
+  withheld from results, from a program's read, and from published facts.
+- An instrument states whether free-text answers may be quoted to a reader of results under
+  the confidential and anonymous policies. Wording can identify its author.
+- A public instrument whose questions ask for contact details is attributed, because the
+  answers name the person.
+
+## 10. The public boundary
+
+A public instrument accepts a submission from a caller with no identity. Nothing verifies such
+a write, so the boundary is narrow.
+
+- An instrument is public only when its owner marks it so. A submission is accepted for the
+  current revision of a public instrument and for nothing else.
+- The public endpoint is a separate origin. It receives no session cookies. It offers two
+  operations, reading the form and submitting it, and no read of any response or result.
+- Limits on rate, size, and number of fields apply before storage and before any other work.
+  A caller over a limit gets the same refusal whether or not the instrument exists.
+- A submission carries an idempotency key. A replay is recorded once.
+- A submission that fails the automation check is dropped and counted. It becomes no response
+  and publishes no fact. A genuine visitor is not asked for an account.
+- Mondo serves the form for embedding in a page hosted elsewhere, from origins the owner
+  allows. It accepts the same submission as a plain HTML form post from a static page. Both
+  are validated against the answer domains, and errors are reported per field.
+- A visitor's submission causes no model call.
+- The fact published for a visitor's submission names the instrument as its source and no
+  person as its actor.
+
+## 11. Logical commands and queries
+
+Wire shapes, routes, and storage are implementation decisions. The first implementation must
+support these operations. Every command is idempotent under a caller-supplied key.
+
+Authoring:
+
+- create an instrument and edit its draft;
+- attach a decision program to a draft and store its evaluation;
+- publish a revision;
+- open and close an instrument, and set its deadline;
+- mark an instrument public and set the origins allowed to embed it.
+
+Asking:
+
+- issue invitations to a list of subjects;
+- issue an invitation link;
+- revoke an invitation or a link, and extend a deadline.
+
+Answering:
+
+- open a response and read the next question on its path;
+- save answers;
+- submit, decline, or withdraw.
+
+Queries:
+
+- **Definition**: an instrument and any of its revisions.
+- **My invitations**: the invitations of the authenticated subject, with their state.
+- **Progress**: how many respondents were asked, have started, and have submitted, and under
+  the attributed policy who.
+- **Results**: counts for each closed question and the answers to each open one, for one
+  revision or across revisions, under the identity policy and the minimum group size.
+- **One response**: its answers, its path, and the evidence behind each model decision.
+- **Bounded read for a program**: the responses of one instrument, under the authority of
+  whoever started the program and under the identity policy. It names the revision read.
+
+A member who does not own an instrument reads only their own response.
+
+## 12. Published facts
+
+Mondo publishes a fact when a revision is published, an instrument is opened or closed, an
+invitation is issued, revoked, or expires, a response is submitted or withdrawn, and a model
+budget is spent.
+
+- A fact carries references and no answer. A consumer that needs an answer reads it through
+  section 11 under its own authority.
+- A fact about a response names its respondent only under the attributed policy.
+- A retried command publishes no second fact.
+- Alone, Mondo delivers facts to a webhook or a topic the operator configures. The Kikan
+  binding publishes them as a first-class integration event under Kikan's contracts C2 and C11
+  (`mori://shinzui/kikan/docs/cross-cutting-contracts`), with Mondo as the publisher.
+
+## 13. Consent, retention, and erasure
+
+- A revision carries the consent text. A response is tied to its revision, so it records the
+  text the respondent saw.
+- An instrument states a retention period. A response past it is removed, not hidden.
+- When the deployment tells Mondo that a person was erased, Mondo removes that person's
+  responses. No later read or replay brings them back.
+- A withdrawn response is erased in the same way.
+- Under the anonymous policy there is no link from a person to a response. The retention
+  period is then the only removal, and the policy text says so.
+- Responses hold personal data. Errors and logs never contain an answer.
+
+How erasure reaches Mondo, and how a response is removed from an event-sourced store, are open
+(section 16).
+
+## 14. Ports and the Kikan binding
+
+Every touchpoint with another service is a port that the core owns and validates by shape. A
+binding outside the core supplies the concrete service. The core imports no Kikan binding
+package, and a check over the build's dependencies enforces that. Jinmyaku set the precedent
+in `mori://shinzui/jinmyaku/okf/adrs/concepts/ADR-8`.
+
+| Port | Mondo core | Alone | Kikan binding |
+|---|---|---|---|
+| Authentication | An authenticated marker and an opaque subject reference | API tokens, pending section 16 | `mori://shinzui/shomei` identities and `mori://shinzui/meibo` principals |
+| Audience | A list of subjects | Supplied by the caller | Teams resolved from `mori://shinzui/meibo` |
+| Authorization | Ownership of an instrument | The same | Relations in `mori://shinzui/kikan-en` |
+| Delivery | An invitation and its link | The caller sends the link | A `mori://shinzui/kizashi` signal, resolved on submission |
+| Facts | Events that carry references | A webhook or a topic | Consumed by `mori://shinzui/kawa`; triggers in `mori://shinzui/shikigami` |
+| References | A generic scheme and reference pair | Mondo's own identifiers | Kikan's C1 vocabulary |
+| Erasure | A command that removes one person's responses | Called by the operator | Driven by the owner of the person |
+| Surfaces | The response form and the public endpoint | The same | `mori://shinzui/madoguchi` and `mori://shinzui/hiroba` for members |
+
+Where results go next is not a port. Carrying a retrospective into `mori://shinzui/rei`,
+offering a finding to `mori://shinzui/keiei`, and recording an interaction in
+`mori://shinzui/jinmyaku` are done by consumers of Mondo's facts and queries.
+
+`mori://shinzui/shikumi` is a library. Linking it adds no dependency on a running service.
+
+Alone, a deployment is Mondo, its database, and a model provider when an instrument uses a
+decision program. It serves authors through the API, link holders and visitors through the
+response form and the public endpoint, and consumers through a webhook.
+
+## 15. Acceptance
+
+The service is acceptable when these scenarios hold. The first nine need no Kikan service.
+Kikan authors the composed scenarios as use cases `mori://shinzui/kikan/okf/use-cases/concepts/UC-51`
+to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
+
+1. An instrument with a yes or no, a single-choice, a one-to-five scale, and a text question
+   is published as revision 1. Revising a question publishes revision 2. A response submitted
+   against revision 1 reads back with revision 1's wording and answer domains.
+2. A respondent answers two questions, leaves, returns on another device, and finds both
+   answers. An answer outside its domain is refused with the question named. Submitting twice
+   changes nothing.
+3. With no other service running, a browser with no session submits a public instrument. The
+   endpoint receives no cookies and offers no read. A caller over the rate limit gets the same
+   refusal for an instrument that exists and one that does not. A replay is recorded once. The
+   served form and a static page's own form are both validated, with an error per field.
+4. A link opens only its own response. It expires. Revoking it stops new visits. An unknown
+   and a revoked link get the same answer.
+5. A respondent who scores 9 or 10 is not asked the follow-up for low scores. The same answers
+   always produce the same path, and no model call is made.
+6. A free-text answer about a billing problem leads to the authored billing follow-up, and one
+   about a missing feature to the authored roadmap follow-up. When the program fails or passes
+   its time limit, the survey continues on the default path. The author reads the probability
+   and the setting behind each branch. Changing a setting afterwards leaves recorded paths as
+   they were. A revision with a program cannot be published without an evaluation.
+7. Under the confidential policy the owner sees that nine of eleven submitted and cannot read
+   which answers belong to whom. Changing the policy after a response is saved is refused. A
+   count for a group below the minimum size is withheld. No published fact names a respondent.
+8. A response past its retention period is removed. Erasing a person removes their responses,
+   and no later read or replay brings them back.
+9. The core builds and its tests pass with no Kikan package among its dependencies.
+10. With the Kikan binding, inviting a team of eleven and three agents records fourteen
+    invitations resolved from the directory at that moment. Each respondent receives one
+    signal and one reminder, and submitting resolves the signal.
+11. With the Kikan binding, closing an instrument publishes one fact that names the instrument
+    and its revision and contains no answer. A declared agent matched to it starts one run and
+    reads that instrument's responses under its starter's authority and the identity policy.
+
+## 16. Open decisions
+
+1. **Confidentiality.** How answers are stored with no readable link to the respondent while
+   Mondo still knows who has submitted, what an operator can learn, and what a confidential
+   response may publish into Kikan. Kikan has no rule for the last.
+2. **The public boundary.** The automation check and what it costs a visitor's privacy, the
+   limits, and whether a visitor's submission may ever cause a model call.
+3. **Erasure and withdrawal.** How erasure reaches Mondo, alone and in Kikan, and how a
+   response is removed from an event-sourced store. Kikan's request is
+   `mori://shinzui/kikan/okf/improvement-requests/concepts/IR-21`.
+4. **References.** The canonical reference to an instrument, a revision, and a response. Mondo
+   introduces no private scheme. A scheme in Kikan's shared vocabulary needs Kikan's approval.
+5. **One service or two.** Whether the public endpoint is a second deployable of one service
+   or a separate service. The proposal is one service with an isolated endpoint.
+6. **Evaluation.** Who supplies labelled example answers, and what result is enough to
+   publish.
+7. **Authentication alone.** Whether a deployment with no Kikan service uses its own API
+   tokens or embeds `mori://shinzui/shomei`.
+8. **Tenancy.** Whether one deployment serves one organization or many.
+9. **Recurring instruments.** Whether a weekly retrospective is one instrument opened many
+   times or a new instrument each time.
+10. **Amendment.** Whether a submitted response can be amended before the deadline.
+11. **Distribution.** Whether Mondo is published openly and under what license.
+12. **Place in Kikan.** RES-8 proposes Layer 3, beside Kanmon and Jinmyaku. Kikan confirms the
+    layer and accepts the boundary in section 2.
+13. **The first slice.** The first real instrument chooses it. A public form needs no binding.
+    A team questionnaire needs the binding from the start.
+14. **Limits.** The largest instrument, response, audience, and text answer.
+
+## 17. Implementation shape
+
+Nothing is decided beyond section 1. Linking Shikumi in-process implies Haskell. The expected
+shape is an event-sourced service on `mori://shinzui/keiro` and `mori://shinzui/kiroku`, the
+runtime its siblings use, which is a library and not a Kikan binding. The expected packages are
+a domain core, an API contract, a server, workers, a client, migrations, a separate executable
+for the public endpoint, and the Kikan binding. This repository records the actual choices in
+its own plans and decision records.
