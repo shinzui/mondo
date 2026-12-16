@@ -73,6 +73,10 @@ other-modules:
     Mondo.Response.Generated.Harness
     Mondo.Response.Generated.Projection
     Mondo.Response.Generated.Transducer
+    Mondo.ResponseView.Generated.ReadModel
+    Mondo.ResponseView.Generated.ReadModelHarness
+    Mondo.ResponseView.Generated.ReadModelTable
+    Mondo.ResponseView.ReadModelHoles
 
 build-depends:
     , aeson

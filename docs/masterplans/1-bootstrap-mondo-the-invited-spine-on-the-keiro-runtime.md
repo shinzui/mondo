@@ -460,7 +460,10 @@ EP-4 passed `just check` on 2026-12-16. Its evidence includes resumable
 audiences, one-time link delivery, generation checks, opaque durable timers,
 close expiry and signed facts. The Invitation authority rebuild preserved the
 credential and published no second fact.
-EP-5 is in progress. Its pure answer and branching checks passed.
+EP-5 is in progress. Its answer and branching checks, durable reservation,
+save history, submission and expiry passed the domain and PostgreSQL tests.
+The remaining EP-5 policy gate is owner review of acknowledgement of the
+displayed revision when opening a response.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 

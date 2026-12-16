@@ -55,6 +55,13 @@ openApi =
     & paths . ix "/my/invitations/{invitationId}/decline" . post . traverse . operationId ?~ "declineMyInvitation"
     & paths . ix "/link/invitation" . get . traverse . operationId ?~ "getLinkInvitation"
     & paths . ix "/link/decline" . post . traverse . operationId ?~ "declineLink"
+    & paths . ix "/my/invitations/{invitationId}" . get . traverse . operationId ?~ "previewMyInvitation"
+    & paths . ix "/my/invitations/{invitationId}/response" . get . traverse . operationId ?~ "readMyResponse"
+    & paths . ix "/my/invitations/{invitationId}/response/answers" . put . traverse . operationId ?~ "saveMyAnswers"
+    & paths . ix "/my/invitations/{invitationId}/response/submit" . post . traverse . operationId ?~ "submitMyResponse"
+    & paths . ix "/link/response" . get . traverse . operationId ?~ "readLinkResponse"
+    & paths . ix "/link/response/answers" . put . traverse . operationId ?~ "saveLinkAnswers"
+    & paths . ix "/link/response/submit" . post . traverse . operationId ?~ "submitLinkResponse"
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
     -- derived property without copying the library contract or its schema.
     -- mori://shinzui/openapi-hs/packages/openapi-hs

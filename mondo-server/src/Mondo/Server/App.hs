@@ -4,16 +4,17 @@ import Data.Aeson (encode)
 import Data.ByteString (ByteString)
 import Data.Text qualified as Text
 import Mondo.Api (ServiceApi (..))
-import Mondo.Api.Problem (Problem (..), ProblemCode (..), Result, problemFor, resultFor)
+import Mondo.Api.Problem (Problem (..), ProblemCode (..), problemFor, resultFor)
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Limits (..), Settings (..), revealSecret)
 import Mondo.Instrument.Api (InstrumentApi (..))
 import Mondo.Instrument.AuthoringHandler (refusedAuthoring)
 import Mondo.Instrument.Handler (instrumentHandlers)
-import Mondo.Invitation.Api (AudienceResult (..), InvitationAck, LinkApi, MyInvitationPage (..), OwnerInvitationApi)
-import Mondo.Invitation.Handler (myInvitationsHandler)
-import Mondo.Invitation.LinkHandler (InvitationRuntime (..), declineSubjectHandler, linkHandlers, ownerInvitationHandlers, refusedLink, refusedOwnerInvitation)
+import Mondo.Invitation.Api (AudienceResult (..), MyInvitationPage (..))
+import Mondo.Invitation.Handler (InvitationRuntime (..), myInvitationsHandler)
+import Mondo.Invitation.LinkHandler (declineSubjectHandler, linkHandlers, ownerInvitationHandlers, refusedLink, refusedOwnerInvitation)
 import Mondo.Receipt (makeReceiptKeyring)
+import Mondo.Response.Handler (linkResponseHandlers, refusedResponse, refusedSubjectResponse, subjectResponseHandlers)
 import Mondo.Server.Identity (TokenDirectory, authenticateBearer)
 import Mondo.Server.RequestLog (observeRequests)
 import Mondo.Subject (Caller)
@@ -26,30 +27,40 @@ import Network.Wai.Middleware.RequestSizeLimit
     setMaxLengthForRequest,
     setOnLengthExceeded,
   )
-import Relay.Pagination (PageRequest)
 import Servant (throwError)
 import Servant.Health (ProbeCheck, healthServer)
 import Servant.Server (Context (..), ErrorFormatters (..), Handler, ServerError (..), defaultErrorFormatters)
 import Servant.Server.Experimental.Auth (AuthHandler, mkAuthHandler)
 import Servant.Server.Generic (AsServerT, genericServeTWithContext)
 
-serviceServer ::
-  ProbeCheck ->
-  ProbeCheck ->
-  InstrumentApi (AsServerT Handler) ->
-  (Caller -> Text.Text -> OwnerInvitationApi (AsServerT Handler)) ->
-  (Caller -> PageRequest -> Handler MyInvitationPage) ->
-  (Caller -> Text.Text -> Text.Text -> Handler (Result InvitationAck)) ->
-  LinkApi (AsServerT Handler) ->
-  ServiceApi (AsServerT Handler)
-serviceServer liveCheck readyCheck instruments invitations myInvitations myInvitationDecline links =
-  ServiceApi {health = healthServer liveCheck readyCheck, instruments, invitations, myInvitations, myInvitationDecline, links}
-
-mkApp :: ProbeCheck -> ProbeCheck -> IO Application
-mkApp liveCheck readyCheck =
-  pure (serviceApplication (const Nothing) (serviceServer liveCheck readyCheck refused refusedOwner refusedList refusedDecline refusedLink))
+serviceServer :: ProbeCheck -> ProbeCheck -> Maybe InvitationRuntime -> ServiceApi (AsServerT Handler)
+serviceServer liveCheck readyCheck context =
+  case context of
+    Just runtime ->
+      ServiceApi
+        { health,
+          instruments = instrumentHandlers runtime.config runtime.keys runtime.window,
+          invitations = ownerInvitationHandlers runtime,
+          myInvitations = myInvitationsHandler runtime.config,
+          myInvitationDecline = declineSubjectHandler runtime,
+          links = linkHandlers runtime,
+          subjectResponse = subjectResponseHandlers runtime,
+          linkResponse = linkResponseHandlers runtime
+        }
+    Nothing ->
+      ServiceApi
+        { health,
+          instruments = refusedInstruments,
+          invitations = \_ _ -> refusedOwnerInvitation Forbidden,
+          myInvitations = \_ _ -> pure (MyInvitationPageUnavailable (problemFor DependencyUnavailable)),
+          myInvitationDecline = \_ _ _ -> pure (resultFor Forbidden),
+          links = refusedLink,
+          subjectResponse = \_ _ -> refusedSubjectResponse Forbidden,
+          linkResponse = \_ -> refusedResponse LinkNotFound
+        }
   where
-    refused =
+    health = healthServer liveCheck readyCheck
+    refusedInstruments =
       InstrumentApi
         { createInstrument = \_ _ _ -> pure (resultFor Forbidden),
           getInstrument = \_ _ -> pure (resultFor Forbidden),
@@ -57,17 +68,16 @@ mkApp liveCheck readyCheck =
           inviteLinkHolder = \_ _ _ _ -> pure (resultFor Forbidden),
           authoring = \_ _ -> refusedAuthoring Forbidden
         }
-    refusedOwner _ _ = refusedOwnerInvitation Forbidden
-    refusedList _ _ = pure (MyInvitationPageUnavailable (problemFor DependencyUnavailable))
-    refusedDecline _ _ _ = pure (resultFor Forbidden)
+
+mkApp :: ProbeCheck -> ProbeCheck -> IO Application
+mkApp liveCheck readyCheck =
+  pure (serviceApplication (const Nothing) (serviceServer liveCheck readyCheck Nothing))
 
 mkRuntimeApp :: AppConfig -> TokenDirectory -> ProbeCheck -> ProbeCheck -> IO Application
 mkRuntimeApp config tokens liveCheck readyCheck =
   pure
     ( observeRequests config.tracer . protectLinkResponses . bodyLimit settings.limits.requestBytes $
-        serviceApplication
-          authenticate
-          (serviceServer liveCheck readyCheck (instrumentHandlers config keys window) (ownerInvitationHandlers invitations) (myInvitationsHandler config) (declineSubjectHandler invitations) (linkHandlers invitations))
+        serviceApplication authenticate (serviceServer liveCheck readyCheck (Just invitations))
     )
   where
     settings = config.settings

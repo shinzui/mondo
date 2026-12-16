@@ -135,6 +135,8 @@ python3 tests/api/invitation-acceptance.py "$out"
 MONDO_INVITATION_FIXTURE="$out/invitation-page-ids" "$MONDO_CLIENT_TEST_BIN"
 "${workbench[@]}" test suite invitations --allow-mutating --variable base_url="$MONDO_BASE_URL" \
   --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN
+"${workbench[@]}" test suite responses --allow-mutating --variable base_url="$MONDO_BASE_URL" \
+  --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN
 stop_worker
 stop_server
 python3 - "$out" <<'PY'
@@ -150,7 +152,7 @@ worker = (output / "worker.otlp").read_bytes()
 probe = (output / "server.log").read_text().splitlines()
 records = [json.loads(line) for line in probe if line.startswith("{")]
 assert sum(row["status"] == 201 and row["method"] == "POST" for row in records) >= 50
-assert all(row["route"] in {"/instruments", "<unmatched>", "/my/invitations", "/link/invitation", "/link/decline"}
+assert all(row["route"] in {"/instruments", "<unmatched>", "/my/invitations", "/link/invitation", "/link/decline", "/link/response", "/link/response/answers", "/link/response/submit"}
            or row["route"].startswith(("/instruments/{instrumentId}", "/invitations/{invitationId}", "/my/invitations/{invitationId}"))
            for row in records)
 assert b"POST /instruments" in server and trace_id in server

@@ -1,4 +1,4 @@
-module Mondo.Response.Participation (Participation (..), participation, participationText) where
+module Mondo.Response.Participation (Participation (..), participation, participationOn, participationText) where
 
 import Data.Text (Text)
 import Mondo.Response.Reservation qualified as Response
@@ -7,12 +7,16 @@ data Participation = NotStarted | InProgress | Submitted | Expired | Unavailable
   deriving stock (Eq, Show)
 
 participation :: Response.Reservation -> Participation
-participation Response.Unreserved = NotStarted
-participation (Response.Reserved response) = case response.state of
-  Response.InProgress -> InProgress
-  Response.Submitted -> Submitted
-  Response.Expired -> Expired
-participation Response.ReservationUnavailable = Unavailable
+participation Response.Unreserved = participationOn False Nothing
+participation (Response.Reserved response) = participationOn True (Just response.state)
+participation Response.ReservationUnavailable = participationOn True Nothing
+
+participationOn :: Bool -> Maybe Response.ResponseState -> Participation
+participationOn False _ = NotStarted
+participationOn True (Just Response.InProgress) = InProgress
+participationOn True (Just Response.Submitted) = Submitted
+participationOn True (Just Response.Expired) = Expired
+participationOn True Nothing = Unavailable
 
 participationText :: Participation -> Text
 participationText = \case

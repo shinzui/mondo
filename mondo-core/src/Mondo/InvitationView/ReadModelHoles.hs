@@ -20,6 +20,8 @@ import Mondo.Generated.Nominals
 import Mondo.Invitation.Generated.Domain
 import Mondo.Invitation.Types (deadlineTime)
 import Mondo.InvitationView.Generated.ReadModelTable (invitationViewQualifiedTable)
+import Mondo.Response.Participation (Participation, participationOn)
+import Mondo.Response.Reservation (parseResponseState)
 import Mondo.Subject (SubjectRef, subjectRefText)
 import Numeric.Natural (Natural)
 import Relay.Pagination (Connection, CursorError, PageRequest)
@@ -33,7 +35,8 @@ data InvitationViewRow = InvitationViewRow
     state :: !Text,
     deadline :: !(Maybe UTCTime),
     issuedAt :: !UTCTime,
-    endedAt :: !(Maybe UTCTime)
+    endedAt :: !(Maybe UTCTime),
+    participation :: !Participation
   }
   deriving stock (Eq, Show)
 
@@ -50,9 +53,14 @@ invitationViewQuery (kind, subject, page) =
         KeyColumn "issued_at" Desc (.issuedAt) timestamptzKey
           :| [KeyColumn "invitation_id" Desc (invitationIdText . (.invitationId)) textKey]
     base =
-      "SELECT invitation.invitation_id, invitation.instrument_id, instrument.title, invitation.revision, invitation.state, invitation.deadline, invitation.issued_at, invitation.ended_at FROM "
+      "SELECT invitation.invitation_id, invitation.instrument_id, instrument.title, authority.revision, authority.state, authority.deadline, invitation.issued_at, "
+        <> "CASE WHEN authority.state <> 'issued' THEN authority.updated_at END, reservation.response_id IS NOT NULL, response.state FROM "
         <> Snippet.sql invitationViewQualifiedTable
-        <> " invitation JOIN mondo.instruments instrument USING (instrument_id) WHERE invitation.subject_kind = "
+        <> " invitation JOIN mondo.invitation_identity authority ON invitation.invitation_id = authority.invitation_id "
+        <> "JOIN mondo.instruments instrument ON instrument.instrument_id = invitation.instrument_id "
+        <> "LEFT JOIN mondo.response_identity reservation ON reservation.invitation_id = authority.invitation_id "
+        <> "LEFT JOIN mondo.response_state response ON response.response_id = reservation.response_id AND response.instrument_id = authority.instrument_id AND response.revision = authority.revision "
+        <> "WHERE invitation.subject_kind = "
         <> Snippet.param (subjectKindText kind)
         <> " AND invitation.subject_ref = "
         <> Snippet.param (subjectRefText subject)
@@ -68,6 +76,7 @@ invitationRow =
     <*> Decode.column (Decode.nullable Decode.timestamptz)
     <*> column Decode.timestamptz
     <*> Decode.column (Decode.nullable Decode.timestamptz)
+    <*> (participationOn <$> column Decode.bool <*> Decode.column (Decode.nullable (Decode.refine parseResponseState Decode.text)))
   where
     column = Decode.column . Decode.nonNullable
 

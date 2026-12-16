@@ -93,6 +93,12 @@ data ProblemCode
   | InvitationEnded
   | LinkNotFound
   | LinkReplacementUnavailable
+  | ResponseNotFound
+  | ResponseEnded
+  | ResponseChanged
+  | AnswerInvalid
+  | ResponseIncomplete
+  | RunReferenceRequired
   | PublishRequiresPerson
   | DefinitionInvalid
   | QuestionDomainChanged
@@ -134,6 +140,12 @@ problemFor value =
       InvitationEnded -> ("invitation_ended", 409, "Invitation ended", "The invitation is no longer outstanding.", False)
       LinkNotFound -> ("link_not_found", 404, "Link unavailable", "No invitation is available for this link.", False)
       LinkReplacementUnavailable -> ("link_replacement_unavailable", 409, "Link replacement unavailable", "This invitation does not allow replacement links.", False)
+      ResponseNotFound -> ("response_not_found", 404, "Response unavailable", "No response is available to this caller.", False)
+      ResponseEnded -> ("response_ended", 409, "Response ended", "This response is no longer in progress.", False)
+      ResponseChanged -> ("response_changed", 409, "Response changed", "Read the current response before retrying the change.", False)
+      AnswerInvalid -> ("answer_invalid", 422, "Answer invalid", "Resolve the reported answer problems.", False)
+      ResponseIncomplete -> ("response_incomplete", 422, "Response incomplete", "Answer every required question on the current path.", False)
+      RunReferenceRequired -> ("run_reference_required", 422, "Run reference required", "Provide the agent's run reference.", False)
       PublishRequiresPerson -> ("publish_requires_person", 403, "Person required", "A person with authority must publish the draft.", False)
       DefinitionInvalid -> ("definition_invalid", 422, "Invalid definition", "Resolve the reported definition problems.", False)
       QuestionDomainChanged -> ("question_domain_changed", 422, "Question domain changed", "Use a new question identifier for a changed answer domain.", False)

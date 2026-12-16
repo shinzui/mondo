@@ -74,6 +74,8 @@ library
     Mondo.Response.Opening
     Mondo.Response.Participation
     Mondo.Response.Path
+    Mondo.Response.Preview
+    Mondo.Response.ReadModel
     Mondo.Response.Reservation
     Mondo.Subject
 
@@ -138,6 +140,10 @@ library
     Mondo.Response.Generated.Harness
     Mondo.Response.Generated.Projection
     Mondo.Response.Generated.Transducer
+    Mondo.ResponseView.Generated.ReadModel
+    Mondo.ResponseView.Generated.ReadModelHarness
+    Mondo.ResponseView.Generated.ReadModelTable
+    Mondo.ResponseView.ReadModelHoles
 
   build-depends:
     aeson >=2.2 && <2.4,

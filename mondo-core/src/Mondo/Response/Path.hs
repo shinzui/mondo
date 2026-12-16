@@ -2,6 +2,7 @@ module Mondo.Response.Path
   ( Path (..),
     PathStep (..),
     PathReason (..),
+    pathReasonText,
     AnswerBook,
     AnswerMark (..),
     AnswerEdit (..),

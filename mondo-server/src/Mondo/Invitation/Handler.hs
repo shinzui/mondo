@@ -1,5 +1,6 @@
 module Mondo.Invitation.Handler
   ( audienceHandler,
+    InvitationRuntime (..),
     invitationResponse,
     admissionProblem,
     myInvitationsHandler,
@@ -21,10 +22,17 @@ import Mondo.Invitation.Precondition
 import Mondo.Invitation.ReadModel (InvitationViewRow (..), queryMyInvitations)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt (ReceiptKeyring, parseRequestKey)
+import Mondo.Response.Participation (participationText)
 import Mondo.Subject (Caller, SubjectKind (..), parseSubjectRef, subjectKindText, subjectRefText)
 import Relay.Pagination (Direction (..), PageRequest (..))
 import Relay.Pagination.Servant (RelayPageError (..))
 import Servant.Server (Handler)
+
+data InvitationRuntime = InvitationRuntime
+  { config :: !AppConfig,
+    keys :: !ReceiptKeyring,
+    window :: !NominalDiffTime
+  }
 
 audienceHandler :: AppConfig -> ReceiptKeyring -> NominalDiffTime -> Caller -> Text -> Text -> Api.AudienceRequest -> Handler Api.AudienceResult
 audienceHandler config keys window caller rawInstrument rawKey request
@@ -106,3 +114,4 @@ myInvitationsHandler config caller page = liftIO $ do
         row.title
         row.issuedAt
         row.endedAt
+        (participationText row.participation)

@@ -144,6 +144,7 @@ in  Schema.Project::{
           , released "yesodweb/wai:wai" ">=3.2 && <3.3"
           , released "yesodweb/wai:wai-extra" ">=3.1 && <3.2"
           , released "yesodweb/wai:warp" ">=3.4 && <3.5"
+          , testDependency "directory" ">=1.3 && <1.4"
           , testDependency "tasty" ">=1.4 && <1.6"
           , testDependency "tasty-hunit" ">=0.10 && <0.11"
           ]

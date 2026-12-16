@@ -1,16 +1,19 @@
-module Mondo.Response.Worker (responseExpiryProcessor) where
+module Mondo.Response.Worker (responseExpiryProcessor, responseViewProcessor) where
 
 import Control.Concurrent (threadDelay)
 import Effectful (Eff, IOE, liftIO, (:>))
 import Keiro.Codec (Codec (..))
+import Keiro.Projection (CatalogAsyncApplyOutcome (..))
 import Keiro.Stream (categoryName)
 import Keiro.Telemetry (recordSubscriptionOutcome, withSubscriptionProcessSpan)
 import Kiroku.Store.Subscription.Types (SubscriptionName (..), SubscriptionTarget (..))
 import Kiroku.Store.Types (RecordedEvent (..))
 import Mondo.App.Config (AppConfig (..))
 import Mondo.Invitation.Command
+import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Expiration (expireResponseForInvitation)
-import Shibuya.Adapter.Kiroku (defaultKirokuAdapterConfig, kirokuAdapter, kirokuProcessor)
+import Mondo.Response.ReadModel (deliverResponseView, resolveResponseViewDelivery)
+import Shibuya.Adapter.Kiroku (KirokuAdapterConfig (..), defaultKirokuAdapterConfig, kirokuAdapter, kirokuProcessor)
 import Shibuya.App (QueueProcessor)
 import Shibuya.Core.Ack (AckDecision (..), HaltReason (..))
 import Shibuya.Core.Ingested (Message (..))
@@ -43,3 +46,22 @@ endingInvitation = \case
   InvitationExpired event -> Just event.invitationId
   InvitationExpiredOnClose event -> Just event.invitationId
   _ -> Nothing
+
+responseViewProcessor :: (IOE :> es) => AppConfig -> Eff es (QueueProcessor es)
+responseViewProcessor config = do
+  (identity, projection, name, subscription, category, checkpoint) <-
+    either (liftIO . fail . show) pure resolveResponseViewDelivery
+  let settings = (defaultKirokuAdapterConfig subscription (Category category)) {missingCheckpointPolicy = checkpoint}
+      apply event =
+        runStore config.store (deliverResponseView config identity projection event) >>= \case
+          Right CatalogAsyncApplied -> pure AckOk
+          Right CatalogAsyncDuplicate -> pure AckOk
+          Right CatalogAsyncFenced {} -> threadDelay 250000 >> apply event
+          Left _ -> threadDelay 1000000 >> apply event
+          _ -> pure (AckHalt (HaltFatal "Response view is unavailable."))
+  adapter <- kirokuAdapter config.store settings
+  pure $ kirokuProcessor adapter $ \ingested -> liftIO $
+    withSubscriptionProcessSpan (Just config.tracer) LinkOnly name ingested.envelope $ \spanContext -> do
+      verdict <- apply ingested.envelope.payload
+      recordSubscriptionOutcome spanContext verdict
+      pure verdict

@@ -40,6 +40,7 @@ library
     Mondo.Instrument.Handler
     Mondo.Invitation.Handler
     Mondo.Invitation.LinkHandler
+    Mondo.Response.Handler
     Mondo.Server.App
     Mondo.Server.Boot
     Mondo.Server.Config
@@ -109,18 +110,26 @@ test-suite mondo-server-authoring-replay
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: AuthoringReplayTest.hs
+  other-modules: ResponseHttpFixture
   ghc-options: -threaded
   build-depends:
+    aeson,
     base,
     containers,
+    directory,
     hasql,
     hasql-transaction,
+    http-types,
     keiro,
     kiroku-store,
     mondo-core,
     mondo-migrations:test-support,
+    mondo-server,
+    servant-health,
     text,
     time,
+    wai,
+    wai-extra,
 
 executable mondo-server
   import: warnings, shared

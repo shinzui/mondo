@@ -11,6 +11,9 @@ module Mondo.ProjectionCatalog.ProjectionCatalogHoles
     invitationViewWriterIdempotencyKey,
     applyResponseAuthorityWriterLive,
     applyResponseAuthorityWriterReplay,
+    applyResponseViewWriterLive,
+    applyResponseViewWriterReplay,
+    responseViewWriterIdempotencyKey,
   )
 where
 
@@ -31,8 +34,10 @@ import Mondo.Invitation.Generated.Codec (invitationCodec)
 import Mondo.Invitation.Generated.Domain (InvitationEvent)
 import Mondo.Invitation.Persistence (applyInvitationAuthority)
 import Mondo.InvitationView.ReadModelHoles (applyInvitationView)
+import Mondo.Response.Generated.Codec (responseCodec)
 import Mondo.Response.Generated.Domain (ResponseEvent)
 import Mondo.Response.Reservation (applyResponseState)
+import Mondo.ResponseView.ReadModelHoles (applyResponseView)
 import Mondo.Subject (subjectKindText, subjectRefText)
 
 applyInstrumentStateWriterLive :: InstrumentEvent -> RecordedEvent -> Tx.Transaction ()
@@ -130,3 +135,15 @@ applyResponseAuthorityWriterLive = applyResponseAuthorityWriterReplay
 
 applyResponseAuthorityWriterReplay :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
 applyResponseAuthorityWriterReplay event _ = applyResponseState event
+
+applyResponseViewWriterLive :: RecordedEvent -> Tx.Transaction ()
+applyResponseViewWriterLive recorded =
+  case responseCodec.decode recorded.eventType recorded.payload of
+    Left _ -> Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Invalid stored Response event'; END $$"
+    Right event -> applyResponseViewWriterReplay event recorded
+
+applyResponseViewWriterReplay :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
+applyResponseViewWriterReplay event _ = applyResponseView event
+
+responseViewWriterIdempotencyKey :: RecordedEvent -> EventId
+responseViewWriterIdempotencyKey = (.eventId)

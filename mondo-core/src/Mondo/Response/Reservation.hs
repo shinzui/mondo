@@ -2,6 +2,7 @@ module Mondo.Response.Reservation
   ( Reservation (..),
     ResponseRecord (..),
     ResponseState (..),
+    parseResponseState,
     lookupReservation,
     reserveResponse,
     applyResponseState,
@@ -62,12 +63,13 @@ lookupReservation invitation = do
     Just (response, instrument, revision, Just state, Just saves, Just opened, submitted) ->
       Reserved (ResponseRecord response instrument revision state saves opened submitted)
     Just _ -> ReservationUnavailable
-  where
-    parseResponseState = \case
-      "in_progress" -> Right InProgress
-      "submitted" -> Right Submitted
-      "expired" -> Right Expired
-      _ -> Left "Invalid response state."
+
+parseResponseState :: Text -> Either Text ResponseState
+parseResponseState = \case
+  "in_progress" -> Right InProgress
+  "submitted" -> Right Submitted
+  "expired" -> Right Expired
+  _ -> Left "Invalid response state."
 
 reserveResponse :: InvitationId -> ResponseId -> InstrumentId -> Natural -> Tx.Transaction ()
 reserveResponse invitation response instrument revision =

@@ -76,6 +76,14 @@ one response and nothing else.
 - [ ] M5: The routes for subjects and link holders, the `mondo.responses` read model, and the
       `responses` Hurl suite are complete.
 
+The consent preview displays the invitation's pinned revision and excludes
+questions. The response view and the authorized read, save, and submit routes
+are implemented. `nix develop -c just check` passed on 2026-12-16, including the
+13-request response preview Hurl workflow, mounted HTTP save and receipt replay
+with a core-opened fixture, and an answer-free view rebuild. The public opening route is pending owner review of explicit
+acknowledgement of the displayed revision. The complete response workflow and
+cross-aggregate HTTP races remain acceptance work for this milestone.
+
 
 ## Surprises & Discoveries
 

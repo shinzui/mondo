@@ -13,6 +13,7 @@ import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Transaction (runTransaction)
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Limits (..), Settings (..))
+import Mondo.Generated.Nominals (CommandId)
 import Mondo.Instrument.Command (mintCommandId)
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Persistence (RevisionRow (..), loadRevision)
@@ -33,6 +34,7 @@ data ResponseProblem
   | AnswerValidationFailed !(NonEmpty AnswerProblem)
   | SubmissionIncomplete !(NonEmpty AnswerProblem)
   | ReviewedResponseChanged
+  | ResponseReceiptConflict
   | ResponseDependencyUnavailable
   deriving stock (Eq, Show)
 
@@ -80,7 +82,7 @@ saveRespondentAnswers ::
   RespondentAccess ->
   Natural ->
   AnswerPatch ->
-  (ResponseId -> Tx.Transaction (Either ResponseProblem ())) ->
+  (CommandId -> ResponseId -> Tx.Transaction (Either ResponseProblem ())) ->
   IO (Either ResponseProblem Natural)
 saveRespondentAnswers config access expected patch claim = do
   current <- readRespondentDocument config access
@@ -105,7 +107,7 @@ saveRespondentAnswers config access expected patch claim = do
                 case live of
                   Left refusal -> pure (Left (AdmissionFailed refusal))
                   Right (_, Response.Reserved current)
-                    | current.responseId == response && current.saveCount == expected -> claim response
+                    | current.responseId == response && current.saveCount == expected -> claim identifier response
                     | otherwise -> pure (Left ReviewedResponseChanged)
                   _ -> pure (Left ResponseDependencyUnavailable)
           decision <- runResponseCommand config command guard
@@ -119,7 +121,7 @@ submitRespondentResponse ::
   AppConfig ->
   RespondentAccess ->
   Natural ->
-  (ResponseId -> Tx.Transaction (Either ResponseProblem ())) ->
+  (CommandId -> ResponseId -> Tx.Transaction (Either ResponseProblem ())) ->
   IO (Either ResponseProblem ())
 submitRespondentResponse config access expected claim =
   readRespondentDocument config access >>= \case
@@ -150,7 +152,7 @@ submitRespondentResponse config access expected claim =
                       Left refusal -> pure (Left (AdmissionFailed refusal))
                       Right (_, Response.Reserved current)
                         | current.responseId == response && current.saveCount == expected ->
-                            claim response >>= either (pure . Left) (\() -> enqueue >> pure (Right ()))
+                            claim identifier response >>= either (pure . Left) (\() -> enqueue >> pure (Right ()))
                         | otherwise -> pure (Left ReviewedResponseChanged)
                       _ -> pure (Left ResponseDependencyUnavailable)
               decision <- runResponseCommand config (SubmitResponse request) guard

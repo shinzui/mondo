@@ -12,13 +12,15 @@ import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Keiro.Projection.Catalog (mkRebuildGroupId)
 import Keiro.ReadModel.Rebuild
+import Kiroku.Store.Subscription (initializeSubscriptionCheckpoint)
+import Kiroku.Store.Subscription.Types (MissingCheckpointPolicy (FromBeginning), SubscriptionName (..))
 import Kiroku.Store.Transaction (runTransaction)
 import Kiroku.Store.Types (GlobalPosition (..))
 import Mondo.App.Config (AppConfig (..), adoptInstrumentCatalog, withAppConfig)
 import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
 import Mondo.Instrument.Authoring
 import Mondo.Instrument.Command (CreateDecision (..), applyCreateInstrument, mintCommandId, prepareCreate)
-import Mondo.Instrument.Definition (AnswerDomain (..), Definition (..), Question (..), parseQuestionId)
+import Mondo.Instrument.Definition (AnswerDomain (..), Definition (..), Question (..), parseQuestionId, questionIdText)
 import Mondo.Instrument.Event (CreateInstrumentData (..))
 import Mondo.Instrument.Identity (IdentityPolicy (..), InstrumentId)
 import Mondo.Instrument.Persistence (loadAuthority, loadRevision)
@@ -42,6 +44,7 @@ import Mondo.Response.Participation qualified as Response
 import Mondo.Response.Path qualified as Response
 import Mondo.Response.Reservation qualified as Response (lookupReservation)
 import Mondo.Subject (Caller (..), SubjectKind (..), SubjectRef, parseSubjectRef)
+import ResponseHttpFixture (verifyResponseSaveHttp)
 import System.Environment (setEnv)
 
 main :: IO ()
@@ -97,6 +100,7 @@ main =
 
       verifyInvitationReplay config owner created.instrumentId
       verifyResponseReservation config owner created.instrumentId
+      verifyResponseViewReplay config
 
 verifyInvitationReplay :: AppConfig -> SubjectRef -> InstrumentId -> IO ()
 verifyInvitationReplay config owner instrument = do
@@ -196,7 +200,7 @@ verifyResponseSaves :: AppConfig -> Response.RespondentAccess -> IO ()
 verifyResponseSaves config direct = do
   question <- either (fail . Text.unpack) pure (parseQuestionId "question_01h455vb4pex5vsknk084sn021")
   let patch value = Response.AnswerPatch [Response.PatchEntry question (Response.Enter value)]
-      save count value = Response.saveRespondentAnswers config direct count (patch value) (const (pure (Right ())))
+      save count value = Response.saveRespondentAnswers config direct count (patch value) (\_ _ -> pure (Right ()))
       readAnswers = fmap (\document -> (document.history.saveCount, Response.visibleAnswers document.history.answers)) <$> Response.readRespondentDocument config direct
   invalid <- save 0 (Response.ScaleAnswer 14)
   case invalid of
@@ -204,8 +208,7 @@ verifyResponseSaves config direct = do
     _ -> fail "A response saved an invalid answer."
   empty <- readAnswers
   unless (empty == Right (0, Map.empty)) (fail "An invalid save changed the response.")
-  accepted <- save 0 (Response.BooleanAnswer True)
-  unless (accepted == Right 1) (fail "A valid response answer was not saved.")
+  verifyResponseSaveHttp config (Response.accessInvitation direct) (questionIdText question)
   loaded <- readAnswers
   unless (loaded == Right (1, Map.singleton question (Response.BooleanAnswer True))) (fail "The persisted answer did not fold correctly.")
   stale <- save 0 (Response.BooleanAnswer False)
@@ -213,7 +216,7 @@ verifyResponseSaves config direct = do
 
 verifyResponseSubmission :: AppConfig -> Response.RespondentAccess -> Response.ResponseId -> IO ()
 verifyResponseSubmission config recipient response = do
-  let submit count = Response.submitRespondentResponse config recipient count (const (pure (Right ())))
+  let submit count = Response.submitRespondentResponse config recipient count (\_ _ -> pure (Right ()))
   first <- submit 1
   replay <- submit 1
   stale <- submit 0
@@ -255,7 +258,7 @@ verifyUnfinishedExpiry config respondent owner instrument = do
   open >>= \case
     Right (Response.Opened _) -> pure ()
     _ -> fail "Expiry fixture response did not open."
-  incomplete <- Response.submitRespondentResponse config direct 0 (const (pure (Right ())))
+  incomplete <- Response.submitRespondentResponse config direct 0 (\_ _ -> pure (Right ()))
   case incomplete of
     Left (Response.SubmissionIncomplete _) -> pure ()
     _ -> fail "A required-answer omission submitted."
@@ -273,6 +276,29 @@ countResponseStreams =
   Tx.statement () $
     preparable "SELECT count(*) FROM kiroku.streams WHERE category='response'" Encode.noParams $
       fromIntegral <$> Decode.singleRow (Decode.column (Decode.nonNullable Decode.int8))
+
+verifyResponseViewReplay :: AppConfig -> IO ()
+verifyResponseViewReplay config = do
+  initialized <- runStore config.store (initializeSubscriptionCheckpoint (SubscriptionName "mondo-response-view") 0 FromBeginning)
+  case initialized of
+    Right (Right _) -> pure ()
+    _ -> fail "Response view subscription checkpoint failed to initialize."
+  group <- either (fail . show) pure (mkRebuildGroupId "response_views")
+  runId <- either (fail . Text.unpack) pure (mkRebuildRunId "response-view-replay-test")
+  let options = defaultRebuildOptions (RebuildRequest runId "test" "Rebuild the answer-free response view" (GlobalPosition 0))
+  rebuilt <- runStore config.store (startCatalogRebuild config.catalog group options)
+  case rebuilt of
+    Right (Right report) | report.runStatus == RebuildRunPromoted -> pure ()
+    _ -> fail ("Response query view rebuild failed: " <> show rebuilt)
+  shape <-
+    runStore config.store $
+      runTransaction $
+        Tx.statement () $
+          preparable
+            "SELECT count(*) FILTER (WHERE state='submitted' AND submitted_path IS NOT NULL), count(*) FILTER (WHERE state='expired' AND submitted_path IS NULL), bool_and(NOT (to_jsonb(view_row) ?| array['answer','answers'])) FROM mondo.responses view_row"
+            Encode.noParams
+            (Decode.singleRow ((,,) <$> Decode.column (Decode.nonNullable Decode.int8) <*> Decode.column (Decode.nonNullable Decode.int8) <*> Decode.column (Decode.nullable Decode.bool)))
+  unless (shape == Right (1, 1, Just True)) (fail "The rebuilt response view changed participation or copied an answer.")
 
 countFacts :: Tx.Transaction Int
 countFacts =

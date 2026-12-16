@@ -12,7 +12,7 @@ where
 import Control.Monad.IO.Class (liftIO)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime, getCurrentTime)
+import Data.Time (UTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Transaction (runTransaction)
@@ -24,24 +24,19 @@ import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumen
 import Mondo.Instrument.Persistence (InstrumentAuthority (..), loadAuthority, loadAuthorityShared)
 import Mondo.Invitation.Api qualified as Api
 import Mondo.Invitation.Command
-import Mondo.Invitation.Handler (admissionProblem, invitationResponse)
+import Mondo.Invitation.Handler (InvitationRuntime (..), admissionProblem, invitationResponse)
 import Mondo.Invitation.Link
 import Mondo.Invitation.Persistence
 import Mondo.Invitation.Precondition
 import Mondo.Invitation.Types (RecipientReference (..), deadlineTime, invitationDeadline)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
+import Mondo.Response.Handler (linkInvitationPreview)
 import Mondo.Server.Seam (withReceipt, withReceiptOutcome)
 import Mondo.Subject (Caller (..))
 import Numeric.Natural (Natural)
 import Servant.Server (Handler)
 import Servant.Server.Generic (AsServerT)
-
-data InvitationRuntime = InvitationRuntime
-  { config :: !AppConfig,
-    keys :: !ReceiptKeyring,
-    window :: !NominalDiffTime
-  }
 
 data MintedLink = MintedLink !CommandId !LinkToken
 
@@ -384,16 +379,7 @@ declineSubjectHandler runtime caller rawInvitation rawKey = case (parseInvitatio
 linkHandlers :: InvitationRuntime -> Api.LinkApi (AsServerT Handler)
 linkHandlers runtime =
   Api.LinkApi
-    { getLinkInvitation = \header ->
-        liftIO . fmap (either Problem.resultFor Problem.Success) $
-          checkHeader header $ \credential ->
-            readTransaction runtime $ do
-              live <- checkLink credential
-              case live of
-                Nothing -> pure (Left Problem.LinkNotFound)
-                Just row -> do
-                  title <- invitationInstrumentTitle row.instrumentId
-                  pure (maybe (Left Problem.DependencyUnavailable) (Right . Api.LinkInvitationResponse (invitationResponse True row)) title),
+    { getLinkInvitation = linkInvitationPreview runtime,
       declineLink = \header rawKey ->
         liftIO . fmap (either Problem.resultFor Problem.Success) $
           checkHeader header $ \credential ->

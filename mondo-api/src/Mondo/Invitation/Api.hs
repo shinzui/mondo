@@ -14,7 +14,7 @@ module Mondo.Invitation.Api
     RequiredDeadline (..),
     LinkCredential (..),
     LinkIssueResponse (..),
-    LinkInvitationResponse (..),
+    InvitationPreview (..),
     InvitationAck (..),
     OwnerInvitationApi (..),
     LinkApi (..),
@@ -144,9 +144,15 @@ data LinkIssueResponse = LinkIssueResponse
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
 
-data LinkInvitationResponse = LinkInvitationResponse
+data InvitationPreview = InvitationPreview
   { invitation :: !InvitationResponse,
-    title :: !Text
+    title :: !Text,
+    identityPolicy :: !Text,
+    attribution :: !Text,
+    voluntary :: !Bool,
+    retentionDays :: !Natural,
+    consentText :: !Text,
+    participation :: !Text
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
@@ -203,7 +209,7 @@ data LinkApi mode = LinkApi
       mode
         :- "invitation"
           :> Header "Mondo-Link" MondoLink
-          :> MultiVerb 'GET '[JSON, ProblemJSON] (ProblemResponses 200 "Link holder's invitation" LinkInvitationResponse) (Result LinkInvitationResponse),
+          :> MultiVerb 'GET '[JSON, ProblemJSON] (ProblemResponses 200 "Link holder's invitation and consent" InvitationPreview) (Result InvitationPreview),
     declineLink :: mode :- "decline" :> Header "Mondo-Link" MondoLink :> Header "Idempotency-Key" Text :> Ack 'POST
   }
   deriving stock (Generic)
@@ -215,7 +221,8 @@ data MyInvitation = MyInvitation
   { invitation :: !InvitationResponse,
     title :: !Text,
     issuedAt :: !UTCTime,
-    endedAt :: !(Maybe UTCTime)
+    endedAt :: !(Maybe UTCTime),
+    participation :: !Text
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
