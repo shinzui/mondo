@@ -10,6 +10,9 @@ author: Nadeem Bitar
 maintainer: nadeem@gmail.com
 copyright: 2026 Nadeem Bitar
 build-type: Simple
+extra-source-files:
+  migrations/application/*.sql
+  migrations/application/manifest
 
 common warnings
   ghc-options:
@@ -38,4 +41,54 @@ library
     Mondo.Migrations
 
   build-depends:
-    base >=4.21 && <4.22
+    base >=4.21 && <4.22,
+    bytestring >=0.12 && <0.13,
+    containers >=0.7 && <0.8,
+    keiro-migrations ^>=0.28.0.0,
+    kiroku-store-migrations ^>=0.7.3.0,
+    pg-migrate ^>=1.2.0.0,
+    pg-migrate-embed ^>=1.2.0.0,
+
+executable mondo-migrate
+  import: warnings, shared
+  hs-source-dirs: app
+  main-is: Main.hs
+  ghc-options: -threaded
+  build-depends:
+    aeson >=2.2 && <2.4,
+    base,
+    bytestring >=0.12 && <0.13,
+    hasql >=1.10 && <1.11,
+    mondo-migrations,
+    optparse-applicative >=0.18 && <0.20,
+    pg-migrate ^>=1.2.0.0,
+    pg-migrate-cli ^>=1.2.0.0,
+    text >=2.1 && <2.2,
+
+library test-support
+  import: warnings, shared
+  visibility: public
+  hs-source-dirs: test-support
+  exposed-modules: Mondo.Migrations.TestSupport
+  build-depends:
+    base,
+    keiro-test-support ^>=0.28.0.0,
+    mondo-migrations,
+    text >=2.1 && <2.2,
+
+test-suite mondo-migrations-test
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  ghc-options: -threaded
+  build-depends:
+    base,
+    containers >=0.7 && <0.8,
+    hasql >=1.10 && <1.11,
+    keiro-migrations ^>=0.28.0.0,
+    kiroku-store-migrations ^>=0.7.3.0,
+    mondo-migrations,
+    mondo-migrations:test-support,
+    pg-migrate ^>=1.2.0.0,
+    text >=2.1 && <2.2,

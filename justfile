@@ -9,7 +9,6 @@ format:
     nix fmt
 
 # Required by the nix-haskell-flake process-compose create_schema process.
-# Bootstrap creates the database only. Wire the real migration CLI here once implemented.
 create-database:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -19,6 +18,22 @@ create-database:
     SQL
     )
     if [ "$exists" != "1" ]; then createdb -- "$PGDATABASE"; fi
+    DATABASE_URL="${PG_CONNECTION_STRING:?Enter nix develop first}" cabal run -v0 mondo-migrate -- up
+
+migrate:
+    DATABASE_URL="${DATABASE_URL:-${PG_CONNECTION_STRING:?Set DATABASE_URL or enter nix develop}}" cabal run -v0 mondo-migrate -- up
+
+migration-plan:
+    cabal run -v0 mondo-migrate -- plan
+
+migration-status:
+    DATABASE_URL="${DATABASE_URL:-${PG_CONNECTION_STRING:?Set DATABASE_URL or enter nix develop}}" cabal run -v0 mondo-migrate -- status
+
+migration-verify:
+    DATABASE_URL="${DATABASE_URL:-${PG_CONNECTION_STRING:?Set DATABASE_URL or enter nix develop}}" cabal run -v0 mondo-migrate -- verify
+
+new-migration $description:
+    cabal run -v0 mondo-migrate -- new --manifest mondo-migrations/migrations/application/manifest --description "$description"
 
 keiro-tool:
     bash scripts/install-keiro-dsl
@@ -95,4 +110,4 @@ diagrams:
 diagrams-check:
     cabal run -v0 mondo-diagrams -- --check
 
-check: ports-boundary-check keiro-check build keiro-conformance test diagrams-check openapi-check test-tools api-validate api-render fixture-plan fmt-check okf-check
+check: ports-boundary-check keiro-check build keiro-conformance migration-plan test diagrams-check openapi-check test-tools api-validate api-render fixture-plan fmt-check okf-check

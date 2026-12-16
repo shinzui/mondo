@@ -91,7 +91,20 @@ in  Schema.Project::{
           , testDependency "tasty" ">=1.4 && <1.6"
           ]
       , package "mondo-workers" Schema.PackageType.Worker [ local "mondo-core" ]
-      , package "mondo-migrations" Schema.PackageType.Tool ([] : List Schema.Dependency)
+      , package "mondo-migrations" Schema.PackageType.Tool
+          [ released "haskell/aeson:aeson" ">=2.2 && <2.4"
+          , released "haskell/bytestring:bytestring" ">=0.12 && <0.13"
+          , released "containers" ">=0.7 && <0.8"
+          , released "hasql/hasql:hasql" ">=1.10 && <1.11"
+          , released "shinzui/keiro:keiro-migrations" "^>=0.28.0.0"
+          , released "shinzui/kiroku:kiroku-store-migrations" "^>=0.7.3.0"
+          , released "optparse-applicative" ">=0.18 && <0.20"
+          , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
+          , released "shinzui/pg-migrate:pg-migrate-cli" "^>=1.2.0.0"
+          , released "shinzui/pg-migrate:pg-migrate-embed" "^>=1.2.0.0"
+          , released "text" ">=2.1 && <2.2"
+          , testDependency "shinzui/keiro:keiro-test-support" "^>=0.28.0.0"
+          ]
       , package "mondo-client" Schema.PackageType.Client [ local "mondo-api" ]
       ]
     , apis =

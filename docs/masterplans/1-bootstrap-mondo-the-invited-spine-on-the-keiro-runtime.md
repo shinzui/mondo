@@ -445,7 +445,7 @@ below.
 
 ## Progress
 
-EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 verified the Instrument aggregate and is implementing the runtime walking skeleton.
+EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 verified the Instrument aggregate and migration plan. Runtime assembly is in progress.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 

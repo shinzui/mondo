@@ -60,8 +60,11 @@ how a write becomes a row that a query returns.
       conformance gate verified all three witnesses, and a disposable copy with the
       duplicate-create witness removed failed with one missing key. Two scaffolds
       were byte-identical. Keiro reported the workspace namespace change as replay-neutral.
-- [ ] M2: `mondo-migrate` composes Kiroku, Keiro, and Mondo migrations into one plan, and the
-      migrations test proves a fresh apply and a second apply that does nothing.
+- [x] M2 (2026-12-16): The plan listed 17 Kiroku, 35 Keiro and one Mondo migration.
+      PostgreSQL applied all 53 on a fresh database and the second run applied none.
+      Bare invocation stopped with a usage error. The isolated migration suite
+      confirmed schema ownership and refused a mismatched checksum. Editing SQL
+      in a disposable checkout also changed the checksum printed by the rebuilt CLI.
 - [ ] M3: Configuration resolves through Settei with working diagnostics, and both
       executables acquire the store, validate the event stream and the projection catalog,
       and refuse to start when a migration is missing.
