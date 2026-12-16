@@ -73,8 +73,9 @@ as Mondo, without the macron.
 
 ## Status
 
-The six-package Haskell workspace can create and read attributed Instrument drafts,
-with durable command receipts and a worker-maintained read model. The
+The six-package Haskell workspace can create attributed instruments, save and
+publish question revisions, and open and close instruments. It supports durable
+command receipts, a worker-maintained read model, and signed webhook facts. The
 [initial specification](docs/initial-spec.md) describes the broader service contract.
 
 ## Run locally
@@ -94,6 +95,22 @@ operator-provisioned bearer token, `Idempotency-Key`, and a JSON body such as
 `{"title":"Workshop feedback","identityPolicy":"attributed"}` to
 `POST /instruments`. Read the draft at `GET /instruments/{instrumentId}`.
 The request and response contracts are in [OpenAPI](docs/openapi.json).
+
+In a deployment, run the migrator as the database owner. Apply
+`psql --set=runtime_role=<role> --file=mondo-migrations/runtime-grants.sql`
+as the owner for the server and worker login role. Point the two runtime
+executables at that role so published revisions remain insert-only.
+When upgrading from the Instrument-draft bootstrap, stop the server and worker,
+apply the new migrations, and run `mondo-server adopt-projections` with the
+migration role before restarting them. Adoption reconciles the two existing
+Instrument groups with the compatible table additions.
+
+To deliver facts, configure `MONDO_WEBHOOK_URL` and mount a separate signing key
+at `webhook-signing-key` in the worker's `--secrets-dir`. The worker sends
+`Mondo-Event-Id` and `Mondo-Signature` with each request. The signature is
+`sha256=` followed by the hex HMAC-SHA256 of the exact request body.
+Receivers can deduplicate retries by event ID. Example bodies are in
+[the contract fixtures](tests/contracts).
 
 Run `nix develop -c just check` for the workspace checks, including the HTTP
 acceptance suites on an isolated PostgreSQL cluster. Run `nix develop -c just

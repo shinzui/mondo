@@ -41,12 +41,19 @@ library
 
   other-modules:
     Mondo.Instrument.Worker
+    Mondo.Integration.Webhook
+    Mondo.Integration.Worker
     Mondo.Workers.Subscription
 
   build-depends:
     async >=2.2 && <2.3,
     base >=4.21 && <4.22,
+    bytestring >=0.12 && <0.13,
+    crypton >=1.0 && <1.2,
     effectful-core >=2.7.1.1 && <2.8,
+    http-client >=0.7 && <0.8,
+    http-client-tls >=0.3.6 && <0.5,
+    http-types >=0.12 && <0.13,
     keiro ^>=0.28.0.0,
     kiroku-store ^>=0.13.0.2,
     mondo-core ==0.1.0.0,

@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Define batch recovery, live credential checks, timer ownership and voluntary disclosure tests."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T16:10:40Z
+      mode: "implement"
+      note: "Record owner approval of repeat and interrupted invitation issuance."
 ---
 
 # Issue invitations and links to a fixed audience
@@ -103,10 +108,14 @@ No one can answer yet. This plan produces the invitation that a response is open
   simple to reason about.
   Date: 2026-12-16
 
-- Decision (provisional): Inviting a subject whose invitation was revoked, declined, or has
+- Decision (owner-approved): Inviting a subject whose invitation was revoked, declined, or has
   expired returns that invitation and creates no second one.
   Rationale: This is the literal reading of "at most one invitation". Asking the same person
   again is a later command, if it is wanted.
+  Date: 2026-12-16
+
+- Decision (owner-approved): An interrupted issuance retains each member accepted before the
+  interruption. Retrying the request can finish the remaining members.
   Date: 2026-12-16
 
 - Decision: A timer's command carries the deadline it was scheduled for and does nothing

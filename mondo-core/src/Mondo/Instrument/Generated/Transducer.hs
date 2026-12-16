@@ -11,12 +11,14 @@ module Mondo.Instrument.Generated.Transducer
 
 import Mondo.Instrument.Generated.Domain
 import Data.Text (Text)
-import Mondo.Generated.Nominals (IdentityPolicy (..))
+import Numeric.Natural (Natural)
+import Mondo.Generated.Nominals (IdentityPolicy (..), SubjectKind (..))
 import Mondo.Generated.Nominals qualified as GeneratedNominals
 import Keiki.Builder qualified as B
-import Keiki.Core (HsPred, SymTransducer, (.==), (./=))
+import Keiki.Core (HsPred, SymTransducer, (.+), (.==), (./=), (.>), (.&&))
 import Keiki.Core qualified as K
 import Keiki.Symbolic qualified as S
+import Keiki.Builder ((=:))
 import Keiki.Generics (RegFieldsOf)
 
 instrumentTransducer
@@ -50,17 +52,287 @@ instrumentTransducer =
           commandIdentityPolicy ./= K.lit ("attributed" :: Text)
         B.noEmit
         B.goto InstrumentMissing
+      B.onCmd inCtorReplaceDraft $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
+      B.onCmd inCtorPublishRevision $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
+      B.onCmd inCtorChangeSettings $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
+      B.onCmd inCtorChangeIdentityPolicy $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
+      B.onCmd inCtorOpenInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
+      B.onCmd inCtorSetDeadline $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
+      B.onCmd inCtorCloseInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
     B.from InstrumentDraft do
       B.onCmd inCtorCreateInstrument $ \_d -> B.do
         B.noEmit
         B.goto InstrumentDraft
+      B.onCmd inCtorReplaceDraft $ \d -> B.do
+        B.requireGuard $
+          d.draftSequence .== B.reg @"draftSequence" .+ K.lit (1 :: Natural)
+        B.slot @"draftSequence" =: d.draftSequence
+        B.emit wireDraftReplaced (DraftReplacedTermFields
+          { instrumentId = d.instrumentId
+          , drafter = d.drafter
+          , drafterKind = d.drafterKind
+          , draftSequence = d.draftSequence
+          , definition = d.definition
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentDraft
+      B.onCmd inCtorReplaceDraft $ \d -> B.do
+        B.requireGuard $
+          d.draftSequence ./= B.reg @"draftSequence" .+ K.lit (1 :: Natural)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorPublishRevision $ \_d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          commandPublisherKind ./= K.lit ("person" :: Text)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber ./= B.reg @"revisionNumber" .+ K.lit (1 :: Natural)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          (commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber .== B.reg @"revisionNumber" .+ K.lit (1 :: Natural))
+          .&& B.reg @"draftSequence" .== K.lit (0 :: Natural)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          ((commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber .== B.reg @"revisionNumber" .+ K.lit (1 :: Natural))
+          .&& B.reg @"draftSequence" .> K.lit (0 :: Natural))
+          .&& d.draftSequence ./= B.reg @"draftSequence"
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          ((commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber .== B.reg @"revisionNumber" .+ K.lit (1 :: Natural))
+          .&& B.reg @"draftSequence" .> K.lit (0 :: Natural))
+          .&& d.draftSequence .== B.reg @"draftSequence"
+        B.slot @"revisionNumber" =: d.revisionNumber
+        B.emit wireRevisionPublished (RevisionPublishedTermFields
+          { instrumentId = d.instrumentId
+          , publishedBy = d.publishedBy
+          , publisherKind = d.publisherKind
+          , revisionNumber = d.revisionNumber
+          , draftSequence = d.draftSequence
+          , definition = d.definition
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentDraft
+      B.onCmd inCtorSetDeadline $ \d -> B.do
+        B.emit wireInstrumentDeadlineSet (InstrumentDeadlineSetTermFields
+          { instrumentId = d.instrumentId
+          , deadline = d.deadline
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentDraft
+      B.onCmd inCtorChangeSettings $ \d -> B.do
+        B.requireGuard $
+          d.minimumGroupSize .> K.lit (0 :: Natural)
+        B.slot @"retentionDays" =: d.retentionDays
+        B.emit wireInstrumentSettingsChanged (InstrumentSettingsChangedTermFields
+          { instrumentId = d.instrumentId
+          , voluntary = d.voluntary
+          , minimumGroupSize = d.minimumGroupSize
+          , retentionDays = d.retentionDays
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentDraft
+      B.onCmd inCtorChangeSettings $ \d -> B.do
+        B.requireGuard $
+          d.minimumGroupSize .== K.lit (0 :: Natural)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorChangeIdentityPolicy $ \d -> B.do
+        let commandIdentityPolicy = K.inpProj GeneratedNominals.identityPolicyEqualityWitness inCtorChangeIdentityPolicy (#identityPolicy :: K.Index (RegFieldsOf ChangeIdentityPolicyData) IdentityPolicy)
+        B.requireGuard $
+          commandIdentityPolicy .== K.lit ("attributed" :: Text)
+        B.emit wireInstrumentIdentityPolicyChanged (InstrumentIdentityPolicyChangedTermFields
+          { instrumentId = d.instrumentId
+          , identityPolicy = d.identityPolicy
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentDraft
+      B.onCmd inCtorChangeIdentityPolicy $ \_d -> B.do
+        let commandIdentityPolicy = K.inpProj GeneratedNominals.identityPolicyEqualityWitness inCtorChangeIdentityPolicy (#identityPolicy :: K.Index (RegFieldsOf ChangeIdentityPolicyData) IdentityPolicy)
+        B.requireGuard $
+          commandIdentityPolicy ./= K.lit ("attributed" :: Text)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorOpenInstrument $ \_d -> B.do
+        B.requireGuard $
+          B.reg @"revisionNumber" .== K.lit (0 :: Natural)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorOpenInstrument $ \_d -> B.do
+        B.requireGuard $
+          B.reg @"revisionNumber" .> K.lit (0 :: Natural)
+          .&& B.reg @"retentionDays" .== K.lit (0 :: Natural)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorOpenInstrument $ \d -> B.do
+        B.requireGuard $
+          B.reg @"revisionNumber" .> K.lit (0 :: Natural)
+          .&& B.reg @"retentionDays" .> K.lit (0 :: Natural)
+        B.emit wireInstrumentOpened (InstrumentOpenedTermFields
+          { instrumentId = d.instrumentId
+          , actor = d.actor
+          , deadline = d.deadline
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentOpen
+      B.onCmd inCtorCloseInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentDraft
+    B.from InstrumentOpen do
+      B.onCmd inCtorCreateInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorReplaceDraft $ \d -> B.do
+        B.requireGuard $
+          d.draftSequence .== B.reg @"draftSequence" .+ K.lit (1 :: Natural)
+        B.slot @"draftSequence" =: d.draftSequence
+        B.emit wireDraftReplaced (DraftReplacedTermFields
+          { instrumentId = d.instrumentId
+          , drafter = d.drafter
+          , drafterKind = d.drafterKind
+          , draftSequence = d.draftSequence
+          , definition = d.definition
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentOpen
+      B.onCmd inCtorReplaceDraft $ \d -> B.do
+        B.requireGuard $
+          d.draftSequence ./= B.reg @"draftSequence" .+ K.lit (1 :: Natural)
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorPublishRevision $ \_d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          commandPublisherKind ./= K.lit ("person" :: Text)
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber ./= B.reg @"revisionNumber" .+ K.lit (1 :: Natural)
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          (commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber .== B.reg @"revisionNumber" .+ K.lit (1 :: Natural))
+          .&& d.draftSequence ./= B.reg @"draftSequence"
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorPublishRevision $ \d -> B.do
+        let commandPublisherKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorPublishRevision (#publisherKind :: K.Index (RegFieldsOf PublishRevisionData) SubjectKind)
+        B.requireGuard $
+          (commandPublisherKind .== K.lit ("person" :: Text)
+          .&& d.revisionNumber .== B.reg @"revisionNumber" .+ K.lit (1 :: Natural))
+          .&& d.draftSequence .== B.reg @"draftSequence"
+        B.slot @"revisionNumber" =: d.revisionNumber
+        B.emit wireRevisionPublished (RevisionPublishedTermFields
+          { instrumentId = d.instrumentId
+          , publishedBy = d.publishedBy
+          , publisherKind = d.publisherKind
+          , revisionNumber = d.revisionNumber
+          , draftSequence = d.draftSequence
+          , definition = d.definition
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentOpen
+      B.onCmd inCtorSetDeadline $ \d -> B.do
+        B.emit wireInstrumentDeadlineSet (InstrumentDeadlineSetTermFields
+          { instrumentId = d.instrumentId
+          , deadline = d.deadline
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentOpen
+      B.onCmd inCtorChangeSettings $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorChangeIdentityPolicy $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorOpenInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorCloseInstrument $ \d -> B.do
+        B.emit wireInstrumentClosed (InstrumentClosedTermFields
+          { instrumentId = d.instrumentId
+          , actor = d.actor
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentClosedState
+    B.from InstrumentClosedState do
+      B.onCmd inCtorCreateInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorReplaceDraft $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorPublishRevision $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorChangeSettings $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorChangeIdentityPolicy $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorOpenInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorSetDeadline $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
+      B.onCmd inCtorCloseInstrument $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
  where
   isTerminal = \case
 
     _ -> False
 
 instrumentFoldFingerprint :: Text
-instrumentFoldFingerprint = "212cd73be7cc9134b988d15410835ad3"
+instrumentFoldFingerprint = "05732a6eae4c76a7ebc53ad4cb48cd66"
 
 data BehaviorOwnership = GeneratedOwned | HoleOwned
   deriving stock (Eq, Show)
@@ -71,7 +343,50 @@ instrumentPredicateVerifications :: IO [(Text, BehaviorOwnership, S.PredicateVer
 instrumentPredicateVerifications = sequence
   [ verifyTransition "transition1MissingCreateInstrument" GeneratedOwned InstrumentMissing 0
   , verifyTransition "transition2MissingCreateInstrument" GeneratedOwned InstrumentMissing 1
+  , verifyTransition "transition6MissingReplaceDraft" GeneratedOwned InstrumentMissing 2
+  , verifyTransition "transition8MissingPublishRevision" GeneratedOwned InstrumentMissing 3
+  , verifyTransition "transition10MissingChangeSettings" GeneratedOwned InstrumentMissing 4
+  , verifyTransition "transition12MissingChangeIdentityPolicy" GeneratedOwned InstrumentMissing 5
+  , verifyTransition "transition14MissingOpenInstrument" GeneratedOwned InstrumentMissing 6
+  , verifyTransition "transition16MissingSetDeadline" GeneratedOwned InstrumentMissing 7
+  , verifyTransition "transition18MissingCloseInstrument" GeneratedOwned InstrumentMissing 8
   , verifyTransition "transition3DraftCreateInstrument" GeneratedOwned InstrumentDraft 0
+  , verifyTransition "transition20DraftReplaceDraft" GeneratedOwned InstrumentDraft 1
+  , verifyTransition "transition21DraftReplaceDraft" GeneratedOwned InstrumentDraft 2
+  , verifyTransition "transition22DraftPublishRevision" GeneratedOwned InstrumentDraft 3
+  , verifyTransition "transition23DraftPublishRevision" GeneratedOwned InstrumentDraft 4
+  , verifyTransition "transition24DraftPublishRevision" GeneratedOwned InstrumentDraft 5
+  , verifyTransition "transition25DraftPublishRevision" GeneratedOwned InstrumentDraft 6
+  , verifyTransition "transition26DraftPublishRevision" GeneratedOwned InstrumentDraft 7
+  , verifyTransition "transition27DraftSetDeadline" GeneratedOwned InstrumentDraft 8
+  , verifyTransition "transition35DraftChangeSettings" GeneratedOwned InstrumentDraft 9
+  , verifyTransition "transition36DraftChangeSettings" GeneratedOwned InstrumentDraft 10
+  , verifyTransition "transition38DraftChangeIdentityPolicy" GeneratedOwned InstrumentDraft 11
+  , verifyTransition "transition39DraftChangeIdentityPolicy" GeneratedOwned InstrumentDraft 12
+  , verifyTransition "transition41DraftOpenInstrument" GeneratedOwned InstrumentDraft 13
+  , verifyTransition "transition42DraftOpenInstrument" GeneratedOwned InstrumentDraft 14
+  , verifyTransition "transition43DraftOpenInstrument" GeneratedOwned InstrumentDraft 15
+  , verifyTransition "transition45DraftCloseInstrument" GeneratedOwned InstrumentDraft 16
+  , verifyTransition "transition4OpenCreateInstrument" GeneratedOwned InstrumentOpen 0
+  , verifyTransition "transition28OpenReplaceDraft" GeneratedOwned InstrumentOpen 1
+  , verifyTransition "transition29OpenReplaceDraft" GeneratedOwned InstrumentOpen 2
+  , verifyTransition "transition30OpenPublishRevision" GeneratedOwned InstrumentOpen 3
+  , verifyTransition "transition31OpenPublishRevision" GeneratedOwned InstrumentOpen 4
+  , verifyTransition "transition32OpenPublishRevision" GeneratedOwned InstrumentOpen 5
+  , verifyTransition "transition33OpenPublishRevision" GeneratedOwned InstrumentOpen 6
+  , verifyTransition "transition34OpenSetDeadline" GeneratedOwned InstrumentOpen 7
+  , verifyTransition "transition37OpenChangeSettings" GeneratedOwned InstrumentOpen 8
+  , verifyTransition "transition40OpenChangeIdentityPolicy" GeneratedOwned InstrumentOpen 9
+  , verifyTransition "transition44OpenOpenInstrument" GeneratedOwned InstrumentOpen 10
+  , verifyTransition "transition46OpenCloseInstrument" GeneratedOwned InstrumentOpen 11
+  , verifyTransition "transition5ClosedStateCreateInstrument" GeneratedOwned InstrumentClosedState 0
+  , verifyTransition "transition7ClosedStateReplaceDraft" GeneratedOwned InstrumentClosedState 1
+  , verifyTransition "transition9ClosedStatePublishRevision" GeneratedOwned InstrumentClosedState 2
+  , verifyTransition "transition11ClosedStateChangeSettings" GeneratedOwned InstrumentClosedState 3
+  , verifyTransition "transition13ClosedStateChangeIdentityPolicy" GeneratedOwned InstrumentClosedState 4
+  , verifyTransition "transition15ClosedStateOpenInstrument" GeneratedOwned InstrumentClosedState 5
+  , verifyTransition "transition17ClosedStateSetDeadline" GeneratedOwned InstrumentClosedState 6
+  , verifyTransition "transition19ClosedStateCloseInstrument" GeneratedOwned InstrumentClosedState 7
   ]
  where
   verifyTransition label owner source edgeIndex =

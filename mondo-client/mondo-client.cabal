@@ -55,5 +55,8 @@ test-suite mondo-client-instrument
     http-client >=0.7 && <0.8,
     mondo-api,
     mondo-client,
+    relay-pagination ^>=0.2.0.0,
+    relay-pagination-conformance ^>=0.2.0.0,
+    relay-pagination-servant ^>=0.2.0.0,
     servant-client,
     text,

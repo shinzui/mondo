@@ -40,7 +40,8 @@ keiro-tool:
 
 keiro-check: keiro-tool
     mkdir -p .artifacts
-    .bin/keiro-dsl check domain/mondo.keiro-workspace --min-language 6 --deny-warnings --coverage-report .artifacts/keiro-coverage.json --report-out .artifacts/keiro-check.json
+    .bin/keiro-dsl check domain/mondo.keiro-workspace --min-language 6 --coverage-report .artifacts/keiro-coverage.json --report-out .artifacts/keiro-check.json
+    jq -e -s -f scripts/check-keiro-coverage.jq .artifacts/keiro-check.json .artifacts/keiro-coverage.json
 
 keiro-scaffold: keiro-check
     .bin/keiro-dsl scaffold domain/mondo.keiro-workspace --out mondo-core/src --runtime-package mondo-core --goldens domain/golden-payloads

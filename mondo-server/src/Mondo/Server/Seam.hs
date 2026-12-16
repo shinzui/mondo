@@ -1,4 +1,4 @@
-module Mondo.Server.Seam (acceptCreateInstrument, lookupInstrument) where
+module Mondo.Server.Seam (withReceipt, acceptCreateInstrument, lookupInstrument) where
 
 import Data.Time (NominalDiffTime, getCurrentTime)
 import Keiro.ReadModel (ReadModelError (..))
@@ -22,6 +22,33 @@ import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
 import Mondo.Subject (Caller, callerOwner)
 
+withReceipt ::
+  AppConfig ->
+  ReceiptKeyring ->
+  ReceiptInput ->
+  (ProblemCode -> response) ->
+  IO outcome ->
+  (outcome -> IO response) ->
+  (ReceiptResult -> IO response) ->
+  IO response
+withReceipt config keys input reject acceptNew withoutReceipt recover = do
+  known <- lookupCurrent
+  case known of
+    Right MissingReceipt -> do
+      outcome <- acceptNew
+      -- Recheck the winner even if the domain refused the local attempt
+      -- without invoking the guarded callback.
+      winning <- lookupCurrent
+      respond (withoutReceipt outcome) winning
+    _ -> respond (pure (reject DependencyUnavailable)) known
+  where
+    lookupCurrent = runStore config.store (runTransaction (lookupReceipt keys input))
+    respond fallback = \case
+      Right (MatchingReceipt result) -> recover result
+      Right MismatchedReceipt -> pure (reject RequestKeyConflict)
+      Right MissingReceipt -> fallback
+      _ -> pure (reject DependencyUnavailable)
+
 acceptCreateInstrument ::
   AppConfig ->
   ReceiptKeyring ->
@@ -33,11 +60,7 @@ acceptCreateInstrument ::
   IO (Either ProblemCode InstrumentViewRow)
 acceptCreateInstrument config keys window caller key title policy
   | authorize caller Draft owner == Deny = pure (Left Forbidden)
-  | otherwise = do
-      known <- lookupCurrent
-      case known of
-        Right MissingReceipt -> acceptNew
-        _ -> respond known DependencyUnavailable
+  | otherwise = withReceipt config keys input Left acceptNew (pure . Left) render
   where
     owner = callerOwner caller
     input =
@@ -49,40 +72,29 @@ acceptCreateInstrument config keys window caller key title policy
           values = [instrumentTitleText title, identityPolicyText policy]
         }
 
-    lookupCurrent = runStore config.store (runTransaction (lookupReceipt keys input))
-
     acceptNew = do
       now <- getCurrentTime
       prepareCreate caller title policy now >>= \case
-        Left _ -> pure (Left InternalError)
+        Left _ -> pure InternalError
         Right prepared -> do
           let claim = do
                 result <- claimReceipt keys window input prepared.commandId (instrumentIdText prepared.instrumentId)
                 pure (case result of Claimed -> Right (); ExistingReceipt -> Left ())
-          decision <- applyCreateInstrument config prepared claim
-          -- A competing request can commit while this command is being decided.
-          -- Only the receipt that survived the append transaction can supply
-          -- an accepted response, including after a lost HTTP response.
-          winning <- lookupCurrent
-          respond winning (fallback decision)
+          fallback <$> applyCreateInstrument config prepared claim
 
     fallback decision = case decision of
       CreationRefused Domain.IdentityPolicyNotSupported -> IdentityPolicyNotSupported
       CreationRefused Domain.InstrumentAlreadyExists -> InstrumentConflict
       _ -> DependencyUnavailable
 
-    respond known whenMissing = case known of
-      Right (MatchingReceipt result) -> case (parseInstrumentId result.resourceId, result.position) of
-        (Right instrument, Just _) -> do
-          lookedUp <- runStore config.store (queryInstrument config owner instrument result.position)
-          pure $ case lookedUp of
-            Right (Right (Just view)) -> Right view
-            Right (Right Nothing) -> Left ViewPending
-            Right (Left ReadModelWaitTimeout {}) -> Left ViewPending
-            _ -> Left DependencyUnavailable
-        _ -> pure (Left DependencyUnavailable)
-      Right MismatchedReceipt -> pure (Left RequestKeyConflict)
-      Right MissingReceipt -> pure (Left whenMissing)
+    render result = case (parseInstrumentId result.resourceId, result.position) of
+      (Right instrument, Just _) -> do
+        lookedUp <- runStore config.store (queryInstrument config owner instrument result.position)
+        pure $ case lookedUp of
+          Right (Right (Just view)) -> Right view
+          Right (Right Nothing) -> Left ViewPending
+          Right (Left ReadModelWaitTimeout {}) -> Left ViewPending
+          _ -> Left DependencyUnavailable
       _ -> pure (Left DependencyUnavailable)
 
 lookupInstrument :: AppConfig -> Caller -> InstrumentId -> IO (Either ProblemCode InstrumentViewRow)

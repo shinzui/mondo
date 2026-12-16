@@ -35,6 +35,16 @@ openApi =
     & info . version .~ "0.1.0.0"
     & paths . ix "/instruments" . post . traverse . operationId ?~ "createInstrument"
     & paths . ix "/instruments/{instrumentId}" . get . traverse . operationId ?~ "getInstrument"
+    & paths . ix "/instruments/{instrumentId}/draft" . get . traverse . operationId ?~ "getDraft"
+    & paths . ix "/instruments/{instrumentId}/draft" . put . traverse . operationId ?~ "replaceDraft"
+    & paths . ix "/instruments/{instrumentId}/revisions" . get . traverse . operationId ?~ "listRevisions"
+    & paths . ix "/instruments/{instrumentId}/revisions" . post . traverse . operationId ?~ "publishRevision"
+    & paths . ix "/instruments/{instrumentId}/revisions/{number}" . get . traverse . operationId ?~ "getRevision"
+    & paths . ix "/instruments/{instrumentId}/settings" . put . traverse . operationId ?~ "changeSettings"
+    & paths . ix "/instruments/{instrumentId}/identity-policy" . put . traverse . operationId ?~ "changeIdentityPolicy"
+    & paths . ix "/instruments/{instrumentId}/open" . post . traverse . operationId ?~ "openInstrument"
+    & paths . ix "/instruments/{instrumentId}/deadline" . put . traverse . operationId ?~ "changeDeadline"
+    & paths . ix "/instruments/{instrumentId}/close" . post . traverse . operationId ?~ "closeInstrument"
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
     -- derived property without copying the library contract or its schema.
     -- mori://shinzui/openapi-hs/packages/openapi-hs

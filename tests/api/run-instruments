@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 
 out=${1:?}
 scratch=${2:?}
 server_pid=
 worker_pid=
 collector_pid=
+receiver_pid=
 stop_server() {
   if [[ -n "$server_pid" ]]; then
     kill -TERM "$server_pid" 2>/dev/null || true
@@ -27,6 +29,10 @@ cleanup() {
     kill -TERM "$collector_pid" 2>/dev/null || true
     wait "$collector_pid" || true
   fi
+  if [[ -n "$receiver_pid" ]]; then
+    kill -TERM "$receiver_pid" 2>/dev/null || true
+    wait "$receiver_pid" || true
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -45,6 +51,16 @@ done
 telemetry=(env OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none
   OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf OTEL_EXPORTER_OTLP_COMPRESSION=none
   "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:$(cat "$out/otlp-port")")
+export MONDO_WEBHOOK_SIGNING_KEY
+MONDO_WEBHOOK_SIGNING_KEY=$(openssl rand -hex 32)
+python3 tests/api/webhook-receiver.py "$out" &
+receiver_pid=$!
+for attempt in {1..100}; do
+  if [[ -s "$out/webhook-port" ]]; then break; fi
+  kill -0 "$receiver_pid"
+  sleep 0.05
+done
+webhook="http://127.0.0.1:$(cat "$out/webhook-port")/events"
 MONDO_OWNER_TOKEN=$(openssl rand -hex 32)
 MONDO_OTHER_TOKEN=$(openssl rand -hex 32)
 MONDO_AGENT_OWNER_TOKEN=$(openssl rand -hex 32)
@@ -65,8 +81,11 @@ export MONDO_BASE_URL="http://127.0.0.1:$MONDO_HTTP_PORT"
 
 "$MONDO_MIGRATE_BIN" plan --json > "$out/migration-plan.json"
 "$MONDO_MIGRATE_BIN" verify --json > "$out/verified.json"
+psql -Xq --set=ON_ERROR_STOP=1 -c 'CREATE ROLE mondo_runtime_test LOGIN'
+psql -Xq --set=ON_ERROR_STOP=1 --set=runtime_role=mondo_runtime_test -f mondo-migrations/runtime-grants.sql
+runtime_url=$(PGUSER=mondo_runtime_test scripts/fixture-connection bash -c 'printf "%s" "$DATABASE_URL"')
 start_server() {
-  "${telemetry[@]}" OTEL_EXPORTER_OTLP_HEADERS=x-test-process=server "$MONDO_SERVER_BIN" >> "$out/server.log" 2>&1 &
+  "${telemetry[@]}" DATABASE_URL="$runtime_url" OTEL_EXPORTER_OTLP_HEADERS=x-test-process=server "$MONDO_SERVER_BIN" >> "$out/server.log" 2>&1 &
   server_pid=$!
   printf '%s\n' "$server_pid" > "$out/server.pid"
   for attempt in {1..100}; do
@@ -78,14 +97,14 @@ start_server() {
 }
 start_server
 
-python3 tests/api/instrument-acceptance.py before-worker
+python3 tests/api/instrument_acceptance.py before-worker
 start_worker() {
-  "${telemetry[@]}" OTEL_EXPORTER_OTLP_HEADERS=x-test-process=worker "$MONDO_WORKER_BIN" >> "$out/worker.log" 2>&1 &
+  "${telemetry[@]}" DATABASE_URL="$runtime_url" MONDO_WEBHOOK_URL="$webhook" OTEL_EXPORTER_OTLP_HEADERS=x-test-process=worker "$MONDO_WORKER_BIN" >> "$out/worker.log" 2>&1 &
   worker_pid=$!
   printf '%s\n' "$worker_pid" > "$out/worker.pid"
 }
 start_worker
-python3 tests/api/instrument-acceptance.py after-worker
+python3 tests/api/instrument_acceptance.py after-worker
 
 workbench=(hurl-workbench --workspace hurl-workbench.dhall)
 "${workbench[@]}" test suite smoke --variable base_url="$MONDO_BASE_URL"
@@ -100,9 +119,18 @@ start_server
 "$MONDO_CLIENT_TEST_BIN"
 
 stop_worker
-python3 tests/api/instrument-acceptance.py rewind-worker
+python3 tests/api/instrument_acceptance.py rewind-worker
 start_worker
-python3 tests/api/instrument-acceptance.py after-restart
+python3 tests/api/instrument_acceptance.py after-restart
+python3 tests/api/authoring-acceptance.py "$out"
+MONDO_REVISION_FIXTURE=$(cat "$out/revision-instrument-id") "$MONDO_CLIENT_TEST_BIN"
+"${workbench[@]}" test suite authoring --allow-mutating --variable base_url="$MONDO_BASE_URL" \
+  --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env agent_token=MONDO_AGENT_OWNER_TOKEN
+python3 tests/api/authoring-acceptance.py "$out" setup-purge
+stop_worker
+python3 tests/api/authoring-acceptance.py "$out" purge
+start_worker
+python3 tests/api/authoring-acceptance.py "$out" verify-purged
 stop_worker
 stop_server
 python3 - "$out" <<'PY'
@@ -118,7 +146,7 @@ worker = (output / "worker.otlp").read_bytes()
 probe = (output / "server.log").read_text().splitlines()
 records = [json.loads(line) for line in probe if line.startswith("{")]
 assert sum(row["status"] == 201 and row["method"] == "POST" for row in records) >= 50
-assert {row["route"] for row in records} <= {"/instruments", "/instruments/{instrumentId}", "<unmatched>"}
+assert all(row["route"] in {"/instruments", "<unmatched>"} or row["route"].startswith("/instruments/{instrumentId}") for row in records)
 assert b"POST /instruments" in server and trace_id in server
 assert b"mondo-instrument-projection" in worker and b"process" in worker
 # An OTLP Span.Link encodes its trace ID as field 1 and span ID as field 2.

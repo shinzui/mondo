@@ -7,16 +7,34 @@ target instrument_state {
   reset = clear
 }
 
+target instrument_drafts {
+  schema = "mondo"
+  table = "instrument_drafts"
+  reset = clear
+}
+
+target revisions {
+  schema = "mondo"
+  table = "revisions"
+  reset = clear
+}
+
+target question_domains {
+  schema = "mondo"
+  table = "question_domains"
+  reset = clear
+}
+
 rebuild-group instrument_authority {
-  targets = [ instrument_state ]
-  order = [ instrument_state ]
+  targets = [ instrument_state instrument_drafts revisions question_domains ]
+  order = [ question_domains revisions instrument_drafts instrument_state ]
 }
 
 projection-owner instrument_state_writer {
   source = aggregate Instrument
   delivery = inline
   group = instrument_authority
-  targets = [ instrument_state ]
+  targets = [ instrument_state instrument_drafts revisions question_domains ]
   order = 10
   replay = explicit
 }
@@ -26,9 +44,17 @@ readmodel instrument_state_lookup {
     instrument_id text required
     owner_subject text required
     identity_policy text required
+    state text required
+    current_revision bigint required
+    draft_sequence bigint required
+    default_deadline timestamptz
+    voluntary bool required
+    minimum_group_size bigint required
+    retention_days bigint
+    updated_at timestamptz required
   }
-  version = 1
-  shape = "fnv1a:c3aa87cff9317a5a"
+  version = 2
+  shape = "fnv1a:050cc2fe6d189e4b"
   freshness = immediate
   group = instrument_authority
   targets = [ instrument_state ]
@@ -67,9 +93,10 @@ readmodel instrument_view {
     identity_policy text required
     state text required
     created_at timestamptz required
+    current_revision bigint required
   }
-  version = 1
-  shape = "fnv1a:d75c7010518da867"
+  version = 2
+  shape = "fnv1a:8d68043e26beccad"
   freshness = wait-for-head category "instrument"
   group = instrument_views
   targets = [ instruments ]

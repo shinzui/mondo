@@ -225,8 +225,8 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 |---|-------|------|-----------|-----------|--------|
 | 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | Complete |
 | 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Complete |
-| 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | In Progress |
-| 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Not Started |
+| 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Complete |
+| 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | In Progress |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Not Started |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Not Started |
 | 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Not Started |
@@ -453,7 +453,10 @@ below.
 EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 passed the
 Instrument draft slice through HTTP, PostgreSQL and the projection worker.
 The owner approved the retry window, payload limits, and Instrument lifecycle
-rules. EP-3 is in progress.
+rules. EP-3 passed `just check` on 2026-12-16, including isolated Instrument
+authoring, revision pagination, the webhook retry fixture and projection
+rebuild. Its ExecPlan records the symbolic coverage and opaque codec evidence.
+EP-4 is in progress with both invitation rules approved.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
@@ -602,7 +605,7 @@ These findings from research on 2026-12-16 affect more than one child plan.
 
 - Decision: Child plans record further provisional readings of the specification, for the
   owner to confirm or overturn before the plan that holds each one starts.
-  EP-4: inviting a subject whose invitation has ended creates no second invitation. EP-6: the
+  EP-6: the
   minimum group size governs aggregates and the read for a program, and on a voluntary
   instrument everyone who has not submitted is one count. EP-7: the retention period runs
   from submission or expiry, or from opening while a response is in progress, and erasing a
@@ -615,8 +618,12 @@ These findings from research on 2026-12-16 affect more than one child plan.
   retry horizon with a default of 24 hours.
   Date: 2026-12-16
 
-- Also provisional after review are per-member acceptance
-  during interrupted batches, explicit acknowledgement of the displayed revision,
+- Decision (owner-approved for EP-4): Inviting a subject whose invitation has ended returns
+  the original invitation. An interrupted bulk request preserves members already accepted
+  so the caller can finish the request by retrying.
+  Date: 2026-12-16
+
+- Also provisional after review are explicit acknowledgement of the displayed revision,
   suppression of small nonzero cells and the bounded delivery attempt for a withdrawal
   during a webhook outage. Review each with the owner before its implementing milestone.
   A receiver that never recovers creates a choice between keeping a pending delivery

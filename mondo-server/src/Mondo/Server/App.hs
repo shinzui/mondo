@@ -8,6 +8,7 @@ import Mondo.Api.Problem (Problem (..), ProblemCode (..), problemFor, resultFor)
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Limits (..), Settings (..), revealSecret)
 import Mondo.Instrument.Api (InstrumentApi (..))
+import Mondo.Instrument.AuthoringHandler (refusedAuthoring)
 import Mondo.Instrument.Handler (instrumentHandlers)
 import Mondo.Receipt (makeReceiptKeyring)
 import Mondo.Server.Identity (TokenDirectory, authenticateBearer)
@@ -39,7 +40,8 @@ mkApp liveCheck readyCheck =
     refused =
       InstrumentApi
         { createInstrument = \_ _ _ -> pure (resultFor Forbidden),
-          getInstrument = \_ _ -> pure (resultFor Forbidden)
+          getInstrument = \_ _ -> pure (resultFor Forbidden),
+          authoring = \_ _ -> refusedAuthoring Forbidden
         }
 
 mkRuntimeApp :: AppConfig -> TokenDirectory -> ProbeCheck -> ProbeCheck -> IO Application

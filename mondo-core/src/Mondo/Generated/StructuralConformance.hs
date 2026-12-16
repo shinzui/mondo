@@ -6,14 +6,21 @@ module Mondo.Generated.StructuralConformance
 import Data.Aeson qualified as Aeson
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust, isNothing)
+import Data.Proxy (Proxy (..))
 import Data.Text qualified as T
-import Keiro.Codec.Structural (FixtureCases (..))
+import Keiki.Shape (CanonicalTypeName (..))
+import Keiro.Codec.Structural (FixtureCases (..), bindingDomainRoundTrip, bindingShapeRoundTrip, bindingToShape)
+import Mondo.Bindings qualified as Bindings
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
+import Mondo.Instrument.Schedule (InstrumentDeadline)
 
 structuralConformanceAssertions :: [(String, Bool)]
 structuralConformanceAssertions =
   concat
-    [ definitionOpaqueAssertions
+    [ instrumentDeadlineBindingAssertions
+    , definitionOpaqueAssertions
+    , [("fixture coverage: mondo.InstrumentDeadline.v1", coverageInstrumentDeadline)]
     ]
 
 validFixtureLabels :: NonEmpty.NonEmpty (T.Text, value) -> Bool
@@ -21,6 +28,19 @@ validFixtureLabels cases =
   all (not . T.null) labels && length labels == length (nub labels)
   where
     labels = map fst (NonEmpty.toList cases)
+
+instrumentDeadlineBindingAssertions :: [(String, Bool)]
+instrumentDeadlineBindingAssertions =
+  ("fixture labels: mondo.InstrumentDeadline.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.InstrumentDeadline.v1", canonicalTypeName (Proxy @InstrumentDeadline) == "mondo.InstrumentDeadline.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.InstrumentDeadline.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.deadlineBinding value)
+      , ("binding shape round-trip: mondo.InstrumentDeadline.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.deadlineBinding (bindingToShape Bindings.deadlineBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Bindings.deadlineFixtures
 
 definitionOpaqueAssertions :: [(String, Bool)]
 definitionOpaqueAssertions =
@@ -30,3 +50,8 @@ definitionOpaqueAssertions =
   ]
   where
     cases = fixtureCases DefinitionFixtures.definitionFixtures
+
+coverageInstrumentDeadline :: Bool
+coverageInstrumentDeadline = any isNothing shapes && any isJust shapes
+  where
+    shapes = map (bindingToShape Bindings.deadlineBinding . snd) (NonEmpty.toList (fixtureCases Bindings.deadlineFixtures))

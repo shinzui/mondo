@@ -41,13 +41,17 @@ library
     Mondo.Authorization
     Mondo.Diagrams
     Mondo.Generated.Conformance
+    Mondo.Instrument.Authoring
     Mondo.Instrument.Command
     Mondo.Instrument.Definition
     Mondo.Instrument.Event
     Mondo.Instrument.Identity
+    Mondo.Instrument.Persistence
     Mondo.Instrument.Projection
     Mondo.Instrument.ReadModel
+    Mondo.Instrument.Schedule
     Mondo.Instrument.Title
+    Mondo.Integration.Producer
     Mondo.Postgres.Pool
     Mondo.Postgres.Runner
     Mondo.Prelude
@@ -63,6 +67,8 @@ library
     Mondo.Generated.Nominals.Internal
     Mondo.Generated.ProjectionCatalog
     Mondo.Generated.ReplayAudit
+    Mondo.Generated.Structural.NominalLeaves
+    Mondo.Generated.Structural.Shape.InstrumentDeadline
     Mondo.Generated.StructuralConformance
     Mondo.Instrument.BehaviorHoles
     Mondo.Instrument.DefinitionFixtures
@@ -81,6 +87,7 @@ library
     Mondo.InstrumentView.Generated.ReadModelHarness
     Mondo.InstrumentView.Generated.ReadModelTable
     Mondo.InstrumentView.ReadModelHoles
+    Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
 
   build-depends:
@@ -94,6 +101,7 @@ library
     effectful-core >=2.7.1.1 && <2.8,
     filepath >=1.5 && <1.6,
     hasql >=1.10 && <1.11,
+    hasql-dynamic-statements >=0.5.1 && <0.6,
     hasql-pool >=1.2 && <1.5,
     hasql-transaction >=1.2 && <1.3,
     hs-opentelemetry-api >=1.0 && <1.1,
@@ -107,6 +115,8 @@ library
     optparse-applicative >=0.18 && <0.20,
     pg-migrate ^>=1.2.0.0,
     ram >=0.22 && <0.23,
+    relay-pagination ^>=0.2.0.0,
+    relay-pagination-hasql ^>=0.2.0.0,
     scientific >=0.3.10 && <0.4,
     settei ^>=0.3.0.0,
     settei-env ^>=0.3.0.0,

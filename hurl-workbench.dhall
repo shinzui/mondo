@@ -7,21 +7,26 @@ in Schema.Workspace::{
     [ Schema.Parameter::{ name = "base_url", defaultValue = Some "http://127.0.0.1:8080" }
     , Schema.Parameter::{ name = "owner_token", kind = Schema.ParameterKind.Secret }
     , Schema.Parameter::{ name = "other_token", kind = Schema.ParameterKind.Secret }
+    , Schema.Parameter::{ name = "agent_token", kind = Schema.ParameterKind.Secret }
     ]
   , fragments =
     [ Schema.Fragment::{ name = "health", path = "tests/api/health.hurl" }
     , Schema.Fragment::{ name = "instruments", path = "tests/api/instruments.hurl" }
+    , Schema.Fragment::{ name = "authoring", path = "tests/api/authoring.hurl" }
     ]
   , workflows =
     [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
     , Schema.Workflow::{ name = "instruments", fragments = [ "instruments" ], parameters = [ "base_url", "owner_token", "other_token" ] }
+    , Schema.Workflow::{ name = "authoring", fragments = [ "authoring" ], parameters = [ "base_url", "owner_token", "agent_token" ] }
     ]
   , recipes =
     [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
     , Schema.Recipe::{ name = "instruments", workflow = "instruments", safety = Schema.Safety.Mutating }
+    , Schema.Recipe::{ name = "authoring", workflow = "authoring", safety = Schema.Safety.Mutating }
     ]
   , suites =
     [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
     , Schema.Suite::{ name = "instruments", runs = [ Schema.RunReference.Recipe "instruments" ], failFast = True }
+    , Schema.Suite::{ name = "authoring", runs = [ Schema.RunReference.Recipe "authoring" ], failFast = True }
     ]
 }

@@ -5,6 +5,7 @@ import Data.Time (NominalDiffTime)
 import Mondo.Api.Problem (ProblemCode (InvalidRequest), Result (Success), resultFor)
 import Mondo.App.Config (AppConfig)
 import Mondo.Instrument.Api (CreateInstrumentRequest (..), InstrumentApi (..), InstrumentResponse (..))
+import Mondo.Instrument.AuthoringHandler (authoringHandlers)
 import Mondo.Instrument.Identity (instrumentIdText, parseIdentityPolicy, parseInstrumentId)
 import Mondo.Instrument.ReadModel (InstrumentViewRow (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
@@ -16,7 +17,7 @@ import Servant.Server.Generic (AsServerT)
 
 instrumentHandlers :: AppConfig -> ReceiptKeyring -> NominalDiffTime -> InstrumentApi (AsServerT Handler)
 instrumentHandlers config keys window =
-  InstrumentApi {createInstrument, getInstrument}
+  InstrumentApi {createInstrument, getInstrument, authoring = authoringHandlers config keys window}
   where
     createInstrument caller key request =
       case (parseRequestKey key, parseInstrumentTitle request.title, parseIdentityPolicy request.identityPolicy) of

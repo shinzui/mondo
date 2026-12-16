@@ -1,0 +1,30 @@
+language keiro-dsl 6
+context mondo
+
+contract mondo {
+  schemaVersion 1
+  discriminator eventKind
+  topic mondoEvents "mondo.v1"
+
+  event RevisionPublished on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    actor: text
+  }
+  event InstrumentOpened on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    actor: text
+  }
+  event InstrumentClosed on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    actor: text
+  }
+}

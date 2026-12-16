@@ -20,8 +20,8 @@ instrumentViewReadModelBlueprint =
     { name = "mondo-instrument-view"
     , tableName = "instruments"
     , schema = "mondo"
-    , version = 1
-    , shapeHash = "fnv1a:d75c7010518da867"
+    , version = 2
+    , shapeHash = "fnv1a:8d68043e26beccad"
     , cursorAuthority = DurableQueryCursor "mondo-instrument-projection"
     , query = instrumentViewQuery
     }

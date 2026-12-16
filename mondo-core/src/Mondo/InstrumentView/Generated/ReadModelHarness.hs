@@ -12,7 +12,7 @@ import Keiro.ReadModel (readModelCursorAuthority, readModelDefaultFreshness, rea
 readModelFacts :: [(String, String, String)]
 readModelFacts =
   [ ("registryName", "mondo-instrument-view", T.unpack (readModelName instrumentViewReadModel))
-  , ("shapeHash", "fnv1a:d75c7010518da867", T.unpack (readModelShapeHash instrumentViewReadModel))
+  , ("shapeHash", "fnv1a:8d68043e26beccad", T.unpack (readModelShapeHash instrumentViewReadModel))
   , ("freshness", "WaitForHead (CategoryVisibleHead \"instrument\")", show (readModelDefaultFreshness instrumentViewReadModel))
   , ("cursorAuthority", "DurableQueryCursor \"mondo-instrument-projection\"", show (readModelCursorAuthority instrumentViewReadModel))
   ]
@@ -20,7 +20,7 @@ readModelFacts =
 
 catalogFactsAgainst :: [Catalog.CatalogRegistration] -> [Catalog.AsyncProjectionRegistration] -> [Catalog.ResolvedQuerySupply] -> [(String, String, String)]
 catalogFactsAgainst registrations asyncRegistrations supplies =
-  [ ("catalogRegistration", "mondo-instrument-view|1|fnv1a:d75c7010518da867|instrument_views", renderRegistration [entry | entry <- registrations, Catalog.queryModelIdText entry.queryModelId == "instrument_view"])
+  [ ("catalogRegistration", "mondo-instrument-view|2|fnv1a:8d68043e26beccad|instrument_views", renderRegistration [entry | entry <- registrations, Catalog.queryModelIdText entry.queryModelId == "instrument_view"])
   , ("querySupply", "instrument_writer|instrument_views|instruments", renderSupply [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "instrument_view"])
   , ("projectionDelivery", "subscription", renderDelivery [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "instrument_view"])
   , ("asyncRegistration:instrument_writer", "mondo-instrument-projection|mondo-instrument-projection-v1", renderAsync [entry | entry <- asyncRegistrations, Catalog.projectionIdText entry.projectionId == "instrument_writer"])

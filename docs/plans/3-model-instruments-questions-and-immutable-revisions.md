@@ -60,14 +60,16 @@ responses are validated against.
       through a temporary command, event, and replay. After removing the probe,
       the definition suite passed its 100 round-trip cases, and both conformance
       gates passed.
-- [ ] M2: A draft is saved and read, a revision is published and read, and a published
-      revision never changes.
-- [ ] M3: Settings, the identity policy, opening, closing, and the deadline work, and
-      `mondo.instrument_state` changes atomically with admission rules.
-- [ ] M4: The fact contract, the outbox publisher, and the webhook sink deliver three facts
-      to a test receiver with stable identities across retries.
-- [ ] M5: The routes, the OpenAPI document, the typed client, and the `authoring` Hurl suite
-      are complete.
+- [x] M2 (2026-12-16): Saved and read drafts, published and read numbered revisions,
+      rejected concurrent stale publication, and verified the runtime login cannot
+      update or delete a published revision.
+- [x] M3 (2026-12-16): Exercised settings, identity policy, opening, closing and
+      deadline changes through the guarded command and authoritative inline state.
+- [x] M4 (2026-12-16): The test receiver observed all three fact types, including
+      stable identities across a 500 and a lost acknowledgement. Rebuilding the
+      projections preserved the existing revision without enqueuing another fact.
+- [x] M5 (2026-12-16): Verified generated OpenAPI freshness, both Relay directions
+      through the typed client, and the isolated `authoring` Hurl suite.
 
 
 ## Surprises & Discoveries
@@ -77,6 +79,11 @@ responses are validated against.
   definition field and the generated domain harness verified that field.
   The production gates will account for the declared definition boundary
   and reject unexpected warnings and mapped consumers.
+- The optional deadline uses a structural value over `Optional Time`.
+  The domain type lives in `Mondo.Instrument.Schedule` and the binding lives
+  in `Mondo.Bindings` because the released import planner raised
+  `HaskellSelfImport` when both shared a module. See
+  [FRIC-5](../friction-log/5-a-structural-type-cannot-co-locate-its-binding-in-the-checked-workspace.md).
 
 
 ## Decision Log
@@ -130,7 +137,22 @@ meaning and separate public webhook identity from private events and retry attem
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+`nix develop -c just check` passed. The isolated HTTP fixture lease released
+successfully. The generated behavior harness passed all 46 concrete scenarios.
+The symbolic report classified 32 as verified and 14 as unverified. The
+compiler reports two explicit opaque field diagnostics for the definition in
+`DraftReplaced` and `RevisionPublished`. The coverage gate checks those exact
+diagnostics and the associated mapped codec ledger. The definition golden and
+round-trip suite verify that boundary alongside the persisted command tests.
+
+Compatible projection adoption and a real Keiro rebuild were verified on a
+database with a published revision and a queued fact. The test supplied the
+previous fingerprint as fixture metadata. Deployments changing from the
+walking skeleton can apply the forward migrations and run the adoption
+command documented in the README.
+
+FRIC-5 was accepted. Keeping the type and binding in separate modules permits
+generation and conformance with the released compiler.
 
 
 ## Context and Orientation

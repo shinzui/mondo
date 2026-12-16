@@ -6,6 +6,10 @@ module Mondo.Generated.Nominals
   , parseCommandId
   , mkCommandId
   , commandIdText
+  , DeliveryId
+  , parseDeliveryId
+  , mkDeliveryId
+  , deliveryIdText
   , IdentityPolicy (..)
   , identityPolicyText
   , IdentityPolicyEqualityProjection
@@ -24,16 +28,20 @@ module Mondo.Generated.Nominals
   , questionIdText
   , SubjectKind (..)
   , subjectKindText
+  , SubjectKindEqualityProjection
+  , subjectKindEqualityWitness
   ) where
 
 import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Keiki.Shape (CanonicalTypeName)
-import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText)
+import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, DeliveryId, mkDeliveryId, parseDeliveryId, deliveryIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText)
 import Keiki.Core (FieldProjection (..), FieldWitness, ExactFieldProjection (..), exactFieldWitness)
 import Data.List.NonEmpty (NonEmpty (..))
 import Keiki.ProjectionDomain (finiteProjectionDomain)
+
+
 
 
 
@@ -81,7 +89,7 @@ instrumentNoOpText :: InstrumentNoOp -> Text
 instrumentNoOpText = \case
   InstrumentUnchanged -> "instrument-unchanged"
 
-data InstrumentRejection = InstrumentAlreadyExists | IdentityPolicyNotSupported
+data InstrumentRejection = InstrumentAlreadyExists | IdentityPolicyNotSupported | InstrumentNotFound | InstrumentAlreadyClosed | RevisionConflict | DraftChanged | DraftRequired | PublishRequiresPerson | NoPublishedRevision | RetentionPeriodRequired | SettingsFixed | IdentityPolicyFixed | InvalidSettings | InstrumentNotOpen
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
   deriving anyclass (ToJSON, FromJSON)
 
@@ -91,6 +99,18 @@ instrumentRejectionText :: InstrumentRejection -> Text
 instrumentRejectionText = \case
   InstrumentAlreadyExists -> "instrument-already-exists"
   IdentityPolicyNotSupported -> "identity-policy-not-supported"
+  InstrumentNotFound -> "instrument-not-found"
+  InstrumentAlreadyClosed -> "instrument-closed"
+  RevisionConflict -> "revision-conflict"
+  DraftChanged -> "draft-changed"
+  DraftRequired -> "draft-required"
+  PublishRequiresPerson -> "publish-requires-person"
+  NoPublishedRevision -> "no-published-revision"
+  RetentionPeriodRequired -> "retention-period-required"
+  SettingsFixed -> "settings-fixed"
+  IdentityPolicyFixed -> "identity-policy-fixed"
+  InvalidSettings -> "invalid-settings"
+  InstrumentNotOpen -> "instrument-not-open"
 
 
 
@@ -104,3 +124,22 @@ subjectKindText :: SubjectKind -> Text
 subjectKindText = \case
   Person -> "person"
   Agent -> "agent"
+
+data SubjectKindEqualityProjection
+
+instance FieldProjection SubjectKindEqualityProjection where
+  type FieldName SubjectKindEqualityProjection = "SubjectKind"
+  type FieldOwner SubjectKindEqualityProjection = SubjectKind
+  type FieldResult SubjectKindEqualityProjection = Text
+  fieldShapeId _ = "nominal-equality|name=SubjectKind|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:person,agent|owner=generated"
+  projectFieldValue _ = subjectKindText
+
+instance ExactFieldProjection SubjectKindEqualityProjection where
+  fieldProjectionDomain _ = finiteProjectionDomain ("person" :| ["agent"])
+  reconstructFieldOwner _ = \case
+    "person" -> Just Person
+    "agent" -> Just Agent
+    _ -> Nothing
+
+subjectKindEqualityWitness :: FieldWitness SubjectKindEqualityProjection
+subjectKindEqualityWitness = exactFieldWitness @SubjectKindEqualityProjection

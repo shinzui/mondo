@@ -41,6 +41,15 @@ main =
             case at "parameters" post of
               Array parameters -> any (\value -> at "name" value == String "Idempotency-Key" && at "required" value == Bool True) parameters
               _ -> False,
+        testCase "revision list describes both Relay directions and its JSON error" $ do
+          let operation = at "get" (at "/instruments/{instrumentId}/revisions" (at "paths" doc))
+              errorContent = at "content" (at "400" (at "responses" operation))
+          case at "parameters" operation of
+            Array parameters -> do
+              let queryNames = [name | parameter <- foldr (:) [] parameters, at "in" parameter == String "query", String name <- [at "name" parameter]]
+              sort queryNames @?= ["after", "before", "first", "last"]
+            _ -> assertBool "missing revision list parameters" False
+          assertBool "Relay pagination declares JSON" (at "application/json" errorContent /= Null),
         testCase "library probe properties and nullable timestamp" $ do
           let schema = at "ProbeStatus" (at "schemas" (at "components" doc))
               props = at "properties" schema

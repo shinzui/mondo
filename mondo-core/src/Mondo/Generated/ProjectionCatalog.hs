@@ -42,7 +42,7 @@ instrumentStateWriterProjectionSet =
     (Catalog.ProjectionDefinition
       (must (Catalog.mkProjectionId "instrument_state_writer"))
       (must (Catalog.mkRebuildGroupId "instrument_authority"))
-      ((must (Catalog.mkTargetId "instrument_state")) :| [])
+      ((must (Catalog.mkTargetId "instrument_state")) :| [(must (Catalog.mkTargetId "instrument_drafts")), (must (Catalog.mkTargetId "revisions")), (must (Catalog.mkTargetId "question_domains"))])
       (Catalog.Replayable (Catalog.replayAdapterFromCodec InstrumentCodec.instrumentCodec Holes.applyInstrumentStateWriterReplay))
       (Catalog.InlineHandler (InlineProjection "instrument_state_writer" Holes.applyInstrumentStateWriterLive) (must (Catalog.mkClaimSite "projection-owner instrument_state_writer inline-handler")) :| [])
       (must (Catalog.mkClaimSite "projection-owner instrument_state_writer"))
@@ -72,9 +72,9 @@ instrumentInlineProjections = concat [instrumentStateWriterInlineProjections]
 projectionCatalog :: Catalog.ProjectionCatalog
 projectionCatalog =
   Catalog.ProjectionCatalog
-    [Catalog.SourceDeclaration (must (Catalog.mkSourceId "aggregate:Instrument")) (Catalog.CategorySource (Kiroku.CategoryName "instrument")) "aggregate:Instrument/generated-codec/v1" (must (Catalog.mkClaimSite "source aggregate:Instrument"))]
-    [Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_state")) (Catalog.QualifiedTable "mondo" "instrument_state") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_state")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instruments")) (Catalog.QualifiedTable "mondo" "instruments") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instruments"))]
-    [Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_authority")) [(must (Catalog.mkTargetId "instrument_state"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_authority")), Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_views")) [(must (Catalog.mkTargetId "instruments"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_views"))]
+    [Catalog.SourceDeclaration (must (Catalog.mkSourceId "aggregate:Instrument")) (Catalog.CategorySource (Kiroku.CategoryName "instrument")) "aggregate:Instrument/generated-codec/v1/mapped-a8d31fe038d6b69c" (must (Catalog.mkClaimSite "source aggregate:Instrument"))]
+    [Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_state")) (Catalog.QualifiedTable "mondo" "instrument_state") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_state")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instrument_drafts")) (Catalog.QualifiedTable "mondo" "instrument_drafts") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instrument_drafts")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "revisions")) (Catalog.QualifiedTable "mondo" "revisions") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target revisions")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "question_domains")) (Catalog.QualifiedTable "mondo" "question_domains") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target question_domains")), Catalog.TargetDeclaration (must (Catalog.mkTargetId "instruments")) (Catalog.QualifiedTable "mondo" "instruments") Catalog.ClearBeforeReplay [] (must (Catalog.mkClaimSite "target instruments"))]
+    [Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_authority")) [(must (Catalog.mkTargetId "question_domains")), (must (Catalog.mkTargetId "revisions")), (must (Catalog.mkTargetId "instrument_drafts")), (must (Catalog.mkTargetId "instrument_state"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_authority")), Catalog.RebuildGroupDeclaration (must (Catalog.mkRebuildGroupId "instrument_views")) [(must (Catalog.mkTargetId "instruments"))] [] (must (Catalog.mkClaimSite "rebuild-group instrument_views"))]
     []
     []
     [Catalog.SubscriptionDeclaration (must (Catalog.mkSubscriptionId "mondo-instrument-projection")) "mondo-instrument-projection" (must (Catalog.mkSourceId "aggregate:Instrument")) KirokuSubscription.FromBeginning (must (Catalog.mkClaimSite "projection-owner instrument_writer subscription"))]

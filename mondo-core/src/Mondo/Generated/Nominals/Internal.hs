@@ -5,6 +5,11 @@ module Mondo.Generated.Nominals.Internal
   , mkCommandId
   , commandIdText
   , unsafeCommandIdFromLegacyText
+  , DeliveryId
+  , parseDeliveryId
+  , mkDeliveryId
+  , deliveryIdText
+  , unsafeDeliveryIdFromLegacyText
   , InstrumentId
   , parseInstrumentId
   , mkInstrumentId
@@ -48,6 +53,31 @@ commandIdText (CommandId value) = value
 
 unsafeCommandIdFromLegacyText :: Text -> CommandId
 unsafeCommandIdFromLegacyText = CommandId
+
+newtype DeliveryId = DeliveryId Text
+  deriving stock (Generic, Eq, Ord, Show)
+
+instance CanonicalTypeName DeliveryId
+
+instance ToJSON DeliveryId where
+  toJSON = toJSON . deliveryIdText
+
+instance FromJSON DeliveryId where
+  parseJSON = withText "DeliveryId" (either (fail . T.unpack) pure . parseDeliveryId)
+
+parseDeliveryId :: Text -> Either Text DeliveryId
+parseDeliveryId input = case validateIdDomainText (typeIdV7Domain "delivery") input of
+  Left reason -> Left (T.pack (show reason))
+  Right () -> Right (DeliveryId input)
+
+mkDeliveryId :: Text -> Either Text DeliveryId
+mkDeliveryId = parseDeliveryId
+
+deliveryIdText :: DeliveryId -> Text
+deliveryIdText (DeliveryId value) = value
+
+unsafeDeliveryIdFromLegacyText :: Text -> DeliveryId
+unsafeDeliveryIdFromLegacyText = DeliveryId
 
 newtype InstrumentId = InstrumentId Text
   deriving stock (Generic, Eq, Ord, Show)

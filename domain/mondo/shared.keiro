@@ -4,6 +4,7 @@ context mondo
 id InstrumentId prefix=instrument
 id CommandId prefix=command
 id QuestionId prefix=question
+id DeliveryId prefix=delivery
 
 enum IdentityPolicy { Attributed=attributed Confidential=confidential Anonymous=anonymous }
 enum SubjectKind { Person=person Agent=agent }
@@ -21,4 +22,13 @@ mapped opaque Definition {
   codec = "mondo.instrument-definition.json"
   version = "1"
   fixtures = "Mondo.Instrument.DefinitionFixtures.definitionFixtures"
+}
+
+mapped structural value InstrumentDeadline {
+  haskell package=mondo-core module=Mondo.Instrument.Schedule type=InstrumentDeadline
+  binding = "Mondo.Bindings.deadlineBinding"
+  binding-version = "1"
+  canonical-type = "mondo.InstrumentDeadline.v1"
+  fixtures = "Mondo.Bindings.deadlineFixtures"
+  wire Optional Time
 }

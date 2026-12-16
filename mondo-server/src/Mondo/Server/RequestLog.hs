@@ -58,6 +58,14 @@ routeFor request = case pathInfo request of
   "health" : _ -> Nothing
   ["instruments"] -> Just (method, "/instruments")
   ["instruments", _] -> Just (method, "/instruments/{instrumentId}")
+  ["instruments", _, "draft"] -> Just (method, "/instruments/{instrumentId}/draft")
+  ["instruments", _, "revisions"] -> Just (method, "/instruments/{instrumentId}/revisions")
+  ["instruments", _, "revisions", _] -> Just (method, "/instruments/{instrumentId}/revisions/{number}")
+  ["instruments", _, "settings"] -> Just (method, "/instruments/{instrumentId}/settings")
+  ["instruments", _, "identity-policy"] -> Just (method, "/instruments/{instrumentId}/identity-policy")
+  ["instruments", _, "open"] -> Just (method, "/instruments/{instrumentId}/open")
+  ["instruments", _, "deadline"] -> Just (method, "/instruments/{instrumentId}/deadline")
+  ["instruments", _, "close"] -> Just (method, "/instruments/{instrumentId}/close")
   _ -> Just (method, "<unmatched>")
   where
     method = case requestMethod request of

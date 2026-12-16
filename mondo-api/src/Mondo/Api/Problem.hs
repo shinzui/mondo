@@ -2,12 +2,14 @@
 
 module Mondo.Api.Problem
   ( Problem (..),
+    ProblemItem (..),
     ProblemJSON,
     ProblemCode (..),
     problemFor,
     ProblemResponses,
     Result (..),
     resultFor,
+    resultWithProblems,
   )
 where
 
@@ -37,16 +39,24 @@ data Problem = Problem
     status :: !Int,
     detail :: !Text,
     code :: !Text,
-    retryable :: !Bool
+    retryable :: !Bool,
+    errors :: !(Maybe [ProblemItem])
   }
   deriving stock (Eq, Generic, Show)
+
+data ProblemItem = ProblemItem
+  { questionId :: !(Maybe Text),
+    code :: !Text
+  }
+  deriving stock (Eq, Generic, Show)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
 
 problemField :: String -> String
 problemField "typeUri" = "type"
 problemField field = field
 
 instance ToJSON Problem where
-  toJSON = genericToJSON defaultOptions {Aeson.fieldLabelModifier = problemField}
+  toJSON = genericToJSON defaultOptions {Aeson.fieldLabelModifier = problemField, Aeson.omitNothingFields = True}
 
 instance FromJSON Problem where
   parseJSON = genericParseJSON defaultOptions {Aeson.fieldLabelModifier = problemField}
@@ -73,6 +83,19 @@ data ProblemCode
   | InstrumentNotFound
   | RequestKeyConflict
   | InstrumentConflict
+  | DraftChanged
+  | DraftRequired
+  | RevisionConflict
+  | InstrumentClosed
+  | InstrumentNotOpen
+  | PublishRequiresPerson
+  | DefinitionInvalid
+  | QuestionDomainChanged
+  | NoPublishedRevision
+  | RetentionPeriodRequired
+  | SettingsFixed
+  | IdentityPolicyFixed
+  | DeadlineInvalid
   | IdentityPolicyNotSupported
   | BodyTooLarge
   | MethodNotAllowed
@@ -86,7 +109,7 @@ data ProblemCode
 problemFor :: ProblemCode -> Problem
 problemFor value =
   let (code, status, title, detail, canRetry) = details value
-   in Problem ("urn:mondo:problem:" <> code) title status detail code canRetry
+   in Problem ("urn:mondo:problem:" <> code) title status detail code canRetry Nothing
   where
     details = \case
       InvalidRequest -> ("invalid_request", 400, "Invalid request", "Check the request body, route parameters and headers.", False)
@@ -96,6 +119,19 @@ problemFor value =
       InstrumentNotFound -> ("instrument_not_found", 404, "Instrument unavailable", "No instrument is available to this caller.", False)
       RequestKeyConflict -> ("request_key_conflict", 409, "Request key conflict", "The same key has already been used for different input.", False)
       InstrumentConflict -> ("instrument_conflict", 409, "Instrument conflict", "The operation conflicts with the instrument's current state.", False)
+      DraftChanged -> ("draft_changed", 409, "Draft changed", "Review the current draft before publishing.", False)
+      DraftRequired -> ("draft_required", 422, "Draft required", "Save a draft before publishing it.", False)
+      RevisionConflict -> ("revision_conflict", 409, "Revision conflict", "Review the current revision before publishing.", False)
+      InstrumentClosed -> ("instrument_closed", 409, "Instrument closed", "The instrument is closed.", False)
+      InstrumentNotOpen -> ("instrument_not_open", 409, "Instrument unavailable", "The instrument must be open for this operation.", False)
+      PublishRequiresPerson -> ("publish_requires_person", 403, "Person required", "A person with authority must publish the draft.", False)
+      DefinitionInvalid -> ("definition_invalid", 422, "Invalid definition", "Resolve the reported definition problems.", False)
+      QuestionDomainChanged -> ("question_domain_changed", 422, "Question domain changed", "Use a new question identifier for a changed answer domain.", False)
+      NoPublishedRevision -> ("no_published_revision", 422, "Revision required", "Publish an instrument revision before opening.", False)
+      RetentionPeriodRequired -> ("retention_period_required", 422, "Retention period required", "Set a positive retention period before opening.", False)
+      SettingsFixed -> ("settings_fixed", 409, "Settings fixed", "The instrument settings were fixed at opening.", False)
+      IdentityPolicyFixed -> ("identity_policy_fixed", 409, "Identity policy fixed", "The identity policy was fixed at opening.", False)
+      DeadlineInvalid -> ("invalid_deadline", 422, "Invalid deadline", "A supplied deadline must be in the future.", False)
       IdentityPolicyNotSupported -> ("identity_policy_not_supported", 422, "Identity policy unavailable", "This deployment accepts attributed instruments.", False)
       BodyTooLarge -> ("request_too_large", 413, "Request too large", "The request exceeds the configured body limit.", False)
       MethodNotAllowed -> ("method_not_allowed", 405, "Method not allowed", "The route does not accept this HTTP method.", False)
@@ -128,8 +164,11 @@ data Result a
   deriving stock (Eq, Functor, Show)
 
 resultFor :: ProblemCode -> Result a
-resultFor value =
-  let problem = problemFor value
+resultFor value = resultWithProblems value Nothing
+
+resultWithProblems :: ProblemCode -> Maybe [ProblemItem] -> Result a
+resultWithProblems value errors =
+  let problem = (problemFor value) {errors}
    in case problem.status of
         400 -> Invalid problem
         403 -> Refused problem

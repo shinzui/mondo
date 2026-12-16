@@ -147,9 +147,10 @@ def after_restart():
     assert created_events() == 5
 
 
-{
-    "before-worker": before_worker,
-    "after-worker": after_worker,
-    "rewind-worker": rewind_worker,
-    "after-restart": after_restart,
-}[sys.argv[1]]()
+if __name__ == "__main__":
+    {
+        "before-worker": before_worker,
+        "after-worker": after_worker,
+        "rewind-worker": rewind_worker,
+        "after-restart": after_restart,
+    }[sys.argv[1]]()

@@ -17,14 +17,17 @@ import Keiro.Codec (Codec (..))
 import Kiroku.Store.Types (EventId, GlobalPosition (..), RecordedEvent (..))
 import Mondo.Generated.Nominals (commandIdText, identityPolicyText, instrumentIdText)
 import Mondo.Instrument.Event
+import Mondo.Instrument.Generated.Domain
+import Mondo.Instrument.Persistence (applyInstrumentAuthority)
 import Mondo.Instrument.Title (instrumentTitleText)
 import Mondo.Subject (subjectKindText, subjectRefText)
 
 applyInstrumentStateWriterLive :: InstrumentEvent -> RecordedEvent -> Tx.Transaction ()
-applyInstrumentStateWriterLive event@(InstrumentCreated created) recorded = do
+applyInstrumentStateWriterLive event recorded = do
   applyInstrumentStateWriterReplay event recorded
   let GlobalPosition position = recorded.globalPosition
-  Tx.statement (commandIdText created.commandId, position) $
+      (_, command) = instrumentEventIdentity event
+  Tx.statement (commandIdText command, position) $
     preparable
       "UPDATE mondo.command_receipts SET committed_position = $2 WHERE command_id = $1"
       ((fst >$< textParam) <> (snd >$< Encode.param (Encode.nonNullable Encode.int8)))
@@ -33,15 +36,7 @@ applyInstrumentStateWriterLive event@(InstrumentCreated created) recorded = do
 applyInstrumentStateWriterReplay :: InstrumentEvent -> RecordedEvent -> Tx.Transaction ()
 applyInstrumentStateWriterReplay event _ = case validateStoredInstrumentEvent event of
   Left _ -> rejectStoredEvent
-  Right (InstrumentCreated created) ->
-    Tx.statement created $
-      preparable
-        "INSERT INTO mondo.instrument_state (instrument_id, owner_subject, identity_policy) VALUES ($1,$2,$3) ON CONFLICT (instrument_id) DO NOTHING"
-        ( ((instrumentIdText . (.instrumentId)) >$< textParam)
-            <> ((subjectRefText . (.owner)) >$< textParam)
-            <> ((identityPolicyText . (.identityPolicy)) >$< textParam)
-        )
-        Decode.noResult
+  Right validated -> applyInstrumentAuthority validated
 
 applyInstrumentWriterLive :: RecordedEvent -> Tx.Transaction ()
 applyInstrumentWriterLive recorded =
@@ -68,6 +63,30 @@ applyInstrumentWriterReplay event _ = case validateStoredInstrumentEvent event o
             <> ((.createdAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
         )
         Decode.noResult
+  Right (RevisionPublished revision) ->
+    Tx.statement (revision.instrumentId, fromIntegral revision.revisionNumber) $
+      preparable
+        "UPDATE mondo.instruments SET current_revision=$2 WHERE instrument_id=$1"
+        (((instrumentIdText . fst) >$< textParam) <> (snd >$< Encode.param (Encode.nonNullable Encode.int8)))
+        Decode.noResult
+  Right (InstrumentIdentityPolicyChanged policy) ->
+    Tx.statement (policy.instrumentId, identityPolicyText policy.identityPolicy) $
+      preparable
+        "UPDATE mondo.instruments SET identity_policy=$2 WHERE instrument_id=$1"
+        (((instrumentIdText . fst) >$< textParam) <> (snd >$< textParam))
+        Decode.noResult
+  Right (InstrumentOpened opened) -> updateState opened.instrumentId "open"
+  Right (InstrumentClosed closed) -> updateState closed.instrumentId "closed"
+  Right DraftReplaced {} -> pure ()
+  Right InstrumentSettingsChanged {} -> pure ()
+  Right InstrumentDeadlineSet {} -> pure ()
+  where
+    updateState instrument state =
+      Tx.statement (instrument, state) $
+        preparable
+          "UPDATE mondo.instruments SET state=$2 WHERE instrument_id=$1"
+          (((instrumentIdText . fst) >$< textParam) <> (snd >$< textParam))
+          Decode.noResult
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)

@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+* **Update**: FRIC-5 accepted: Continued with the released compiler after verifying generation and conformance with a separate binding module.
+
+
+* **Addition**: FRIC-5 records detour tooling friction with mori://shinzui/keiro/packages/keiro-dsl: A structural type cannot co-locate its binding in the checked workspace
+
+
 * **Update**: FRIC-4 accepted: Keep the explicit direct dependency in Mondo.
 
 

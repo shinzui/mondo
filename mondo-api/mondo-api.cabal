@@ -41,6 +41,7 @@ library
     Mondo.Api.OpenApi
     Mondo.Api.Problem
     Mondo.Instrument.Api
+    Mondo.Instrument.AuthoringApi
 
   build-depends:
     aeson >=2.2 && <2.4,
@@ -49,11 +50,14 @@ library
     lens >=5.3 && <5.4,
     mondo-core ==0.1.0.0,
     openapi-hs >=5.0 && <5.1,
+    relay-pagination ^>=0.2.0.0,
+    relay-pagination-servant ^>=0.2.0.0,
     servant >=0.20.2 && <0.21,
     servant-health >=0.1.0.0 && <0.2,
     servant-openapi-hs >=5.1 && <5.2,
     sop-core >=0.5 && <0.6,
     text >=2.1 && <2.2,
+    time >=1.14 && <1.15,
 
 executable mondo-openapi
   import: warnings, shared

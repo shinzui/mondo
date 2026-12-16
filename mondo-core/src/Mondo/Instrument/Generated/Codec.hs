@@ -3,22 +3,30 @@ module Mondo.Instrument.Generated.Codec (
     instrumentCodec,
     parseInstrumentEvent,
     encodeInstrumentEvent,
+    encodeInstrumentDeadlineMapped,
+    decodeInstrumentDeadlineMapped,
 ) where
 
 import Mondo.Instrument.Generated.Domain
 import Mondo.Generated.Nominals (commandIdText, IdentityPolicy (..), identityPolicyText, instrumentIdText, SubjectKind (..), subjectKindText)
 import Mondo.Generated.Nominals.Internal (unsafeCommandIdFromLegacyText, unsafeInstrumentIdFromLegacyText)
-import Data.Aeson (Value, object, withObject, withText, (.:), (.=))
+import Data.Aeson (Value (..), object, parseJSON, toJSON, withObject, withText, (.:), (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, explicitParseField, parseEither)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import qualified Data.Text as T
 import Keiro.Codec.Nominal (nominalFromRepresentation, nominalToRepresentation)
+import Keiro.Codec.Structural (bindingFromShape, bindingToShape)
 import Keiro.Codec (Codec (..), EventType (..))
 
+import Mondo.Instrument.Definition ()
 
 import Mondo.Bindings qualified as Bindings
+import Mondo.Generated.Structural.Shape.InstrumentDeadline qualified as ShapeInstrumentDeadline
+import Mondo.Instrument.Schedule (InstrumentDeadline)
 
 parseIdentityPolicy :: Text -> Parser IdentityPolicy
 parseIdentityPolicy = \case
@@ -35,9 +43,23 @@ parseSubjectKind = \case
 
 
 
+encodeInstrumentDeadlineMapped :: InstrumentDeadline -> Value
+encodeInstrumentDeadlineMapped = encodeInstrumentDeadlineShape . bindingToShape Bindings.deadlineBinding
+
+parseInstrumentDeadlineMapped :: Value -> Parser InstrumentDeadline
+parseInstrumentDeadlineMapped value = bindingFromShape Bindings.deadlineBinding <$> parseInstrumentDeadlineShape value
+
+decodeInstrumentDeadlineMapped :: Value -> Either Text InstrumentDeadline
+decodeInstrumentDeadlineMapped = mapLeftText . parseEither parseInstrumentDeadlineMapped
+
+encodeInstrumentDeadlineShape :: ShapeInstrumentDeadline.InstrumentDeadlineShape -> Value
+encodeInstrumentDeadlineShape value = maybe Null (\item0 -> toJSON (item0)) (value)
+
+parseInstrumentDeadlineShape :: Value -> Parser ShapeInstrumentDeadline.InstrumentDeadlineShape
+parseInstrumentDeadlineShape = \value0 -> case value0 of Null -> pure Nothing; other0 -> Just <$> (parseJSON) other0
 
 instrumentEventTypes :: NonEmpty EventType
-instrumentEventTypes = EventType "InstrumentCreated" :| []
+instrumentEventTypes = EventType "InstrumentCreated" :| [EventType "DraftReplaced", EventType "RevisionPublished", EventType "InstrumentSettingsChanged", EventType "InstrumentIdentityPolicyChanged", EventType "InstrumentOpened", EventType "InstrumentDeadlineSet", EventType "InstrumentClosed"]
 
 instrumentCodec :: Codec InstrumentEvent
 instrumentCodec =
@@ -45,6 +67,13 @@ instrumentCodec =
     { eventTypes = instrumentEventTypes
     , eventType = \case
         InstrumentCreated{} -> EventType "InstrumentCreated"
+        DraftReplaced{} -> EventType "DraftReplaced"
+        RevisionPublished{} -> EventType "RevisionPublished"
+        InstrumentSettingsChanged{} -> EventType "InstrumentSettingsChanged"
+        InstrumentIdentityPolicyChanged{} -> EventType "InstrumentIdentityPolicyChanged"
+        InstrumentOpened{} -> EventType "InstrumentOpened"
+        InstrumentDeadlineSet{} -> EventType "InstrumentDeadlineSet"
+        InstrumentClosed{} -> EventType "InstrumentClosed"
     , schemaVersion = 1
     , encode = encodeInstrumentEvent
     , decode = parseInstrumentEvent
@@ -65,6 +94,72 @@ encodeInstrumentEvent = \case
       , "commandId" .= commandIdText payload.commandId
       , "createdAt" .= payload.createdAt
       ]
+  DraftReplaced payload ->
+    object
+      [ "kind" .= ("DraftReplaced" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "drafter" .= nominalToRepresentation Bindings.subjectRefBinding payload.drafter
+      , "drafterKind" .= subjectKindText payload.drafterKind
+      , "draftSequence" .= payload.draftSequence
+      , "definition" .= toJSON payload.definition
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  RevisionPublished payload ->
+    object
+      [ "kind" .= ("RevisionPublished" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "publishedBy" .= nominalToRepresentation Bindings.subjectRefBinding payload.publishedBy
+      , "publisherKind" .= subjectKindText payload.publisherKind
+      , "revisionNumber" .= payload.revisionNumber
+      , "draftSequence" .= payload.draftSequence
+      , "definition" .= toJSON payload.definition
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  InstrumentSettingsChanged payload ->
+    object
+      [ "kind" .= ("InstrumentSettingsChanged" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "voluntary" .= payload.voluntary
+      , "minimumGroupSize" .= payload.minimumGroupSize
+      , "retentionDays" .= payload.retentionDays
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  InstrumentIdentityPolicyChanged payload ->
+    object
+      [ "kind" .= ("InstrumentIdentityPolicyChanged" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "identityPolicy" .= identityPolicyText payload.identityPolicy
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  InstrumentOpened payload ->
+    object
+      [ "kind" .= ("InstrumentOpened" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "actor" .= nominalToRepresentation Bindings.subjectRefBinding payload.actor
+      , "deadline" .= encodeInstrumentDeadlineMapped payload.deadline
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  InstrumentDeadlineSet payload ->
+    object
+      [ "kind" .= ("InstrumentDeadlineSet" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "deadline" .= encodeInstrumentDeadlineMapped payload.deadline
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  InstrumentClosed payload ->
+    object
+      [ "kind" .= ("InstrumentClosed" :: Text)
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "actor" .= nominalToRepresentation Bindings.subjectRefBinding payload.actor
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
 
 parseInstrumentEvent :: EventType -> Value -> Either Text InstrumentEvent
 parseInstrumentEvent (EventType tag) = mapLeftText . parseEither (withObject "InstrumentEvent" go)
@@ -83,6 +178,72 @@ parseInstrumentEvent (EventType tag) = mapLeftText . parseEither (withObject "In
                     <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
                     <*> o .: "createdAt"
                 )
+        "DraftReplaced" ->
+          DraftReplaced
+            <$> ( DraftReplacedData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> (nominalFromRepresentation Bindings.subjectRefBinding <$> o .: "drafter")
+                    <*> explicitParseField (withText "SubjectKind" parseSubjectKind) o "drafterKind"
+                    <*> o .: "draftSequence"
+                    <*> o .: "definition"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "RevisionPublished" ->
+          RevisionPublished
+            <$> ( RevisionPublishedData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> (nominalFromRepresentation Bindings.subjectRefBinding <$> o .: "publishedBy")
+                    <*> explicitParseField (withText "SubjectKind" parseSubjectKind) o "publisherKind"
+                    <*> o .: "revisionNumber"
+                    <*> o .: "draftSequence"
+                    <*> o .: "definition"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "InstrumentSettingsChanged" ->
+          InstrumentSettingsChanged
+            <$> ( InstrumentSettingsChangedData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> o .: "voluntary"
+                    <*> o .: "minimumGroupSize"
+                    <*> o .: "retentionDays"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "InstrumentIdentityPolicyChanged" ->
+          InstrumentIdentityPolicyChanged
+            <$> ( InstrumentIdentityPolicyChangedData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> explicitParseField (withText "IdentityPolicy" parseIdentityPolicy) o "identityPolicy"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "InstrumentOpened" ->
+          InstrumentOpened
+            <$> ( InstrumentOpenedData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> (nominalFromRepresentation Bindings.subjectRefBinding <$> o .: "actor")
+                    <*> parseOptionalField (parseInstrumentDeadlineMapped Null) parseInstrumentDeadlineMapped o "deadline"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "InstrumentDeadlineSet" ->
+          InstrumentDeadlineSet
+            <$> ( InstrumentDeadlineSetData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> parseOptionalField (parseInstrumentDeadlineMapped Null) parseInstrumentDeadlineMapped o "deadline"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "InstrumentClosed" ->
+          InstrumentClosed
+            <$> ( InstrumentClosedData
+                    <$> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> (nominalFromRepresentation Bindings.subjectRefBinding <$> o .: "actor")
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
         _ -> fail ("unknown event type " <> show tag <> "; expected one of: " <> renderExpectedEventTypes instrumentEventTypes)
 
 mapLeftText :: Either String b -> Either Text b
@@ -94,3 +255,9 @@ renderExpectedEventTypes =
     . T.intercalate ", "
     . map (\(EventType eventTypeName) -> eventTypeName)
     . NonEmpty.toList
+
+parseOptionalField :: Parser fieldValue -> (Value -> Parser fieldValue) -> KeyMap.KeyMap Value -> Key.Key -> Parser fieldValue
+parseOptionalField onMissing parseItem objectValue key =
+  case KeyMap.lookup key objectValue of
+    Nothing -> onMissing
+    Just _ -> explicitParseField parseItem objectValue key

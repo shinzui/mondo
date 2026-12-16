@@ -4,12 +4,21 @@ module Mondo.Instrument.Event
     instrumentCategory,
     instrumentDomainCommandHandler,
     validateStoredInstrumentEvent,
+    instrumentCommandIdentity,
+    instrumentEventIdentity,
     InstrumentEventStream,
     InstrumentEventStreamDef,
     InstrumentEvent (..),
-    InstrumentCreatedData (..),
     InstrumentCommand (..),
     CreateInstrumentData (..),
+    InstrumentCreatedData (..),
+    ReplaceDraftData (..),
+    PublishRevisionData (..),
+    ChangeSettingsData (..),
+    ChangeIdentityPolicyData (..),
+    OpenInstrumentData (..),
+    SetDeadlineData (..),
+    CloseInstrumentData (..),
   )
 where
 
@@ -20,7 +29,9 @@ import Keiro.Command (DomainCommandHandler (..))
 import Keiro.EventStream (EventStream (..))
 import Keiro.EventStream.Validate (mkEventStreamOrThrow)
 import Mondo.Generated.Nominals
-  ( InstrumentNoOp,
+  ( CommandId,
+    InstrumentId,
+    InstrumentNoOp,
     InstrumentRejection,
     commandIdText,
     instrumentIdText,
@@ -42,10 +53,33 @@ instrumentEventCodec =
     }
 
 validateStoredInstrumentEvent :: InstrumentEvent -> Either Text InstrumentEvent
-validateStoredInstrumentEvent event@(InstrumentCreated created) = do
-  _ <- parseInstrumentId (instrumentIdText created.instrumentId)
-  _ <- parseCommandId (commandIdText created.commandId)
+validateStoredInstrumentEvent event = do
+  let (instrument, command) = instrumentEventIdentity event
+  _ <- parseInstrumentId (instrumentIdText instrument)
+  _ <- parseCommandId (commandIdText command)
   pure event
+
+instrumentEventIdentity :: InstrumentEvent -> (InstrumentId, CommandId)
+instrumentEventIdentity = \case
+  InstrumentCreated event -> (event.instrumentId, event.commandId)
+  DraftReplaced event -> (event.instrumentId, event.commandId)
+  RevisionPublished event -> (event.instrumentId, event.commandId)
+  InstrumentSettingsChanged event -> (event.instrumentId, event.commandId)
+  InstrumentIdentityPolicyChanged event -> (event.instrumentId, event.commandId)
+  InstrumentOpened event -> (event.instrumentId, event.commandId)
+  InstrumentDeadlineSet event -> (event.instrumentId, event.commandId)
+  InstrumentClosed event -> (event.instrumentId, event.commandId)
+
+instrumentCommandIdentity :: InstrumentCommand -> (InstrumentId, CommandId)
+instrumentCommandIdentity = \case
+  CreateInstrument command -> (command.instrumentId, command.commandId)
+  ReplaceDraft command -> (command.instrumentId, command.commandId)
+  PublishRevision command -> (command.instrumentId, command.commandId)
+  ChangeSettings command -> (command.instrumentId, command.commandId)
+  ChangeIdentityPolicy command -> (command.instrumentId, command.commandId)
+  OpenInstrument command -> (command.instrumentId, command.commandId)
+  SetDeadline command -> (command.instrumentId, command.commandId)
+  CloseInstrument command -> (command.instrumentId, command.commandId)
 
 instrumentEventStream :: InstrumentEventStream
 instrumentEventStream =

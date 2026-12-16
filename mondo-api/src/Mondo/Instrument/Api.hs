@@ -6,6 +6,7 @@ import Data.Text (Text)
 import GHC.Generics (Generic)
 import Mondo.Api.Auth (Authenticated)
 import Mondo.Api.Problem (ProblemJSON, ProblemResponses, Result)
+import Mondo.Instrument.AuthoringApi (AuthoringApi)
 import Servant.API
 import Servant.API.MultiVerb (MultiVerb)
 
@@ -36,6 +37,7 @@ data InstrumentApi mode = InstrumentApi
       mode
         :- Authenticated
           :> Capture "instrumentId" Text
-          :> MultiVerb 'GET '[JSON, ProblemJSON] (ProblemResponses 200 "Current instrument" InstrumentResponse) (Result InstrumentResponse)
+          :> MultiVerb 'GET '[JSON, ProblemJSON] (ProblemResponses 200 "Current instrument" InstrumentResponse) (Result InstrumentResponse),
+    authoring :: mode :- Authenticated :> Capture "instrumentId" Text :> NamedRoutes AuthoringApi
   }
   deriving stock (Generic)

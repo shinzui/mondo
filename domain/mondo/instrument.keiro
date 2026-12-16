@@ -10,7 +10,20 @@ mapped nominal InstrumentTitle : Text {
 }
 
 enum InstrumentRejection {
-  InstrumentAlreadyExists=instrument-already-exists IdentityPolicyNotSupported=identity-policy-not-supported
+  InstrumentAlreadyExists=instrument-already-exists
+  IdentityPolicyNotSupported=identity-policy-not-supported
+  InstrumentNotFound=instrument-not-found
+  InstrumentAlreadyClosed=instrument-closed
+  RevisionConflict=revision-conflict
+  DraftChanged=draft-changed
+  DraftRequired=draft-required
+  PublishRequiresPerson=publish-requires-person
+  NoPublishedRevision=no-published-revision
+  RetentionPeriodRequired=retention-period-required
+  SettingsFixed=settings-fixed
+  IdentityPolicyFixed=identity-policy-fixed
+  InvalidSettings=invalid-settings
+  InstrumentNotOpen=instrument-not-open
 }
 
 enum InstrumentNoOp { InstrumentUnchanged=instrument-unchanged }
@@ -18,13 +31,58 @@ enum InstrumentNoOp { InstrumentUnchanged=instrument-unchanged }
 aggregate Instrument
   domain-outcomes rejection=InstrumentRejection no-op=InstrumentNoOp
   regs
-  states Missing Draft
+    draftSequence Natural = 0
+    revisionNumber Natural = 0
+    retentionDays Natural = 0
+  states Missing Draft Open ClosedState
 
   command CreateInstrument {
     instrumentId:InstrumentId owner:SubjectRef drafter:SubjectRef drafterKind:SubjectKind
     title:InstrumentTitle identityPolicy:IdentityPolicy commandId:CommandId createdAt:Time
   }
   event InstrumentCreated = fields(CreateInstrument)
+
+  command ReplaceDraft {
+    instrumentId:InstrumentId drafter:SubjectRef drafterKind:SubjectKind draftSequence:Natural definition:Definition
+    commandId:CommandId changedAt:Time
+  }
+  event DraftReplaced = fields(ReplaceDraft)
+
+  command PublishRevision {
+    instrumentId:InstrumentId publishedBy:SubjectRef publisherKind:SubjectKind revisionNumber:Natural draftSequence:Natural definition:Definition
+    commandId:CommandId changedAt:Time
+  }
+  event RevisionPublished = fields(PublishRevision)
+
+  command ChangeSettings {
+    instrumentId:InstrumentId voluntary:Bool minimumGroupSize:Natural retentionDays:Natural
+    commandId:CommandId changedAt:Time
+  }
+  event InstrumentSettingsChanged = fields(ChangeSettings)
+
+  command ChangeIdentityPolicy {
+    instrumentId:InstrumentId identityPolicy:IdentityPolicy
+    commandId:CommandId changedAt:Time
+  }
+  event InstrumentIdentityPolicyChanged = fields(ChangeIdentityPolicy)
+
+  command OpenInstrument {
+    instrumentId:InstrumentId actor:SubjectRef deadline:InstrumentDeadline
+    commandId:CommandId changedAt:Time
+  }
+  event InstrumentOpened = fields(OpenInstrument)
+
+  command SetDeadline {
+    instrumentId:InstrumentId deadline:InstrumentDeadline
+    commandId:CommandId changedAt:Time
+  }
+  event InstrumentDeadlineSet = fields(SetDeadline)
+
+  command CloseInstrument {
+    instrumentId:InstrumentId actor:SubjectRef
+    commandId:CommandId changedAt:Time
+  }
+  event InstrumentClosed = fields(CloseInstrument)
 
   Missing -- CreateInstrument -->
     guard cmd.identityPolicy == IdentityPolicy.Attributed
@@ -40,6 +98,213 @@ aggregate Instrument
   Draft -- CreateInstrument -->
     outcome rejected InstrumentRejection.InstrumentAlreadyExists
     goto Draft
+
+  Open -- CreateInstrument -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyExists
+    goto Open
+
+  ClosedState -- CreateInstrument -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyExists
+    goto ClosedState
+
+  Missing -- ReplaceDraft -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- ReplaceDraft -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Missing -- PublishRevision -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- PublishRevision -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Missing -- ChangeSettings -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- ChangeSettings -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Missing -- ChangeIdentityPolicy -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- ChangeIdentityPolicy -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Missing -- OpenInstrument -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- OpenInstrument -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Missing -- SetDeadline -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- SetDeadline -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Missing -- CloseInstrument -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- CloseInstrument -->
+    outcome no-op InstrumentNoOp.InstrumentUnchanged
+    goto ClosedState
+
+  Draft -- ReplaceDraft -->
+    guard cmd.draftSequence == reg.draftSequence + 1
+    outcome accepted
+    write draftSequence := cmd.draftSequence
+    emit DraftReplaced
+    goto Draft
+
+  Draft -- ReplaceDraft -->
+    guard cmd.draftSequence != reg.draftSequence + 1
+    outcome rejected InstrumentRejection.DraftChanged
+    goto Draft
+
+  Draft -- PublishRevision -->
+    guard cmd.publisherKind != SubjectKind.Person
+    outcome rejected InstrumentRejection.PublishRequiresPerson
+    goto Draft
+
+  Draft -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber != reg.revisionNumber + 1
+    outcome rejected InstrumentRejection.RevisionConflict
+    goto Draft
+
+  Draft -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber == reg.revisionNumber + 1 && reg.draftSequence == 0
+    outcome rejected InstrumentRejection.DraftRequired
+    goto Draft
+
+  Draft -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber == reg.revisionNumber + 1 && reg.draftSequence > 0 && cmd.draftSequence != reg.draftSequence
+    outcome rejected InstrumentRejection.DraftChanged
+    goto Draft
+
+  Draft -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber == reg.revisionNumber + 1 && reg.draftSequence > 0 && cmd.draftSequence == reg.draftSequence
+    outcome accepted
+    write revisionNumber := cmd.revisionNumber
+    emit RevisionPublished
+    goto Draft
+
+  Draft -- SetDeadline -->
+    outcome accepted
+    emit InstrumentDeadlineSet
+    goto Draft
+
+  Open -- ReplaceDraft -->
+    guard cmd.draftSequence == reg.draftSequence + 1
+    outcome accepted
+    write draftSequence := cmd.draftSequence
+    emit DraftReplaced
+    goto Open
+
+  Open -- ReplaceDraft -->
+    guard cmd.draftSequence != reg.draftSequence + 1
+    outcome rejected InstrumentRejection.DraftChanged
+    goto Open
+
+  Open -- PublishRevision -->
+    guard cmd.publisherKind != SubjectKind.Person
+    outcome rejected InstrumentRejection.PublishRequiresPerson
+    goto Open
+
+  Open -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber != reg.revisionNumber + 1
+    outcome rejected InstrumentRejection.RevisionConflict
+    goto Open
+
+  Open -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber == reg.revisionNumber + 1 && cmd.draftSequence != reg.draftSequence
+    outcome rejected InstrumentRejection.DraftChanged
+    goto Open
+
+  Open -- PublishRevision -->
+    guard cmd.publisherKind == SubjectKind.Person && cmd.revisionNumber == reg.revisionNumber + 1 && cmd.draftSequence == reg.draftSequence
+    outcome accepted
+    write revisionNumber := cmd.revisionNumber
+    emit RevisionPublished
+    goto Open
+
+  Open -- SetDeadline -->
+    outcome accepted
+    emit InstrumentDeadlineSet
+    goto Open
+
+  Draft -- ChangeSettings -->
+    guard cmd.minimumGroupSize > 0
+    outcome accepted
+    write retentionDays := cmd.retentionDays
+    emit InstrumentSettingsChanged
+    goto Draft
+
+  Draft -- ChangeSettings -->
+    guard cmd.minimumGroupSize == 0
+    outcome rejected InstrumentRejection.InvalidSettings
+    goto Draft
+
+  Open -- ChangeSettings -->
+    outcome rejected InstrumentRejection.SettingsFixed
+    goto Open
+
+  Draft -- ChangeIdentityPolicy -->
+    guard cmd.identityPolicy == IdentityPolicy.Attributed
+    outcome accepted
+    emit InstrumentIdentityPolicyChanged
+    goto Draft
+
+  Draft -- ChangeIdentityPolicy -->
+    guard cmd.identityPolicy != IdentityPolicy.Attributed
+    outcome rejected InstrumentRejection.IdentityPolicyNotSupported
+    goto Draft
+
+  Open -- ChangeIdentityPolicy -->
+    outcome rejected InstrumentRejection.IdentityPolicyFixed
+    goto Open
+
+  Draft -- OpenInstrument -->
+    guard reg.revisionNumber == 0
+    outcome rejected InstrumentRejection.NoPublishedRevision
+    goto Draft
+
+  Draft -- OpenInstrument -->
+    guard reg.revisionNumber > 0 && reg.retentionDays == 0
+    outcome rejected InstrumentRejection.RetentionPeriodRequired
+    goto Draft
+
+  Draft -- OpenInstrument -->
+    guard reg.revisionNumber > 0 && reg.retentionDays > 0
+    outcome accepted
+    emit InstrumentOpened
+    goto Open
+
+  Open -- OpenInstrument -->
+    outcome no-op InstrumentNoOp.InstrumentUnchanged
+    goto Open
+
+  Draft -- CloseInstrument -->
+    outcome rejected InstrumentRejection.InstrumentNotOpen
+    goto Draft
+
+  Open -- CloseInstrument -->
+    outcome accepted
+    emit InstrumentClosed
+    goto ClosedState
 
   wire kind=ctorName fields=camelCase schemaVersion=1
 

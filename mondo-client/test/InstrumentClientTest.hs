@@ -4,7 +4,11 @@ import Data.Text qualified as Text
 import Mondo.Api.Problem (Problem (..), Result (..))
 import Mondo.Client (bearerToken, instrumentClient)
 import Mondo.Instrument.Api (CreateInstrumentRequest (..), InstrumentApi (..), InstrumentResponse (..))
+import Mondo.Instrument.AuthoringApi (AuthoringApi (..), RevisionPage (..), RevisionResponse (..))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
+import Relay.Pagination (Direction (..), Edge (..), PageRequest (..))
+import Relay.Pagination.Conformance (Walk (..), walkBackward, walkForward)
+import Relay.Pagination.Servant (backwardPage, forwardPage)
 import Servant.Client (mkClientEnv, parseBaseUrl, runClientM)
 import System.Environment (lookupEnv)
 
@@ -33,4 +37,21 @@ main = do
       case changed of
         Right (Conflict problem) | problem.code == "request_key_conflict" -> pure ()
         _ -> fail "The typed client did not decode the conflict problem."
+      revisionFixture <- lookupEnv "MONDO_REVISION_FIXTURE"
+      case revisionFixture of
+        Nothing -> pure ()
+        Just instrument -> do
+          let authoring = client.authoring auth (Text.pack instrument)
+              fetch request = do
+                let args = case request.direction of
+                      Forward -> forwardPage request.pageSize request.cursor
+                      Backward -> backwardPage request.pageSize request.cursor
+                runClientM (authoring.listRevisions args) environment >>= \case
+                  Right (RevisionPageOk page) -> pure page
+                  _ -> fail "The typed client could not read a revision page."
+              verifyWalk walked = case walked of
+                Right walk | map (\edge -> edge.node.revision) walk.walkEdges == [1, 2] -> pure ()
+                _ -> fail "The typed revision walk skipped or duplicated a revision."
+          walkForward fetch 1 >>= verifyWalk
+          walkBackward fetch 1 >>= verifyWalk
     _ -> fail "Configure both the fixture URL and token."

@@ -1,0 +1,9 @@
+{
+  "eventId": "delivery_01h455vb4pex5vsknk084sn023",
+  "type": "instrument.closed",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-16T14:00:00Z",
+  "instrumentId": "instrument_01h455vb4pex5vsknk084sn02q",
+  "revision": 1,
+  "actor": "person:owner"
+}

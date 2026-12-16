@@ -1,10 +1,13 @@
-module Mondo.App.Config (AppConfig (..), withAppConfig) where
+module Mondo.App.Config (AppConfig (..), withAppConfig, adoptInstrumentCatalog) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.PostgreSQL.Migrate (MigrationPlan)
-import Keiro.Projection.Catalog (ValidatedProjectionCatalog)
+import Keiro.Projection.Catalog (ValidatedProjectionCatalog, mkRebuildGroupId)
+import Keiro.ReadModel.Rebuild qualified as Rebuild
 import Keiro.Telemetry (KeiroMetrics, newKeiroMetrics)
 import Kiroku.Store (KirokuStore)
 import Mondo.App.Settings (Settings (..), revealSecret)
@@ -39,6 +42,33 @@ withAppConfig plan settings action = do
       registration <- runStore store registerProjectionCatalog
       case registration of
         Left _ -> fail "Mondo could not register its projection catalog in PostgreSQL."
+        Right (Left Rebuild.RegisteredGroupSliceDrift {}) ->
+          fail "Mondo projection catalog changed. Apply the migrations and run mondo-server adopt-projections with the migration role before starting the service."
         Right (Left problem) -> fail ("Mondo projection catalog refused registration: " <> show problem)
         Right (Right _) ->
           action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics}
+
+adoptInstrumentCatalog :: MigrationPlan -> Text -> IO ()
+adoptInstrumentCatalog plan connection = do
+  requireMigrations connection plan
+  catalog <- evaluate validatedProjectionCatalog
+  authority <- either (fail . show) pure (mkRebuildGroupId "instrument_authority")
+  view <- either (fail . show) pure (mkRebuildGroupId "instrument_views")
+  withOpenTelemetry $ \signals -> do
+    metrics <- getMeter signals.otelMeterProvider "mondo" >>= newKeiroMetrics
+    withStore connection "mondo" 2 metrics $ \store -> do
+      result <- runStore store registerProjectionCatalog
+      case result of
+        Right (Right _) -> pure ()
+        Right (Left Rebuild.RegisteredGroupSliceDrift {}) -> do
+          outcome <- runStore store (Rebuild.adoptCatalogGroups catalog (authority :| [view]))
+          case outcome of
+            Right (Right _) -> do
+              checked <- runStore store registerProjectionCatalog
+              case checked of
+                Right (Right _) -> pure ()
+                _ -> fail "Mondo projection registration failed after adoption."
+            Right (Left problem) -> fail ("Mondo projection adoption was refused: " <> show problem)
+            Left _ -> fail "Mondo could not adopt the projection catalog in PostgreSQL."
+        Right (Left problem) -> fail ("Mondo projection catalog refused registration: " <> show problem)
+        Left _ -> fail "Mondo could not read its projection catalog in PostgreSQL."

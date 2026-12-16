@@ -16,13 +16,15 @@ import Hasql.Transaction qualified as Tx
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
 import Mondo.InstrumentView.Generated.ReadModelTable (instrumentViewQualifiedTable)
 import Mondo.Subject (SubjectRef, subjectRefText)
+import Numeric.Natural (Natural)
 
 data InstrumentViewRow = InstrumentViewRow
   { instrumentId :: !InstrumentId,
     title :: !Text,
     identityPolicy :: !Text,
     state :: !Text,
-    createdAt :: !UTCTime
+    createdAt :: !UTCTime,
+    currentRevision :: !Natural
   }
   deriving stock (Eq, Show)
 
@@ -34,7 +36,7 @@ instrumentViewQuery :: InstrumentViewQueryInput -> Tx.Transaction InstrumentView
 instrumentViewQuery input =
   Tx.statement input $
     preparable
-      ("SELECT instrument_id, title, identity_policy, state, created_at FROM " <> instrumentViewQualifiedTable <> " WHERE owner_subject = $1 AND instrument_id = $2")
+      ("SELECT instrument_id, title, identity_policy, state, created_at, current_revision FROM " <> instrumentViewQualifiedTable <> " WHERE owner_subject = $1 AND instrument_id = $2")
       ( ((subjectRefText . fst) >$< Encode.param (Encode.nonNullable Encode.text))
           <> ((instrumentIdText . snd) >$< Encode.param (Encode.nonNullable Encode.text))
       )
@@ -45,4 +47,5 @@ instrumentViewQuery input =
             <*> Decode.column (Decode.nonNullable Decode.text)
             <*> Decode.column (Decode.nonNullable Decode.text)
             <*> Decode.column (Decode.nonNullable Decode.timestamptz)
+            <*> (fromIntegral <$> Decode.column (Decode.nonNullable Decode.int8))
       )

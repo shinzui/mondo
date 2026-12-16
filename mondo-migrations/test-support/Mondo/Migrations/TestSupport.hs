@@ -3,12 +3,13 @@ module Mondo.Migrations.TestSupport
     withMondoSuite,
     withFreshMondoDatabase,
     withMondoMigratedDatabase,
+    resolveMondoPlan,
   )
 where
 
 import Data.Text (Text)
 import Keiro.Test.Postgres (Fixture, withFreshDatabase, withMigratedSuiteWith)
-import Mondo.Migrations (mondoMigrations)
+import Mondo.Migrations (mondoMigrations, resolveMondoPlan)
 
 withMondoSuite :: (Fixture -> IO a) -> IO a
 withMondoSuite action = do

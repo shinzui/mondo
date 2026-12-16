@@ -46,6 +46,9 @@ data Settings = Settings
     previousReceiptKeys :: ![SecretText],
     receiptHours :: !Int,
     viewWaitMillis :: !Int,
+    webhookUrl :: !(Maybe Text),
+    webhookSigningKey :: !(Maybe SecretText),
+    webhookWaitMillis :: !Int,
     limits :: !Limits
   }
 
@@ -63,6 +66,9 @@ settingsConfig =
         )
     <*> defaultSetting "receipts.hours" "Hours to retain accepted command receipts" boundedIntegralDecoder 24
     <*> defaultSetting "query.wait-ms" "Maximum wait for the view after an append" boundedIntegralDecoder 1000
+    <*> optional (publicSetting (keyOf "webhook.url") "Endpoint for committed facts" textDecoder)
+    <*> optional (secretSetting (keyOf "webhook.signing-key") "Signing key for committed facts" (SecretText <$> textDecoder))
+    <*> defaultSetting "webhook.wait-ms" "Maximum time for one webhook attempt" boundedIntegralDecoder 3000
     <*> ( Limits
             <$> defaultSetting "limits.questions" "Questions in a revision" boundedIntegralDecoder 200
             <*> defaultSetting "limits.options" "Options in one closed question" boundedIntegralDecoder 100
@@ -88,6 +94,16 @@ settingsValidators project =
       (map keyOf ["receipts.fingerprint-key", "receipts.previous-fingerprint-keys"])
       "Configure fingerprint keys of at least 32 characters."
       (\input -> let settings = project input in all ((>= 32) . Text.length . revealSecret) (settings.receiptKey : settings.previousReceiptKeys)),
+    check
+      (InvariantRule "webhook-signing-key")
+      (map keyOf ["webhook.url", "webhook.signing-key"])
+      "Set a fingerprint-independent webhook signing key of at least 32 characters when enabling delivery."
+      (\input -> let settings = project input in maybe True (const (maybe False ((>= 32) . Text.length . revealSecret) settings.webhookSigningKey)) settings.webhookUrl),
+    check
+      (InvariantRule "webhook-timeout")
+      [keyOf "webhook.wait-ms"]
+      "Use a webhook timeout between 1 and 30000 milliseconds."
+      (\input -> let millis = (project input).webhookWaitMillis in millis > 0 && millis <= 30000),
     check
       (InvariantRule "positive-limits")
       (map keyOf positiveKeys)
@@ -140,6 +156,9 @@ environmentKeys =
     ("MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS", "receipts.previous-fingerprint-keys"),
     ("MONDO_RECEIPT_HOURS", "receipts.hours"),
     ("MONDO_QUERY_WAIT_MS", "query.wait-ms"),
+    ("MONDO_WEBHOOK_URL", "webhook.url"),
+    ("MONDO_WEBHOOK_SIGNING_KEY", "webhook.signing-key"),
+    ("MONDO_WEBHOOK_WAIT_MS", "webhook.wait-ms"),
     ("MONDO_LIMIT_QUESTIONS", "limits.questions"),
     ("MONDO_LIMIT_OPTIONS", "limits.options"),
     ("MONDO_LIMIT_TEXT_CHARACTERS", "limits.text-characters"),
@@ -190,7 +209,8 @@ loadSecrets directory = do
         either (error . Text.unpack . Kubernetes.renderKubernetesErrorsText) id $
           Kubernetes.fileBindings
             [ Kubernetes.fileBinding "database-url" (keyOf "database.url"),
-              Kubernetes.fileBinding "receipt-fingerprint-key" (keyOf "receipts.fingerprint-key")
+              Kubernetes.fileBinding "receipt-fingerprint-key" (keyOf "receipts.fingerprint-key"),
+              Kubernetes.fileBinding "webhook-signing-key" (keyOf "webhook.signing-key")
             ]
   result <- Kubernetes.readMountedDirectorySource options keys directory
   either (failWith 3 . const "Unable to read a mounted Mondo secret source.") pure result
