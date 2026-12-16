@@ -6,7 +6,7 @@ generated:
   by: "codex-cli/gpt-6.2-sol"
   at: "2026-12-16T12:56:08Z"
 frictionId: FRIC-3
-status: logged
+status: "accepted"
 impact: detour
 kind: tooling
 origin: "mori://shinzui/mondo"
@@ -14,6 +14,11 @@ affects: "mori://shinzui/keiro/packages/keiro"
 affectedVersion: "0.28.0.0"
 plan: "docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md"
 workaround: "Use the supported 2.7 branch of the published Effectful bounds, whose LocalEnv has one type argument."
+resolution: "The released Effectful 2.7 cohort compiles and is pinned in ADR-5."
+amended:
+  - by: "codex-cli/gpt-6.2-sol"
+    at: "2026-12-16T15:44:10Z"
+    change: "Use the published runtime cohort that passes the build."
 ---
 # Keiro 0.28 selects an Effectful release it cannot build against
 

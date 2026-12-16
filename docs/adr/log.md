@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+* **Update**: Record owner approval of the default retry window in ADR-9.
+
 * **Decision**: Record ADR-9 for atomic command receipts, retries, and expiry.
 
 * **Decision**: Record ADR-8 for authorization by ownership and the separate operator permission.

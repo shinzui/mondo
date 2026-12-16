@@ -27,6 +27,11 @@ provenance:
       at: 2026-12-16T12:35:56Z
       mode: "implement"
       note: "Coordinate implementation and record acceptance evidence."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T15:44:09Z
+      mode: "implement"
+      note: "Record owner approval and advance the Instrument implementation."
 ---
 
 # Bootstrap Mondo: the invited spine on the Keiro runtime
@@ -219,8 +224,8 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
 | 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | Complete |
-| 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | In Progress |
-| 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Not Started |
+| 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Complete |
+| 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | In Progress |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Not Started |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Not Started |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Not Started |
@@ -445,11 +450,10 @@ below.
 
 ## Progress
 
-EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 verified the
-Instrument draft slice through the HTTP service, PostgreSQL and the projection
-worker with explicit test settings. The proposed retry window and payload limits
-are under owner review. EP-3 starts after EP-2 closes and after review of the
-Instrument lifecycle decisions.
+EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 passed the
+Instrument draft slice through HTTP, PostgreSQL and the projection worker.
+The owner approved the retry window, payload limits, and Instrument lifecycle
+rules. EP-3 is in progress.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
@@ -549,7 +553,7 @@ These findings from research on 2026-12-16 affect more than one child plan.
   has been saved" and implies it.
   Date: 2026-12-16
 
-- Decision (provisional, open decision 14): Limits are configuration with defaults: 200
+- Decision (owner-approved, open decision 14): Limits are configuration with defaults: 200
   questions in a revision, 100 options in a choice question, 10,000 characters in a text
   answer, 1,000 subjects in one issuance call, and 1 MiB in a request body.
   Rationale: Some bound must exist before the first route accepts input.
@@ -561,8 +565,8 @@ These findings from research on 2026-12-16 affect more than one child plan.
   distribution.
   Date: 2026-12-16
 
-- Decision (provisional, open decisions 9 and 10): A closed instrument is not reopened, and
-  a submitted response is not amended.
+- Decision (owner-approved for open decision 9): A closed instrument stays closed.
+  The treatment of submitted response amendment in open decision 10 remains provisional.
   Rationale: Closing expires outstanding invitations and responses, which cannot be undone.
   The specification's section 7 already says a submitted response does not change.
   Date: 2026-12-16
@@ -591,10 +595,13 @@ These findings from research on 2026-12-16 affect more than one child plan.
   URL path would reach access logs and trace attributes.
   Date: 2026-12-16
 
-- Decision: Child plans record further provisional readings of the specification, for the
-  owner to confirm or overturn before the plan that holds each one starts. EP-3: settings and
+- Decision (owner-approved for EP-3): Settings and
   the identity policy are fixed once an instrument is opened, opening requires a retention
   period, and the instrument's deadline is a default for invitations and closes nothing.
+  Date: 2026-12-16
+
+- Decision: Child plans record further provisional readings of the specification, for the
+  owner to confirm or overturn before the plan that holds each one starts.
   EP-4: inviting a subject whose invitation has ended creates no second invitation. EP-6: the
   minimum group size governs aggregates and the read for a program, and on a voluntary
   instrument everyone who has not submitted is one count. EP-7: the retention period runs
@@ -604,7 +611,11 @@ These findings from research on 2026-12-16 affect more than one child plan.
   Rationale: Each affects observable behavior before the specification settles it.
   Date: 2026-12-16
 
-- Also provisional after review are the 24-hour retry horizon, per-member acceptance
+- Decision (owner-approved for EP-2): Accepted command receipts have a configurable
+  retry horizon with a default of 24 hours.
+  Date: 2026-12-16
+
+- Also provisional after review are per-member acceptance
   during interrupted batches, explicit acknowledgement of the displayed revision,
   suppression of small nonzero cells and the bounded delivery attempt for a withdrawal
   during a webhook outage. Review each with the owner before its implementing milestone.

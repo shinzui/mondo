@@ -486,15 +486,21 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    owner it acts for. Approved on 2026-12-16.
 8. **Tenancy.** The invited standalone service uses one deployment per organization. Its
    streams, tables and routes have no tenant key. Approved on 2026-12-16.
-9. **Recurring instruments.** Whether a weekly retrospective is one instrument opened many
-   times or a new instrument each time.
+9. **Recurring instruments.** A closed instrument stays closed. Opening requires a
+   retention period and fixes the settings and identity policy. The default
+   deadline applies to later invitations. Approved for the invited service on
+   2026-12-16.
 10. **Amendment.** Whether a submitted response can be amended before the deadline.
 11. **Distribution.** Whether Mondo is published openly and under what license.
 12. **Place in Kikan.** RES-8 proposes Layer 3, beside Kanmon and Jinmyaku. Kikan confirms the
     layer and accepts the boundary in section 2.
 13. **The first slice.** The first real instrument chooses it. A public form needs no binding.
     A team questionnaire needs the binding from the start.
-14. **Limits.** The largest instrument, response, audience, and text answer.
+14. **Limits.** The invited service has configurable defaults of 200 questions per
+    revision, 100 options per choice question, 10,000 characters per text answer,
+    1,000 subjects per issuance request, and a 1 MiB HTTP request body. Accepted
+    receipts have a configurable retry window of 24 hours by default. Approved on
+    2026-12-16.
 
 ## 17. Implementation shape
 

@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Bind publication to reviewed content, define wire mapping and retry evidence, and introduce Relay checks."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T15:44:09Z
+      mode: "implement"
+      note: "Record owner approval and advance the Instrument implementation."
 ---
 
 # Model instruments, questions, and immutable revisions
@@ -98,7 +103,7 @@ responses are validated against.
   path for the same answers. A two-valued rule is the simplest that is deterministic.
   Date: 2026-12-16
 
-- Decision (provisional): Settings and the identity policy are fixed once the instrument has
+- Decision (owner-approved): Settings and the identity policy are fixed once the instrument has
   been opened. Opening requires a retention period. A closed instrument is not reopened. The
   instrument's deadline is the default for invitations issued afterwards and closes nothing
   by itself.

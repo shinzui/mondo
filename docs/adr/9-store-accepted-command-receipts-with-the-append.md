@@ -30,4 +30,4 @@ Retry a matching receipt by reading at its committed position. If the view
 has yet to reach that position when the deadline elapses, return
 `503 view_pending`. PostgreSQL decides when a receipt expires. The worker
 removes expired rows in bounded batches, and a request can reuse its key
-after expiry. The default retry window remains subject to owner review.
+after expiry. The owner approved a configurable retry window with a 24-hour default.

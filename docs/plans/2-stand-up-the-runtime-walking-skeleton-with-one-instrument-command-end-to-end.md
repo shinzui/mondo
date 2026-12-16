@@ -28,6 +28,11 @@ provenance:
       at: 2026-12-16T12:48:21Z
       mode: "implement"
       note: "Implement and verify the standalone instrument command and runtime seam."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T15:44:09Z
+      mode: "implement"
+      note: "Record owner approval and advance the Instrument implementation."
 ---
 
 # Stand up the runtime walking skeleton with one instrument command end to end
@@ -76,7 +81,8 @@ how a write becomes a row that a query returns.
       The acceptance runner also confirmed rollback, recovery after a lost
       response, silent rejection, expiry, a changed title, changed delegation,
       and receipt verification across a fingerprint key rotation.
-- [ ] M4 owner review: Confirm or replace the proposed retry window and payload limits.
+- [x] M4 owner review (2026-12-16): The owner approved the 24-hour retry window and
+      configurable payload limits as proposed.
 - [x] M5 implementation (2026-12-16): The worker advanced its durable checkpoint
       and recovered the stalled create. Restart and redelivery left the view rows
       unique. The health and Instrument Hurl suites passed, and the typed client
@@ -171,8 +177,12 @@ The migration and replay evidence follows
 replayed by rewinding the fixture subscription checkpoint before restarting.
 The lease reported `LeaseReleased` after the child exited.
 
-The test set supplies its own retry and request-body settings. The proposed
-deployment defaults are still under owner review before EP-2 closes.
+The acceptance test supplies explicit retry and request-body settings. The
+owner approved the proposed deployment defaults. Both repository gates passed.
+
+FRIC-2 is accepted with the verified context-derived module root. FRIC-3 is
+accepted with the published Effectful 2.7 pin. FRIC-4 is accepted with a direct
+`containers` dependency in the curated stanza. See [the friction log](../friction-log/index.md).
 
 ## Context and Orientation
 
@@ -415,7 +425,7 @@ transaction. Never nest appends or acquire further stream or group locks. The ru
 skips the callback for silent rejections and no-ops. Recheck any winning receipt,
 otherwise reevaluate those outcomes on retry. A bounded post-commit wait that times
 out returns `503 view_pending`. Retry only the read at the stored position. Sweep
-completed receipts after the published retry horizon (provisionally 24 hours). A key
+completed receipts after the published retry horizon (24 hours by default). A key
 after expiry represents new intent. Removal takes precedence over receipt retention.
 
 `POST /instruments` takes a title and an identity policy, mints the instrument id, runs the

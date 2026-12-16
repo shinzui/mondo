@@ -2,6 +2,15 @@
 
 ## 2026-12-16
 
+* **Update**: FRIC-4 accepted: Keep the explicit direct dependency in Mondo.
+
+
+* **Update**: FRIC-3 accepted: Use the published runtime cohort that passes the build.
+
+
+* **Update**: FRIC-2 accepted: Keep the verified context-derived module root in Mondo.
+
+
 * **Addition**: FRIC-4 records detour tooling friction with mori://shinzui/keiro/packages/keiro-dsl: The generated behavior module requires containers outside the Cabal fragment
 
 
