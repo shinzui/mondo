@@ -64,6 +64,9 @@ library
     Mondo.Postgres.Runner
     Mondo.Prelude
     Mondo.Receipt
+    Mondo.Removal
+    Mondo.Removal.Fence
+    Mondo.Removal.Timer
     Mondo.Response.Admission
     Mondo.Response.Answer
     Mondo.Response.Authoring
@@ -77,6 +80,8 @@ library
     Mondo.Response.Preview
     Mondo.Response.ReadModel
     Mondo.Response.Reservation
+    Mondo.Response.Retention
+    Mondo.Response.Withdrawal
     Mondo.Results.Policy
     Mondo.Results.Progress
     Mondo.Results.Query

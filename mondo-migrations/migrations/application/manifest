@@ -10,3 +10,6 @@
 0010-index-response-fact-deliveries.sql
 0011-store-response-query-view.sql
 0012-store-response-answers-and-path-steps.sql
+0013-store-removal-audit-and-worklist.sql
+0014-track-withdrawal-delivery.sql
+0015-store-response-retention-clocks.sql

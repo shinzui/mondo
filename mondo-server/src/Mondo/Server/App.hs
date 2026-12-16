@@ -14,6 +14,7 @@ import Mondo.Invitation.Api (AudienceResult (..), MyInvitationPage (..))
 import Mondo.Invitation.Handler (InvitationRuntime (..), myInvitationsHandler)
 import Mondo.Invitation.LinkHandler (declineSubjectHandler, linkHandlers, ownerInvitationHandlers, refusedLink, refusedOwnerInvitation)
 import Mondo.Receipt (makeReceiptKeyring)
+import Mondo.Removal.Handler (operatorRemovalHandlers, refusedRemoval)
 import Mondo.Response.Handler (linkResponseHandlers, refusedResponse, refusedSubjectResponse, subjectResponseHandlers)
 import Mondo.Results.Handler (instrumentResultsHandlers, refusedResults, responseResultHandler)
 import Mondo.Server.Identity (TokenDirectory, authenticateBearer)
@@ -48,7 +49,8 @@ serviceServer liveCheck readyCheck context =
           subjectResponse = subjectResponseHandlers runtime,
           linkResponse = linkResponseHandlers runtime,
           results = instrumentResultsHandlers runtime.config,
-          responseResult = responseResultHandler runtime.config
+          responseResult = responseResultHandler runtime.config,
+          operatorRemoval = operatorRemovalHandlers runtime
         }
     Nothing ->
       ServiceApi
@@ -61,7 +63,8 @@ serviceServer liveCheck readyCheck context =
           subjectResponse = \_ _ -> refusedSubjectResponse Forbidden,
           linkResponse = \_ -> refusedResponse LinkNotFound,
           results = \_ _ -> refusedResults InstrumentNotFound,
-          responseResult = \_ _ -> pure (resultFor ResponseNotFound)
+          responseResult = \_ _ -> pure (resultFor ResponseNotFound),
+          operatorRemoval = \_ -> refusedRemoval
         }
   where
     health = healthServer liveCheck readyCheck
@@ -110,6 +113,7 @@ protectPrivateResponses app request reply
     privateRoute ("link" : _) = True
     privateRoute ("my" : "invitations" : _) = True
     privateRoute ("responses" : _) = True
+    privateRoute ("operator" : _) = True
     privateRoute ("instruments" : _ : "results" : _) = True
     privateRoute ["instruments", _, name] = name `elem` ["link-invitations", "progress", "invitations", "responses"]
     privateRoute ["invitations", _, "links"] = True

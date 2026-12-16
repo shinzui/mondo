@@ -17,6 +17,7 @@ import GHC.Generics (Generic)
 import Mondo.Api.Problem (ProblemJSON, ProblemResponses, Result)
 import Mondo.Instrument.AuthoringApi (JsonObject)
 import Mondo.Invitation.Api (InvitationPreview)
+import Mondo.Removal.Api (RemovalAccepted)
 import Numeric.Natural (Natural)
 import Servant.API
 import Servant.API.MultiVerb (MultiVerb)
@@ -81,7 +82,8 @@ data ResponseApi mode = ResponseApi
   { readResponse :: mode :- ResponseResult 'GET,
     openResponse :: mode :- IdempotencyKey :> ReqBody '[JSON] OpenResponseRequest :> ResponseResult 'POST,
     saveResponse :: mode :- "answers" :> IdempotencyKey :> ReqBody '[JSON] SaveResponseRequest :> ResponseResult 'PUT,
-    submitResponse :: mode :- "submit" :> IdempotencyKey :> ReqBody '[JSON] SubmitResponseRequest :> ResponseResult 'POST
+    submitResponse :: mode :- "submit" :> IdempotencyKey :> ReqBody '[JSON] SubmitResponseRequest :> ResponseResult 'POST,
+    withdrawResponse :: mode :- "withdraw" :> IdempotencyKey :> MultiVerb 'POST '[JSON, ProblemJSON] (ProblemResponses 202 "Withdrawal accepted" RemovalAccepted) (Result RemovalAccepted)
   }
   deriving stock (Generic)
 

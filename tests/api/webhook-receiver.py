@@ -56,7 +56,9 @@ class Receiver(http.server.BaseHTTPRequestHandler):
         attempts[identifier] += 1
         kind = fact["type"]
         scenario = (fact["instrumentId"], kind)
-        if kind == "revision.published" and scenario not in failed:
+        if kind == "response.withdrawn" and (directory / "block-withdrawal").exists():
+            status = 503
+        elif kind == "revision.published" and scenario not in failed:
             failed.add(scenario)
             status = 500
         else:

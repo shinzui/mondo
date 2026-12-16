@@ -16,6 +16,7 @@ in Schema.Workspace::{
     , Schema.Fragment::{ name = "invitations", path = "tests/api/invitations.hurl" }
     , Schema.Fragment::{ name = "responses", path = "tests/api/responses.hurl" }
     , Schema.Fragment::{ name = "results", path = "tests/api/results.hurl" }
+    , Schema.Fragment::{ name = "removal", path = "tests/api/removal.hurl" }
     ]
   , workflows =
     [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
@@ -24,6 +25,7 @@ in Schema.Workspace::{
     , Schema.Workflow::{ name = "invitations", fragments = [ "invitations" ], parameters = [ "base_url", "owner_token", "other_token" ] }
     , Schema.Workflow::{ name = "responses", fragments = [ "responses" ], parameters = [ "base_url", "owner_token", "other_token" ] }
     , Schema.Workflow::{ name = "results", fragments = [ "results" ], parameters = [ "base_url", "owner_token", "other_token", "agent_token" ] }
+    , Schema.Workflow::{ name = "removal", fragments = [ "removal" ], parameters = [ "base_url", "owner_token", "agent_token" ] }
     ]
   , recipes =
     [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
@@ -32,6 +34,7 @@ in Schema.Workspace::{
     , Schema.Recipe::{ name = "invitations", workflow = "invitations", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "responses", workflow = "responses", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "results", workflow = "results", safety = Schema.Safety.Mutating }
+    , Schema.Recipe::{ name = "removal", workflow = "removal", safety = Schema.Safety.Mutating }
     ]
   , suites =
     [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
@@ -40,5 +43,6 @@ in Schema.Workspace::{
     , Schema.Suite::{ name = "invitations", runs = [ Schema.RunReference.Recipe "invitations" ], failFast = True }
     , Schema.Suite::{ name = "responses", runs = [ Schema.RunReference.Recipe "responses" ], failFast = True }
     , Schema.Suite::{ name = "results", runs = [ Schema.RunReference.Recipe "results" ], failFast = True }
+    , Schema.Suite::{ name = "removal", runs = [ Schema.RunReference.Recipe "removal" ], failFast = True }
     ]
 }

@@ -25,17 +25,21 @@ import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Keiro.Codec (Codec (..))
 import Kiroku.Store.Types (EventId, GlobalPosition (..), RecordedEvent (..))
-import Mondo.Generated.Nominals (commandIdText, identityPolicyText, instrumentIdText)
+import Mondo.Generated.Nominals (commandIdText, identityPolicyText, instrumentIdText, invitationIdText, responseIdText)
 import Mondo.Instrument.Event
 import Mondo.Instrument.Generated.Domain
 import Mondo.Instrument.Persistence (applyInstrumentAuthority)
 import Mondo.Instrument.Title (instrumentTitleText)
 import Mondo.Invitation.Generated.Codec (invitationCodec)
 import Mondo.Invitation.Generated.Domain (InvitationEvent)
+import Mondo.Invitation.Generated.Domain qualified as Invitation
 import Mondo.Invitation.Persistence (applyInvitationAuthority)
 import Mondo.InvitationView.ReadModelHoles (applyInvitationView)
+import Mondo.Removal.Fence (projectLiveTarget)
+import Mondo.Removal.Timer (scheduleResponseRetention)
 import Mondo.Response.Generated.Codec (responseCodec)
 import Mondo.Response.Generated.Domain (ResponseEvent)
+import Mondo.Response.Generated.Domain qualified as Response
 import Mondo.Response.Reservation (applyResponseState)
 import Mondo.ResponseView.ReadModelHoles (applyResponseView)
 import Mondo.Subject (subjectKindText, subjectRefText)
@@ -110,10 +114,10 @@ textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)
 
 applyInvitationAuthorityWriterLive :: InvitationEvent -> RecordedEvent -> Tx.Transaction ()
-applyInvitationAuthorityWriterLive = applyInvitationAuthorityWriterReplay
+applyInvitationAuthorityWriterLive event _ = applyInvitationAuthority event
 
 applyInvitationAuthorityWriterReplay :: InvitationEvent -> RecordedEvent -> Tx.Transaction ()
-applyInvitationAuthorityWriterReplay event _ = applyInvitationAuthority event
+applyInvitationAuthorityWriterReplay event recorded = projectLiveTarget (invitationTarget event) recorded (applyInvitationAuthority event)
 
 rejectStoredEvent :: Tx.Transaction ()
 rejectStoredEvent = Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Invalid stored Instrument event'; END $$"
@@ -125,16 +129,22 @@ applyInvitationViewWriterLive recorded =
     Right event -> applyInvitationViewWriterReplay event recorded
 
 applyInvitationViewWriterReplay :: InvitationEvent -> RecordedEvent -> Tx.Transaction ()
-applyInvitationViewWriterReplay event _ = applyInvitationView event
+applyInvitationViewWriterReplay event recorded = projectLiveTarget (invitationTarget event) recorded (applyInvitationView event)
 
 invitationViewWriterIdempotencyKey :: RecordedEvent -> EventId
 invitationViewWriterIdempotencyKey = (.eventId)
 
 applyResponseAuthorityWriterLive :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
-applyResponseAuthorityWriterLive = applyResponseAuthorityWriterReplay
+applyResponseAuthorityWriterLive event _ = do
+  applyResponseState event
+  case event of
+    Response.ResponseOpened opened -> scheduleResponseRetention opened.responseId
+    Response.ResponseSubmitted submitted -> scheduleResponseRetention submitted.responseId
+    Response.ResponseExpired expired -> scheduleResponseRetention expired.responseId
+    _ -> pure ()
 
 applyResponseAuthorityWriterReplay :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
-applyResponseAuthorityWriterReplay event _ = applyResponseState event
+applyResponseAuthorityWriterReplay event recorded = projectLiveTarget (responseTarget event) recorded (applyResponseState event)
 
 applyResponseViewWriterLive :: RecordedEvent -> Tx.Transaction ()
 applyResponseViewWriterLive recorded =
@@ -143,7 +153,29 @@ applyResponseViewWriterLive recorded =
     Right event -> applyResponseViewWriterReplay event recorded
 
 applyResponseViewWriterReplay :: ResponseEvent -> RecordedEvent -> Tx.Transaction ()
-applyResponseViewWriterReplay event _ = applyResponseView event
+applyResponseViewWriterReplay event recorded = projectLiveTarget (responseTarget event) recorded (applyResponseView event)
 
 responseViewWriterIdempotencyKey :: RecordedEvent -> EventId
 responseViewWriterIdempotencyKey = (.eventId)
+
+invitationTarget :: InvitationEvent -> Text
+invitationTarget =
+  invitationIdText . \case
+    Invitation.SubjectInvited event -> event.invitationId
+    Invitation.LinkHolderInvited event -> event.invitationId
+    Invitation.LinkIssued event -> event.invitationId
+    Invitation.LinkRevoked event -> event.invitationId
+    Invitation.InvitationRevoked event -> event.invitationId
+    Invitation.InvitationDeadlineExtended event -> event.invitationId
+    Invitation.InvitationDeclined event -> event.invitationId
+    Invitation.InvitationExpired event -> event.invitationId
+    Invitation.InvitationExpiredOnClose event -> event.invitationId
+
+responseTarget :: ResponseEvent -> Text
+responseTarget =
+  responseIdText . \case
+    Response.ResponseOpened event -> event.responseId
+    Response.AnswersSaved event -> event.responseId
+    Response.ResponseSubmitted event -> event.responseId
+    Response.ResponseExpired event -> event.responseId
+    Response.ResponseWithdrawn event -> event.responseId

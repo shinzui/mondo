@@ -2,6 +2,9 @@
 
 ## 2026-12-16
 
+* **Update**: Record ADR-17 on response suppression, withdrawal delivery and resumable hard deletion.
+
+
 * **Update**: Record ADR-16 for results projections and owner-approved disclosure.
 
 

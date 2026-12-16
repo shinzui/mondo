@@ -30,6 +30,7 @@ data ResponseHistory = ResponseHistory
 -- The inline state captures the number of committed saves and whether a
 -- terminal event followed them. Read only that prefix and check all versions.
 loadResponseHistory :: AppConfig -> ResponseRecord -> IO (Maybe ResponseHistory)
+loadResponseHistory _ response | response.state == Withdrawn = pure Nothing
 loadResponseHistory config response = do
   outcome <- runStore config.store (page (StreamVersion 0) Nothing)
   pure (either (const Nothing) id outcome)

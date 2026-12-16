@@ -1,7 +1,9 @@
 module Main (main) where
 
 import Control.Concurrent (threadDelay)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, void, when)
+import Data.Foldable (toList)
+import Data.List (sort)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, getCurrentTime)
@@ -10,12 +12,17 @@ import Hasql.DynamicStatements.Snippet (Snippet)
 import Hasql.DynamicStatements.Snippet qualified as Sql
 import Hasql.Transaction qualified as Tx
 import Keiro.Connection (qualifyTable)
+import Keiro.Projection.Catalog (mkRebuildGroupId)
+import Keiro.ReadModel.Rebuild (RebuildRequest (..), RebuildRunReport (runStatus), RebuildRunStatus (RebuildRunPromoted), defaultRebuildOptions, mkRebuildRunId, startCatalogRebuild)
 import Keiro.Schema (keiroSchema)
 import Keiro.Stream (entityStream, streamName)
+import Keiro.Timer (TimerId (..), cancelTimerTx)
 import Kiroku.Store.Error (StoreError (HistoryRetentionActive))
 import Kiroku.Store.HistoryRetention
 import Kiroku.Store.Lifecycle (hardDeleteStream)
+import Kiroku.Store.Read (readStreamForward)
 import Kiroku.Store.Transaction (runTransaction)
+import Kiroku.Store.Types (GlobalPosition (..), StreamVersion (..))
 import Mondo.App.Config (AppConfig (..), withAppConfig)
 import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
 import Mondo.Instrument.Authoring
@@ -28,17 +35,22 @@ import Mondo.Instrument.Title (parseInstrumentTitle)
 import Mondo.Invitation.Audience
 import Mondo.Invitation.Command (InvitationId, invitationCategory, invitationIdText)
 import Mondo.Invitation.Persistence (InvitationRow (..))
+import Mondo.Invitation.Precondition (InvitationAdmission (AdmissionEnded))
 import Mondo.Invitation.Timer (cancelInvitationTimers, prepareDeadlineTimer, scheduleDeadline)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
+import Mondo.Removal qualified as Removal
 import Mondo.Response.Admission (RespondentAccess (SubjectAccess), ResponseAdmission (OpenReceiptConflict))
+import Mondo.Response.Admission qualified as Admission
 import Mondo.Response.Answer (Answer (TextAnswer))
 import Mondo.Response.Authoring
 import Mondo.Response.Command (responseStreamFor)
 import Mondo.Response.Identity
 import Mondo.Response.Opening qualified as Response
 import Mondo.Response.Path (AnswerEdit (Enter), AnswerPatch (..), PatchEntry (..))
+import Mondo.Response.ReadModel (deliverResponseView, resolveResponseViewDelivery)
+import Mondo.Response.Retention (applyResponseRetention)
 import Mondo.Subject (Caller (..), SubjectKind (Person), parseSubjectRef)
 import Mondo.Workers.Registry (runWorkers)
 import Network.HTTP.Types (status204)
@@ -62,7 +74,100 @@ main =
       setEnv "OTEL_METRICS_EXPORTER" "none"
       plan <- resolveMondoPlan
       settings <- loadSettings "Prove Mondo hard deletion" settingsConfig (settingsValidators id) environmentKeys >>= require "Fixture settings"
-      withAppConfig plan settings verifyDeletion
+      withAppConfig plan settings $ \config -> do
+        verifyRegistry config
+        verifyDeletion config
+        verifyWorklist config
+
+verifyRegistry :: AppConfig -> IO ()
+verifyRegistry config = do
+  tables <-
+    run config $
+      Tx.statement () $
+        Sql.toStatement
+          "SELECT table_name::text FROM information_schema.tables WHERE table_schema='mondo' AND table_type='BASE TABLE' ORDER BY table_name"
+          (Decode.rowList (column Decode.text))
+  unless (tables == sort (map fst Removal.removalDrops <> map fst Removal.removalExemptions)) $
+    fail "An application table is absent from the removal registry or appears twice."
+
+verifyWorklist :: AppConfig -> IO ()
+verifyWorklist config = do
+  (invitation, response) <- writeFixture config
+  let invite = invitationIdText invitation
+      reply = responseIdText response
+      stream = streamName (responseStreamFor response)
+      needles = [markerSubject, markerAnswer, invite, reply]
+  runWorkers config (eventually config (projectedAndSent invite reply))
+  subject <- require "Fixture subject" (parseSubjectRef markerSubject)
+  let access = SubjectAccess (Caller subject Person Nothing False) invitation
+  -- Exercise the append guard against a response whose opening clock ran out.
+  run config $
+    execute $
+      "UPDATE mondo.response_state SET state='in_progress',retention_due_at=statement_timestamp() WHERE response_id=" <> Sql.param reply
+  lateWrite <- run config (Admission.writeReservation access)
+  case lateWrite of
+    Left (Admission.InvitationAdmissionRefused AdmissionEnded) -> pure ()
+    _ -> fail "A response write could pass its commit guard after the retention deadline."
+  due <-
+    run config $
+      Tx.statement () $
+        Sql.toStatement
+          ("UPDATE mondo.response_state SET state='submitted' WHERE response_id=" <> Sql.param reply <> " RETURNING retention_due_at")
+          (Decode.singleRow (column Decode.timestamptz))
+  staleTimer <- applyResponseRetention config response (Just ("in_progress", due)) >>= checked
+  when staleTimer (fail "An opening timer claimed a submitted response.")
+  events <- runStore config.store (readStreamForward stream (StreamVersion 0) 3) >>= checked
+  unless (length events == 3) (fail "The erasure fixture did not record all response events.")
+  -- Reuse the captured events even after the store no longer holds them.
+  (identity, writer, _, _, _, _) <- checked resolveResponseViewDelivery
+  let redeliver = forM_ (toList events) $ \event ->
+        void (runStore config.store (deliverResponseView config identity writer event) >>= checked)
+  operator <- require "Fixture operator" (parseSubjectRef "proof-removal-operator")
+  job <- Removal.mintRemovalId >>= checked
+  let request = Removal.OperatorErasure (Caller operator Person Nothing True) (Removal.EraseSubject Person subject)
+  started <- run config (Removal.beginRemoval job request (const (pure True))) >>= checked
+  unless (started == Just job) (fail "The erasure did not start.")
+  owner <- checked (mkHistoryRetentionLeaseOwner "mondo-worklist-proof")
+  reason <- checked (mkHistoryRetentionLeaseReason "Hold the completed read-model history")
+  duration <- checked (mkHistoryRetentionLeaseDuration 30)
+  lease <- runStore config.store (acquireHistoryRetentionLease (HistoryRetentionLeaseRequest owner reason duration)) >>= checked
+  attempted <- Removal.finishRemoval config config.store job >>= checked
+  pending <- run config (Removal.readRemoval job)
+  case pending of
+    Just report | not attempted && report.waitingOnLease && report.completedAt == Nothing -> pure ()
+    _ -> fail "The durable worklist did not wait on the Kiroku lease."
+  _ <- runStore config.store (releaseHistoryRetentionLease (HistoryRetentionLeaseHandle lease.leaseId owner)) >>= checked
+  rebuildAll "pending"
+  redeliver
+  hidden <-
+    run config $
+      scalar Decode.bool $
+        "SELECT NOT EXISTS (SELECT 1 FROM mondo.response_answers WHERE response_id="
+          <> Sql.param reply
+          <> ") AND NOT EXISTS (SELECT 1 FROM mondo.invitation_identity WHERE invitation_id="
+          <> Sql.param invite
+          <> ")"
+  unless hidden (fail "History replay recreated a target from the active worklist.")
+  -- Simulate interruption after the first hard delete and before marking its target.
+  interrupted <- runStore config.store (hardDeleteStream stream) >>= checked
+  _ <- require "The response was missing before the first physical deletion." interrupted
+  beforeResume <- run config (Removal.readRemoval job) >>= require "The interrupted worklist lost its audit."
+  unless (beforeResume.completedAt == Nothing && beforeResume.streamCount == 2) (fail "An interrupted removal changed its audit.")
+  completed <- Removal.finishRemoval config config.store job >>= checked
+  unless completed (fail "Removing the lease did not allow cleanup to resume.")
+  afterResume <- run config (Removal.readRemoval job) >>= require "The completed worklist lost its audit."
+  unless (afterResume.completedAt /= Nothing && afterResume.streamCount == 2) (fail "The audit did not count both verified deletions.")
+  rebuildAll "completed"
+  redeliver
+  retained <- scanSchemas config needles
+  unless (null retained) (fail ("The removal worklist left fixture data in " <> show retained))
+  where
+    rebuildAll phase = forM_ ["instrument_authority", "instrument_views", "invitation_authority", "invitation_views", "response_authority", "response_views"] $ \name -> do
+      group <- checked (mkRebuildGroupId name)
+      runId <- checked (mkRebuildRunId ("removal-" <> phase <> "-" <> name))
+      let options = defaultRebuildOptions (RebuildRequest runId "test" "Verify removal survives projection replay" (GlobalPosition 0))
+      rebuilt <- runStore config.store (startCatalogRebuild config.catalog group options) >>= checked >>= checked
+      unless (rebuilt.runStatus == RebuildRunPromoted) (fail ("A removal rebuild did not promote: " <> show rebuilt))
 
 verifyDeletion :: AppConfig -> IO ()
 verifyDeletion config = do
@@ -167,6 +272,12 @@ projectedAndSent invitation response =
 
 dropApplicationRows :: Text -> Text -> Tx.Transaction ()
 dropApplicationRows invitation response = do
+  responseTimers <-
+    Tx.statement () $
+      Sql.toStatement
+        ("DELETE FROM mondo.timer_targets WHERE response_id=" <> Sql.param response <> " RETURNING timer_id")
+        (Decode.rowList (TimerId <$> column Decode.uuid))
+  forM_ responseTimers (void . cancelTimerTx)
   execute $
     "DELETE FROM mondo.command_receipts WHERE actor_subject="
       <> Sql.param markerSubject
@@ -185,7 +296,9 @@ dropApplicationRows invitation response = do
     dropRows table "invitation_id" invitation
   where
     dropRows table key value = execute ("DELETE FROM " <> Sql.sql (qualifyTable "mondo" table) <> " WHERE " <> Sql.sql key <> "=" <> Sql.param value)
-    execute query = Tx.statement () (Sql.toStatement query Decode.noResult)
+
+execute :: Snippet -> Tx.Transaction ()
+execute query = Tx.statement () (Sql.toStatement query Decode.noResult)
 
 scanSchemas :: AppConfig -> [Text] -> IO [(Text, Text)]
 scanSchemas config needles = run config $ do

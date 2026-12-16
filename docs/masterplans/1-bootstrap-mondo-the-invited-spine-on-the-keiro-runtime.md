@@ -229,7 +229,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Complete |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Complete |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Complete |
-| 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | In Progress |
+| 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Complete |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
 Hard Deps and Soft Deps reference other rows by their # prefix (e.g., EP-1, EP-3).
@@ -466,21 +466,23 @@ eligibility changes, expiry, signed facts and answer redaction in telemetry.
 EP-6 passed on 2026-12-16. Its evidence includes threshold and small-cell
 suppression, voluntary progress with workers paused, snapshot-consistent results,
 interrupted rebuild and resume, and delegated program reads pinned to a revision.
-The owner approved the EP-7 retention, erasure and withdrawal delivery rules.
+EP-7 passed on 2026-12-16. The worker and isolated HTTP suites verified
+retention, withdrawal, operator erasure, suppression at commit, bounded signed
+delivery, lease waits, interruption recovery and deletion after projection replay.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
 Three gates span the initiative.
 
-- [ ] Collect evidence from the seven children for the scenarios above, DSL behavior
+- [x] Collect evidence from the seven children for the scenarios above, DSL behavior
       reports and regeneration, migration and dependency checks, OpenAPI freshness,
       an isolated Hurl run, trace redaction and deletion after replay. Record any
       exceptions against the applicable standard. CI enforcement remains deferred.
-- [ ] Standalone acceptance: with only PostgreSQL running, `scripts/http-conformance` passes
+- [x] Standalone acceptance: with only PostgreSQL running, `scripts/http-conformance` passed
       every suite. Together with the dependency check and database tests they demonstrate
       scenarios 1, 2, 4, 5, 8, and 9 and the
       attributed parts of scenario 7 of `docs/initial-spec.md` section 15.
-- [ ] The specification is reconciled: `docs/initial-spec.md` and `README.md` state what is
+- [x] The specification is reconciled: `docs/initial-spec.md` and `README.md` state what is
       built, and each provisional answer below is either ratified in the specification's
       section 16 or replaced.
 
@@ -520,6 +522,9 @@ These findings from research on 2026-12-16 affect more than one child plan.
 - Keiro retains sent outbox rows. Direct cleanup of framework tables violates
   `mori://shinzui/keiro-runtime-patterns/docs/keiro-two-schema-arrangement`.
   Keep target references in Mondo and test for residual data before expanding delivery.
+- Removal needs both the worklist fence and a check that the source event still
+  exists. The former stops replay during a pending removal. The latter also
+  stops a delivery captured before deletion and applied after completion.
 - The `okf` CLI's built-in profile registry pins okf-profiles v0.14.0, while
   `agents/skills/exec-plan/record-friction.ts` pins v0.23.0. EP-1 passes `--registry` so that
   both bundles use one release.
@@ -668,4 +673,21 @@ These findings from research on 2026-12-16 affect more than one child plan.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+The standalone invited service runs on PostgreSQL and the published Keiro and
+Kiroku cohort. It covers attributed authoring, fixed audiences with subject or
+link access, pinned consent and conditional response paths, authorized results
+and progress, signed webhook delivery, and removal by retention, withdrawal or
+operator erasure. The package boundary check builds without Kikan dependencies.
+
+The accepted child plans record the generated behavior coverage, HTTP and
+database evidence, and pinned runtime exceptions. The end-to-end recovery test
+held a Kiroku history lease, rebuilt every projection group, resumed after a
+hard-delete interruption and scanned all three schemas for fixture data.
+[ADR-17](../adr/17-suppress-and-hard-delete-responses-from-a-worklist.md) records
+the durable procedure and dedicated deletion role. The [README](../../README.md)
+and [initial specification](../initial-spec.md) describe the implemented scope.
+
+The initiative leaves public intake, confidential and anonymous policies,
+model-driven paths, the Kikan binding and CI enforcement as separate work.
+Keiro 0.28's scaffold behavior and projection ordering constraints were handled
+with the recorded workarounds in FRIC-2 through FRIC-6 in `docs/friction-log/`.

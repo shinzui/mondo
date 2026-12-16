@@ -1,0 +1,9 @@
+{
+  "type": "response.withdrawn",
+  "eventId": "delivery_01h455vb4pex5vsknk084sn022",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-16T12:05:00Z",
+  "instrumentId": "instrument_01h455vb4pex5vsknk084sn02q",
+  "revision": 1,
+  "responseId": "response_01h455vb4pex5vsknk084sn02q"
+}

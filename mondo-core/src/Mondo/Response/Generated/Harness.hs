@@ -31,10 +31,12 @@ harnessAssertions =
   , ("golden round-trip: AnswersSaved", roundTrips sampleEventAnswersSaved)
   , ("golden round-trip: ResponseSubmitted", roundTrips sampleEventResponseSubmitted)
   , ("golden round-trip: ResponseExpired", roundTrips sampleEventResponseExpired)
+  , ("golden round-trip: ResponseWithdrawn", roundTrips sampleEventResponseWithdrawn)
   , ("accepts OpenResponse from ResponseMissing", acceptOpenResponse)
   , ("accepts SaveAnswers from ResponseMissing", acceptSaveAnswers)
   , ("accepts SubmitResponse from ResponseMissing", acceptSubmitResponse)
   , ("accepts ExpireResponse from ResponseMissing", acceptExpireResponse)
+  , ("accepts WithdrawResponse from ResponseMissing", acceptWithdrawResponse)
   ]
   ++ mappedConformanceAssertions
   ++ forwardReplayOpenResponse
@@ -75,6 +77,9 @@ sampleEventResponseSubmitted = ResponseSubmitted (ResponseSubmittedData sampleRe
 sampleEventResponseExpired :: ResponseEvent
 sampleEventResponseExpired = ResponseExpired (ResponseExpiredData sampleResponseId sampleCommandId sampleTime)
 
+sampleEventResponseWithdrawn :: ResponseEvent
+sampleEventResponseWithdrawn = ResponseWithdrawn (ResponseWithdrawnData sampleResponseId sampleCommandId sampleTime)
+
 -- Several guarded transitions leave ResponseMissing for this command; the probe
 -- passes when one of them fires on its own sample and reaches its target.
 acceptOpenResponse :: Bool
@@ -104,6 +109,12 @@ acceptSubmitResponse =
 acceptExpireResponse :: Bool
 acceptExpireResponse =
   case step responseTransducer (ResponseMissing, initialResponseRegs) (ExpireResponse (ExpireResponseData sampleResponseId sampleCommandId sampleTime)) of
+    Just (v, _, _) -> v == ResponseMissing
+    Nothing -> False
+
+acceptWithdrawResponse :: Bool
+acceptWithdrawResponse =
+  case step responseTransducer (ResponseMissing, initialResponseRegs) (WithdrawResponse (WithdrawResponseData sampleResponseId sampleCommandId sampleTime)) of
     Just (v, _, _) -> v == ResponseMissing
     Nothing -> False
 

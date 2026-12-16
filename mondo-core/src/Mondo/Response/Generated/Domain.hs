@@ -12,7 +12,7 @@ import Mondo.Response.Identity (ResponseSubject, RunReference)
 import Mondo.Response.Path (AnswerPatch, Path)
 import Keiki.Generics.TH (deriveAggregateCtorsAll, deriveWireCtorsAll)
 
-data ResponseVertex = ResponseMissing | ResponseInProgress | ResponseSubmittedState | ResponseExpiredState
+data ResponseVertex = ResponseMissing | ResponseInProgress | ResponseSubmittedState | ResponseExpiredState | ResponseWithdrawnState
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
 
 data OpenResponseData = OpenResponseData
@@ -54,10 +54,18 @@ data ExpireResponseData = ExpireResponseData
   }
   deriving stock (Generic, Eq, Show)
 
+data WithdrawResponseData = WithdrawResponseData
+  { responseId :: !ResponseId
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseCommand = OpenResponse !OpenResponseData
   | SaveAnswers !SaveAnswersData
   | SubmitResponse !SubmitResponseData
   | ExpireResponse !ExpireResponseData
+  | WithdrawResponse !WithdrawResponseData
   deriving stock (Generic, Eq, Show)
 
 data ResponseOpenedData = ResponseOpenedData
@@ -99,10 +107,18 @@ data ResponseExpiredData = ResponseExpiredData
   }
   deriving stock (Generic, Eq, Show)
 
+data ResponseWithdrawnData = ResponseWithdrawnData
+  { responseId :: !ResponseId
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseEvent = ResponseOpened !ResponseOpenedData
   | AnswersSaved !AnswersSavedData
   | ResponseSubmitted !ResponseSubmittedData
   | ResponseExpired !ResponseExpiredData
+  | ResponseWithdrawn !ResponseWithdrawnData
   deriving stock (Generic, Eq, Show)
 
 type ResponseRegs =

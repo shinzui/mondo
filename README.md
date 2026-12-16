@@ -37,8 +37,8 @@ an API first. A web form is one way to answer, and a conversation with an agent 
 
 ## Alone and in Kikan
 
-Mondo accepts a submission from a landing page with no other service running. Composed into
-Kikan, the same instruments reach the organization's people and agents.
+The standalone deployment serves invited people, agents and link holders with PostgreSQL.
+The table includes the planned public endpoint and Kikan binding.
 
 | Touchpoint | Mondo alone | With the Kikan binding |
 |---|---|---|
@@ -73,12 +73,15 @@ as Mondo, without the macron.
 
 ## Status
 
-The six-package Haskell workspace can create attributed instruments, publish
-question revisions, and open and close instruments. Owners can issue invitations
-to a fixed audience or create one-time links for link holders. Subjects can list
-and decline their invitations. The workers maintain query views, expire
-outstanding invitations and deliver signed webhook facts. The
-[initial specification](docs/initial-spec.md) describes the broader service contract.
+The standalone service supports attributed instruments, immutable question
+revisions, fixed audiences and invitation links with one-time token disclosure.
+Respondents acknowledge the pinned revision, save typed answers along
+conditional paths and submit once.
+Owners can read individual submissions, aggregate results and progress.
+Respondents can withdraw, operators can erase, and workers apply retention and
+deliver signed webhook facts. The public endpoint, confidential and anonymous
+policies, model-driven paths and Kikan binding remain planned. See the
+[initial specification](docs/initial-spec.md) for the broader service contract.
 
 ## Run locally
 
@@ -110,10 +113,10 @@ In a deployment, run the migrator as the database owner. Apply
 `psql --set=runtime_role=<role> --file=mondo-migrations/runtime-grants.sql`
 as the owner for the server and worker login role. Point the two runtime
 executables at that role so published revisions remain insert-only.
-When upgrading from the Instrument-draft bootstrap, stop the server and worker,
-apply the new migrations, and run `mondo-server adopt-projections` with the
-migration role before restarting them. Adoption reconciles the two existing
-Instrument groups with the compatible table additions.
+When upgrading, stop the server and worker, apply migrations, then run
+`mondo-server adopt-projections` with the migration role before restarting the
+runtime processes. Adoption reconciles the projection catalog and rebuilds
+derived views when required.
 
 To deliver facts, configure `MONDO_WEBHOOK_URL` and mount a separate signing key
 at `webhook-signing-key` in the worker's `--secrets-dir`. The worker sends
@@ -121,6 +124,31 @@ at `webhook-signing-key` in the worker's `--secrets-dir`. The worker sends
 `sha256=` followed by the hex HMAC-SHA256 of the exact request body.
 Receivers can deduplicate retries by event ID. Example bodies are in
 [the contract fixtures](tests/contracts).
+
+### Removal
+
+Create a separate login role for hard deletion and apply
+`psql --set=removal_role=<role> --file=mondo-migrations/removal-grants.sql`
+as the database owner. Set `MONDO_REMOVAL_DATABASE_URL` only in the worker,
+pointing to that role on the same database as `DATABASE_URL`. The removal
+login enables physical cleanup and retention processing.
+
+Set `"operator": true` on the API token used to call `POST /operator/erasures`.
+Supply an `Idempotency-Key` and either a subject such as
+`{"kind":"person","subject":"person-1"}` or a link holder's
+`{"invitationId":"<invitation id>"}`. Poll `GET /operator/removals/{removalId}`
+until it reports `complete`. A job reports `waiting_on_lease` while a history
+lease delays hard deletion. A request with no remaining target returns
+`{"removed":0}`. Erasure preserves instruments the person owned or drafted.
+
+A respondent can withdraw using `POST /my/invitations/{invitationId}/response/withdraw`
+or `POST /link/response/withdraw` with the applicable credential and an
+`Idempotency-Key`. Withdrawal hides the response at commit. A configured
+webhook has up to 60 seconds to deliver the answer-free notice, and operator
+erasure takes priority. The worker resumes pending jobs after a restart.
+Removal applies to the active database. Backups, write-ahead logs and data
+already delivered to receivers follow the operator's and receiver's
+retention policies.
 
 Run `nix develop -c just check` for the workspace checks, including the HTTP
 acceptance suites on an isolated PostgreSQL cluster. Run `nix develop -c just

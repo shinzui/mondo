@@ -6,6 +6,7 @@ id InvitationId prefix=invitation
 id CommandId prefix=command
 id QuestionId prefix=question
 id DeliveryId prefix=delivery
+id RemovalId prefix=removal
 
 enum IdentityPolicy { Attributed=attributed Confidential=confidential Anonymous=anonymous }
 enum SubjectKind { Person=person Agent=agent }

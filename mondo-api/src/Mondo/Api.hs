@@ -5,6 +5,7 @@ import GHC.Generics (Generic)
 import Mondo.Api.Auth (Authenticated)
 import Mondo.Instrument.Api (InstrumentApi)
 import Mondo.Invitation.Api (DeclineSubject, LinkApi, ListMyInvitations, MondoLink, OwnerInvitationApi)
+import Mondo.Removal.Api (OperatorRemovalApi)
 import Mondo.Response.Api (ResponseApi, SubjectResponseApi)
 import Mondo.Results.Api (InstrumentResultsApi, ReadResponseResult)
 import Servant.API (Capture, Header, NamedRoutes, (:>))
@@ -21,6 +22,7 @@ data ServiceApi mode = ServiceApi
     subjectResponse :: mode :- "my" :> "invitations" :> Authenticated :> Capture "invitationId" Text :> NamedRoutes SubjectResponseApi,
     linkResponse :: mode :- "link" :> "response" :> Header "Mondo-Link" MondoLink :> NamedRoutes ResponseApi,
     results :: mode :- "instruments" :> Authenticated :> Capture "instrumentId" Text :> NamedRoutes InstrumentResultsApi,
-    responseResult :: mode :- ReadResponseResult
+    responseResult :: mode :- ReadResponseResult,
+    operatorRemoval :: mode :- "operator" :> Authenticated :> NamedRoutes OperatorRemovalApi
   }
   deriving stock (Generic)

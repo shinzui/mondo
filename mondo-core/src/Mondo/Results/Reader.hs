@@ -119,6 +119,7 @@ submittedResponses instrument revision =
     <> " WHERE projected.instrument_id="
     <> Snippet.param (instrumentIdText instrument)
     <> " AND projected.state='submitted' AND live.state='submitted'"
+    <> " AND live.retention_due_at>transaction_timestamp()"
     <> " AND projected.identity_policy='attributed'"
     <> revisionFilter "projected.revision" revision
 

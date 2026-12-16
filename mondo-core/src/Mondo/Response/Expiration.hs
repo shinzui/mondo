@@ -25,9 +25,10 @@ expireResponseForInvitation config invitation = do
     eligible =
       Invitation.lockInvitation invitation >>= \case
         Just row
-          | row.state /= Invitation.Issued ->
+          | row.state /= Invitation.Issued -> do
+              now <- Invitation.databaseNow
               reservationOn row >>= \case
-                Right (Response.Reserved response) | response.state == Response.InProgress -> pure (Right (Just response.responseId))
+                Right (Response.Reserved response) | response.state == Response.InProgress && not (Response.retentionPassed now response) -> pure (Right (Just response.responseId))
                 Right _ -> pure (Right Nothing)
                 Left _ -> pure (Left ())
         _ -> pure (Right Nothing)

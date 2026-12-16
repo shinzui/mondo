@@ -59,7 +59,7 @@ checkOutstanding :: InvitationRow -> Tx.Transaction (Either InvitationAdmission 
 checkOutstanding row = do
   authority <- loadAuthorityShared row.instrumentId
   now <- databaseNow
-  reservation <- outstandingReservation row
+  reservation <- outstandingReservation now row
   pure $ do
     live <- maybe (Left AdmissionNotFound) Right authority
     requireOpen live
@@ -72,7 +72,7 @@ checkExpiration :: Maybe UTCTime -> InvitationRow -> Tx.Transaction (Either Invi
 checkExpiration expected row = do
   authority <- loadAuthorityShared row.instrumentId
   now <- databaseNow
-  reservation <- outstandingReservation row
+  reservation <- outstandingReservation now row
   pure $ do
     requireIssued row
     reservation
@@ -84,12 +84,13 @@ checkExpiration expected row = do
 
 -- Callers take the invitation lock before consulting the reservation.
 -- Opening, saving and submitting take the same lock in their append guards.
-outstandingReservation :: InvitationRow -> Tx.Transaction (Either InvitationAdmission ())
-outstandingReservation row =
+outstandingReservation :: UTCTime -> InvitationRow -> Tx.Transaction (Either InvitationAdmission ())
+outstandingReservation now row =
   Response.lookupReservation row.invitationId >>= \case
     Response.Unreserved -> pure (Right ())
-    Response.Reserved response | response.state == Response.InProgress -> pure (Right ())
+    Response.Reserved response | response.state == Response.InProgress && not (Response.retentionPassed now response) -> pure (Right ())
     Response.Reserved _ -> pure (Left AdmissionEnded)
+    Response.Spent -> pure (Left AdmissionEnded)
     Response.ReservationUnavailable -> pure (Left AdmissionChanged)
 
 requireOwner :: Caller -> Maybe InstrumentAuthority -> Either InvitationAdmission InstrumentAuthority

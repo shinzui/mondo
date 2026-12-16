@@ -155,7 +155,7 @@ parseStoredResponsePathShape :: Value -> Parser StoredResponsePath.StoredRespons
 parseStoredResponsePathShape = \value0 -> do items0 <- (parseJSON value0 :: Parser [Value]); traverse (\(index0, item0) -> (parseResponsePathStepShape) item0 <?> Index index0) (zip [0..] items0)
 
 responseEventTypes :: NonEmpty EventType
-responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved", EventType "ResponseSubmitted", EventType "ResponseExpired"]
+responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved", EventType "ResponseSubmitted", EventType "ResponseExpired", EventType "ResponseWithdrawn"]
 
 responseCodec :: Codec ResponseEvent
 responseCodec =
@@ -166,6 +166,7 @@ responseCodec =
         AnswersSaved{} -> EventType "AnswersSaved"
         ResponseSubmitted{} -> EventType "ResponseSubmitted"
         ResponseExpired{} -> EventType "ResponseExpired"
+        ResponseWithdrawn{} -> EventType "ResponseWithdrawn"
     , schemaVersion = 1
     , encode = encodeResponseEvent
     , decode = parseResponseEvent
@@ -213,6 +214,13 @@ encodeResponseEvent = \case
       , "commandId" .= commandIdText payload.commandId
       , "changedAt" .= payload.changedAt
       ]
+  ResponseWithdrawn payload ->
+    object
+      [ "kind" .= ("ResponseWithdrawn" :: Text)
+      , "responseId" .= responseIdText payload.responseId
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
 
 parseResponseEvent :: EventType -> Value -> Either Text ResponseEvent
 parseResponseEvent (EventType tag) = mapLeftText . parseEither (withObject "ResponseEvent" go)
@@ -254,6 +262,13 @@ parseResponseEvent (EventType tag) = mapLeftText . parseEither (withObject "Resp
         "ResponseExpired" ->
           ResponseExpired
             <$> ( ResponseExpiredData
+                    <$> (unsafeResponseIdFromLegacyText <$> o .: "responseId")
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "ResponseWithdrawn" ->
+          ResponseWithdrawn
+            <$> ( ResponseWithdrawnData
                     <$> (unsafeResponseIdFromLegacyText <$> o .: "responseId")
                     <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
                     <*> o .: "changedAt"

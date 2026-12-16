@@ -71,10 +71,11 @@ countParticipation instrument =
 progressRows :: InstrumentId -> Snippet
 progressRows instrument =
   "SELECT invited.invitation_id,invited.revision,coalesce(invited.subject_kind,'link-holder') AS respondent_kind,"
-    <> " invited.subject_ref,invited.state,reservation.response_id IS NOT NULL AS reserved,live.state AS response_state,invited.created_at AS issued_at"
+    <> " invited.subject_ref,invited.state,reservation.invitation_id IS NOT NULL AS reserved,live.state AS response_state,invited.created_at AS issued_at"
     <> " FROM mondo.invitation_identity invited"
-    <> " LEFT JOIN mondo.response_identity reservation USING (invitation_id,instrument_id,revision)"
-    <> " LEFT JOIN mondo.response_state live USING (response_id,instrument_id,revision)"
+    <> " LEFT JOIN mondo.response_identity reservation ON reservation.invitation_id=invited.invitation_id"
+    <> " LEFT JOIN mondo.response_state live ON (live.response_id,live.instrument_id,live.revision)=(reservation.response_id,invited.instrument_id,invited.revision)"
+    <> " AND live.retention_due_at>transaction_timestamp()"
     <> " WHERE invited.instrument_id="
     <> Snippet.param (instrumentIdText instrument)
     <> " AND invited.identity_policy='attributed'"

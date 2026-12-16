@@ -36,7 +36,16 @@ behaviorWitnesses =
     LiveWitness (BehaviorKey "behavior-v1-1583e6534fc157a9") [opened, expired] (open 1) (RejectedWith ResponseEnded),
     LiveWitness (BehaviorKey "behavior-v1-8c247d5e186aa286") [opened, expired] (save 0) (RejectedWith ResponseEnded),
     LiveWitness (BehaviorKey "behavior-v1-f81a886ad9704cb9") [opened, expired] (submit 1) (RejectedWith ResponseEnded),
-    LiveWitness (BehaviorKey "behavior-v1-3cfd1a5145bd76a7") [opened, expired] expire (NoOpWith ResponseUnchanged)
+    LiveWitness (BehaviorKey "behavior-v1-3cfd1a5145bd76a7") [opened, expired] expire (NoOpWith ResponseUnchanged),
+    LiveWitness (BehaviorKey "behavior-v1-e3cbba49b1d26e6c") [] withdraw (RejectedWith ResponseNotFound),
+    LiveWitness (BehaviorKey "behavior-v1-f5b2cd2a4a46ba68") [opened] withdraw (Emits (withdrawn :| [])),
+    LiveWitness (BehaviorKey "behavior-v1-0daec0bc87b60196") submittedHistory withdraw (Emits (withdrawn :| [])),
+    LiveWitness (BehaviorKey "behavior-v1-baebae5b0b77f8af") [opened, expired] withdraw (RejectedWith ResponseEnded),
+    LiveWitness (BehaviorKey "behavior-v1-389f01c76e9fedad") [opened, withdrawn] (open 1) (RejectedWith ResponseEnded),
+    LiveWitness (BehaviorKey "behavior-v1-b4d11492fcb40c5c") [opened, withdrawn] (save 0) (RejectedWith ResponseEnded),
+    LiveWitness (BehaviorKey "behavior-v1-e5c74a07d2c4c891") [opened, withdrawn] (submit 0) (RejectedWith ResponseEnded),
+    LiveWitness (BehaviorKey "behavior-v1-5db352db680ec40b") [opened, withdrawn] expire (NoOpWith ResponseUnchanged),
+    LiveWitness (BehaviorKey "behavior-v1-6eacf2c7297d280a") [opened, withdrawn] withdraw (NoOpWith ResponseUnchanged)
   ]
 
 open :: Natural -> ResponseCommand
@@ -87,6 +96,12 @@ expire = ExpireResponse (ExpireResponseData response command at)
 
 expired :: ResponseEvent
 expired = ResponseExpired (ResponseExpiredData response command at)
+
+withdraw :: ResponseCommand
+withdraw = WithdrawResponse (WithdrawResponseData response command at)
+
+withdrawn :: ResponseEvent
+withdrawn = ResponseWithdrawn (ResponseWithdrawnData response command at)
 
 path :: Path
 path = case pathFixtures of FixtureCases ((_, value) :| _) -> value

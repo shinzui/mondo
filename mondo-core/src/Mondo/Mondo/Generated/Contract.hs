@@ -8,6 +8,7 @@ module Mondo.Mondo.Generated.Contract
   , InvitationRevokedData (..)
   , InvitationExpiredData (..)
   , ResponseSubmittedData (..)
+  , ResponseWithdrawnData (..)
   , mondoEventsTopic
   , messageTypeOf
   , encodeMondoPayload
@@ -47,6 +48,9 @@ data InvitationExpiredData = InvitationExpiredData {eventId :: !Nominals.Deliver
 data ResponseSubmittedData = ResponseSubmittedData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, responseId :: !Nominals.ResponseId, subject :: !(Maybe Text)}
   deriving stock (Eq, Show)
 
+data ResponseWithdrawnData = ResponseWithdrawnData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, responseId :: !Nominals.ResponseId}
+  deriving stock (Eq, Show)
+
 data MondoPayload
   = RevisionPublished !RevisionPublishedData
   | InstrumentOpened !InstrumentOpenedData
@@ -55,6 +59,7 @@ data MondoPayload
   | InvitationRevoked !InvitationRevokedData
   | InvitationExpired !InvitationExpiredData
   | ResponseSubmitted !ResponseSubmittedData
+  | ResponseWithdrawn !ResponseWithdrawnData
   deriving stock (Eq, Show)
 
 messageTypeOf :: MondoPayload -> Text
@@ -66,6 +71,7 @@ messageTypeOf = \case
   InvitationRevoked {} -> "InvitationRevoked"
   InvitationExpired {} -> "InvitationExpired"
   ResponseSubmitted {} -> "ResponseSubmitted"
+  ResponseWithdrawn {} -> "ResponseWithdrawn"
 
 encodeMondoPayload :: MondoPayload -> Value
 encodeMondoPayload = \case
@@ -143,6 +149,15 @@ encodeMondoPayload = \case
         ]
           <> ["subject" .= value | Just value <- [payload.subject]]
       )
+  ResponseWithdrawn payload ->
+    object
+      [ "eventKind" .= ("ResponseWithdrawn" :: Text),
+        "eventId" .= NominalLeaves.encodeDeliveryIdLeaf payload.eventId,
+        "occurredAt" .= payload.occurredAt,
+        "instrumentId" .= NominalLeaves.encodeInstrumentIdLeaf payload.instrumentId,
+        "revision" .= payload.revision,
+        "responseId" .= NominalLeaves.encodeResponseIdLeaf payload.responseId
+      ]
 
 parseMondoPayload :: Value -> Either Text MondoPayload
 parseMondoPayload = mapLeftText . parseEither (withObject "MondoPayload" go)
@@ -220,6 +235,15 @@ parseMondoPayload = mapLeftText . parseEither (withObject "MondoPayload" go)
                     <*> explicitParseField NominalLeaves.parseResponseIdLeaf o "responseId"
                     <*> o .:? "subject"
                 )
+        "ResponseWithdrawn" ->
+          ResponseWithdrawn
+            <$> ( ResponseWithdrawnData
+                    <$> explicitParseField NominalLeaves.parseDeliveryIdLeaf o "eventId"
+                    <*> o .: "occurredAt"
+                    <*> explicitParseField NominalLeaves.parseInstrumentIdLeaf o "instrumentId"
+                    <*> o .: "revision"
+                    <*> explicitParseField NominalLeaves.parseResponseIdLeaf o "responseId"
+                )
         _ -> fail "validated message type was not handled"
 
 mapLeftText :: Either String b -> Either Text b
@@ -227,5 +251,5 @@ mapLeftText = either (Left . T.pack) Right
 
 validateMessageType :: Text -> Parser Text
 validateMessageType kind
-  | kind `elem` ["RevisionPublished", "InstrumentOpened", "InstrumentClosed", "InvitationIssued", "InvitationRevoked", "InvitationExpired", "ResponseSubmitted"] = pure kind
-  | otherwise = fail ("unknown message type " <> show kind <> "; expected one of: RevisionPublished, InstrumentOpened, InstrumentClosed, InvitationIssued, InvitationRevoked, InvitationExpired, ResponseSubmitted")
+  | kind `elem` ["RevisionPublished", "InstrumentOpened", "InstrumentClosed", "InvitationIssued", "InvitationRevoked", "InvitationExpired", "ResponseSubmitted", "ResponseWithdrawn"] = pure kind
+  | otherwise = fail ("unknown message type " <> show kind <> "; expected one of: RevisionPublished, InstrumentOpened, InstrumentClosed, InvitationIssued, InvitationRevoked, InvitationExpired, ResponseSubmitted, ResponseWithdrawn")

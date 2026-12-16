@@ -76,7 +76,7 @@ aggregate Response
   domain-outcomes rejection=ResponseRejection no-op=ResponseNoOp
   regs
     saveCount Natural = 0
-  states Missing InProgress SubmittedState ExpiredState
+  states Missing InProgress SubmittedState ExpiredState WithdrawnState
 
   command OpenResponse {
     responseId:ResponseId instrumentId:InstrumentId revisionNumber:Natural identityPolicy:IdentityPolicy
@@ -99,6 +99,11 @@ aggregate Response
     responseId:ResponseId commandId:CommandId changedAt:Time
   }
   event ResponseExpired = fields(ExpireResponse)
+
+  command WithdrawResponse {
+    responseId:ResponseId commandId:CommandId changedAt:Time
+  }
+  event ResponseWithdrawn = fields(WithdrawResponse)
 
   Missing -- OpenResponse -->
     guard cmd.revisionNumber > 0
@@ -193,6 +198,44 @@ aggregate Response
     outcome no-op ResponseNoOp.ResponseUnchanged
     goto ExpiredState
 
+  Missing -- WithdrawResponse -->
+    outcome rejected ResponseRejection.ResponseNotFound
+    goto Missing
+
+  InProgress -- WithdrawResponse -->
+    outcome accepted
+    emit ResponseWithdrawn
+    goto WithdrawnState
+
+  SubmittedState -- WithdrawResponse -->
+    outcome accepted
+    emit ResponseWithdrawn
+    goto WithdrawnState
+
+  ExpiredState -- WithdrawResponse -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto ExpiredState
+
+  WithdrawnState -- OpenResponse -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto WithdrawnState
+
+  WithdrawnState -- SaveAnswers -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto WithdrawnState
+
+  WithdrawnState -- SubmitResponse -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto WithdrawnState
+
+  WithdrawnState -- ExpireResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto WithdrawnState
+
+  WithdrawnState -- WithdrawResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto WithdrawnState
+
   wire kind=ctorName fields=camelCase schemaVersion=1
 
 operation OpenResponse
@@ -210,5 +253,9 @@ operation SubmitResponse
     stream from responseId via responseStream
 
 operation ExpireResponse
+  command on Response
+    stream from responseId via responseStream
+
+operation WithdrawResponse
   command on Response
     stream from responseId via responseStream

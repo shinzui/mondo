@@ -137,7 +137,19 @@ instance ToJSON BehaviorConformanceReport where
 
 behaviorRequirements :: [BehaviorRequirement]
 behaviorRequirements =
-  [ -- ResponseExpiredState x OpenResponse: live transition
+  [ -- ResponseSubmittedState x WithdrawResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-0daec0bc87b60196"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseSubmittedState
+      , commandName = "WithdrawResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 5))
+      , target = Just ResponseWithdrawnState
+      , eventKinds = ["ResponseWithdrawn"]
+      }
+  , -- ResponseExpiredState x OpenResponse: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-1583e6534fc157a9"
       , kind = LiveTransition
@@ -209,6 +221,18 @@ behaviorRequirements =
       , target = Just ResponseInProgress
       , eventKinds = ["ResponseOpened"]
       }
+  , -- ResponseWithdrawnState x OpenResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-389f01c76e9fedad"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseWithdrawnState
+      , commandName = "OpenResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseWithdrawnState 0))
+      , target = Just ResponseWithdrawnState
+      , eventKinds = []
+      }
   , -- ResponseExpiredState x ExpireResponse: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-3cfd1a5145bd76a7"
@@ -233,6 +257,18 @@ behaviorRequirements =
       , target = Just ResponseSubmittedState
       , eventKinds = []
       }
+  , -- ResponseWithdrawnState x ExpireResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-5db352db680ec40b"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseWithdrawnState
+      , commandName = "ExpireResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseWithdrawnState 3))
+      , target = Just ResponseWithdrawnState
+      , eventKinds = []
+      }
   , -- ResponseInProgress x SaveAnswers: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-6a5bcb05dbf26afa"
@@ -255,6 +291,18 @@ behaviorRequirements =
       , commandName = "SaveAnswers"
       , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 1))
       , target = Just ResponseSubmittedState
+      , eventKinds = []
+      }
+  , -- ResponseWithdrawnState x WithdrawResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-6eacf2c7297d280a"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseWithdrawnState
+      , commandName = "WithdrawResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseWithdrawnState 4))
+      , target = Just ResponseWithdrawnState
       , eventKinds = []
       }
   , -- ResponseExpiredState x SaveAnswers: live transition
@@ -305,6 +353,18 @@ behaviorRequirements =
       , target = Just ResponseMissing
       , eventKinds = []
       }
+  , -- ResponseWithdrawnState x SaveAnswers: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-b4d11492fcb40c5c"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseWithdrawnState
+      , commandName = "SaveAnswers"
+      , expectedEdge = (Just (K.EdgeRef ResponseWithdrawnState 1))
+      , target = Just ResponseWithdrawnState
+      , eventKinds = []
+      }
   , -- ResponseInProgress x SaveAnswers: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-b71dd65b58bdd000"
@@ -316,6 +376,18 @@ behaviorRequirements =
       , expectedEdge = (Just (K.EdgeRef ResponseInProgress 1))
       , target = Just ResponseInProgress
       , eventKinds = ["AnswersSaved"]
+      }
+  , -- ResponseExpiredState x WithdrawResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-baebae5b0b77f8af"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseExpiredState
+      , commandName = "WithdrawResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseExpiredState 4))
+      , target = Just ResponseExpiredState
+      , eventKinds = []
       }
   , -- ResponseSubmittedState x SubmitResponse: live transition
     BehaviorRequirement
@@ -353,6 +425,30 @@ behaviorRequirements =
       , target = Just ResponseMissing
       , eventKinds = []
       }
+  , -- ResponseMissing x WithdrawResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-e3cbba49b1d26e6c"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseMissing
+      , commandName = "WithdrawResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseMissing 5))
+      , target = Just ResponseMissing
+      , eventKinds = []
+      }
+  , -- ResponseWithdrawnState x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-e5c74a07d2c4c891"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseWithdrawnState
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseWithdrawnState 2))
+      , target = Just ResponseWithdrawnState
+      , eventKinds = []
+      }
   , -- ResponseInProgress x SubmitResponse: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-f4c984653c437ab8"
@@ -364,6 +460,18 @@ behaviorRequirements =
       , expectedEdge = (Just (K.EdgeRef ResponseInProgress 3))
       , target = Just ResponseSubmittedState
       , eventKinds = ["ResponseSubmitted"]
+      }
+  , -- ResponseInProgress x WithdrawResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-f5b2cd2a4a46ba68"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseInProgress
+      , commandName = "WithdrawResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseInProgress 6))
+      , target = Just ResponseWithdrawnState
+      , eventKinds = ["ResponseWithdrawn"]
       }
   , -- ResponseExpiredState x SubmitResponse: live transition
     BehaviorRequirement
@@ -587,6 +695,7 @@ commandKind command = case command of
   SaveAnswers _ -> "SaveAnswers"
   SubmitResponse _ -> "SubmitResponse"
   ExpireResponse _ -> "ExpireResponse"
+  WithdrawResponse _ -> "WithdrawResponse"
 
 eventKind :: ResponseEvent -> Text
 eventKind event = case Codec.eventType responseCodec event of Codec.EventType tag -> tag

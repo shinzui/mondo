@@ -9,10 +9,11 @@ import Keiro.Outbox.Types qualified as Outbox
 import Kiroku.Store.Transaction (runTransaction)
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Settings (..), revealSecret)
-import Mondo.Integration.Producer (loadDelivery, removeFinishedDeliveries)
+import Mondo.Integration.Producer (DeliveryAttempt (..), claimDelivery, finishDelivery, removeFinishedDeliveries)
 import Mondo.Integration.Webhook (openWebhook, publishWebhook)
 import Mondo.Postgres.Runner (runStore)
 import System.IO (hPutStrLn, stderr)
+import System.Timeout (timeout)
 
 withFactPublisher :: AppConfig -> IO a -> IO a
 withFactPublisher config action =
@@ -25,9 +26,14 @@ withFactPublisher config action =
       webhook <- openWebhook url (revealSecret key) config.settings.webhookWaitMillis
       let publish rows = forM rows $ \row -> do
             outcome <- liftIO $ do
-              delivery <- runStore config.store (runTransaction (loadDelivery row.outboxId))
+              delivery <- runStore config.store (runTransaction (claimDelivery row.outboxId config.settings.webhookWaitMillis))
               case delivery of
-                Right value -> publishWebhook webhook value
+                Right Nothing -> publishWebhook webhook Nothing
+                Right (Just attempt) -> do
+                  published <- timeout (attempt.millis * 1000) (publishWebhook webhook (Just (attempt.identifier, attempt.body)))
+                  let outcome = maybe (PublishFailed "Mondo webhook timed out.") id published
+                  completed <- runStore config.store (runTransaction (finishDelivery row.outboxId attempt outcome))
+                  pure (either (const (PublishFailed "Mondo fact storage is unavailable.")) (const outcome) completed)
                 Left _ -> pure (PublishFailed "Mondo fact storage is unavailable.")
             pure (row.outboxId, outcome)
           options = Outbox.defaultPublishOptions {Outbox.batchSize = 1, Outbox.tracer = Just config.tracer}

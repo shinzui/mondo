@@ -31,6 +31,8 @@ import Mondo.Invitation.Link (parseLinkToken, resolveLink)
 import Mondo.Invitation.Persistence qualified as Invitation (InvitationRow (..))
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
+import Mondo.Removal (parseRemovalId, readRemoval, removalIdText)
+import Mondo.Removal.Api qualified as RemovalApi
 import Mondo.Response.Admission
 import Mondo.Response.Answer (AnswerProblem (..))
 import Mondo.Response.Api qualified as Api
@@ -42,6 +44,7 @@ import Mondo.Response.Participation (participationText)
 import Mondo.Response.Path qualified as Path
 import Mondo.Response.Preview
 import Mondo.Response.Reservation qualified as Store
+import Mondo.Response.Withdrawal (withdrawRespondentResponse)
 import Mondo.Server.Seam (withReceipt)
 import Mondo.Subject (Caller)
 import Servant.Server (Handler)
@@ -128,11 +131,17 @@ responseHandlers runtime getAccess =
             Nothing -> pure (Problem.resultFor Problem.InvalidRequest)
             Just key ->
               mutate access key "submit-response" [Text.pack (show request.expectedSaveCount)] $ \claim ->
-                submitRespondentResponse runtime.config access request.expectedSaveCount claim
+                submitRespondentResponse runtime.config access request.expectedSaveCount claim,
+      withdrawResponse = \rawKey ->
+        withAccess $ \access ->
+          case rawKey >>= parseRequestKey of
+            Nothing -> pure (Problem.resultFor Problem.InvalidRequest)
+            Just key -> withdraw access key
     }
   where
     encodedPatch = Text.decodeUtf8 . Lazy.toStrict . encode
 
+    withAccess :: (RespondentAccess -> IO (Problem.Result a)) -> Handler (Problem.Result a)
     withAccess action = liftIO (getAccess >>= either (pure . Problem.resultFor) action)
 
     render access = either renderProblem (Problem.Success . renderDocument) <$> readRespondentDocument runtime.config access
@@ -154,10 +163,7 @@ responseHandlers runtime getAccess =
       IO (Problem.Result Api.RespondentResponse)
     withAuthorizedReceipt access key operation values run =
       let invitation = accessInvitation access
-          actor = case access of
-            SubjectAccess caller _ -> BearerActor caller
-            LinkAccess _ -> LinkActor invitation
-          input = ReceiptInput actor key operation (Just (invitationIdText invitation)) values
+          input = ReceiptInput (receiptActor access) key operation (Just (invitationIdText invitation)) values
           claim command response = do
             claimed <- claimReceipt runtime.keys runtime.window input command (responseIdText response)
             pure $ case claimed of
@@ -177,6 +183,40 @@ responseHandlers runtime getAccess =
             (run claim)
             (either (pure . renderProblem) (const (render access)))
             recover
+
+    withdraw access key = do
+      admitted <- runStore runtime.config.store (runTransaction (authenticateInvitation access))
+      case admitted of
+        Right (Right _) ->
+          let input = ReceiptInput (receiptActor access) key "withdraw-response" (Just (invitationIdText (accessInvitation access))) []
+              claim command job = (== Claimed) <$> claimReceipt runtime.keys runtime.window input command (removalIdText job)
+              accepted = Problem.Success . RemovalApi.RemovalAccepted . removalIdText
+              recover receipt = case parseRemovalId receipt.resourceId of
+                Left _ -> pure (Problem.resultFor Problem.RemovalNotFound)
+                Right job -> do
+                  live <- runStore runtime.config.store $ runTransaction $ do
+                    current <- authenticateInvitation access
+                    traverse (const (readRemoval job)) current
+                  pure $ case live of
+                    Right (Right (Just _)) -> accepted job
+                    Right (Right Nothing) -> Problem.resultFor Problem.RemovalNotFound
+                    Right (Left refusal) -> Problem.resultFor (admissionFailure refusal)
+                    Left _ -> Problem.resultFor Problem.DependencyUnavailable
+           in withReceipt
+                runtime.config
+                runtime.keys
+                input
+                Problem.resultFor
+                (withdrawRespondentResponse runtime.config access claim)
+                (pure . either renderProblem accepted)
+                recover
+        Right (Left refusal) -> pure (Problem.resultFor (admissionFailure refusal))
+        Left _ -> pure (Problem.resultFor Problem.DependencyUnavailable)
+
+receiptActor :: RespondentAccess -> ReceiptActor
+receiptActor access = case access of
+  SubjectAccess caller _ -> BearerActor caller
+  LinkAccess _ -> LinkActor (accessInvitation access)
 
 renderDocument :: RespondentDocument -> Api.RespondentResponse
 renderDocument document =
@@ -198,6 +238,7 @@ renderDocument document =
         Store.InProgress -> ("in_progress", questionIdText <$> Path.nextQuestion usedPath known)
         Store.Submitted -> ("submitted", Nothing)
         Store.Expired -> ("expired", Nothing)
+        Store.Withdrawn -> ("withdrawn", Nothing)
    in Api.RespondentResponse
         (responseIdText document.record.responseId)
         (instrumentIdText document.record.instrumentId)
@@ -242,5 +283,6 @@ refusedResponse reason =
     { readResponse = pure (Problem.resultFor reason),
       openResponse = \_ _ -> pure (Problem.resultFor reason),
       saveResponse = \_ _ -> pure (Problem.resultFor reason),
-      submitResponse = \_ _ -> pure (Problem.resultFor reason)
+      submitResponse = \_ _ -> pure (Problem.resultFor reason),
+      withdrawResponse = \_ -> pure (Problem.resultFor reason)
     }

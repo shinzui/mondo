@@ -5,9 +5,12 @@ module Mondo.Integration.Producer
     prepareInvitationFact,
     enqueueInvitationFact,
     prepareResponseSubmitted,
+    prepareResponseWithdrawn,
     publicFact,
     parsePublicFact,
-    loadDelivery,
+    DeliveryAttempt (..),
+    claimDelivery,
+    finishDelivery,
     removeFinishedDeliveries,
   )
 where
@@ -17,20 +20,24 @@ import Data.Aeson.KeyMap qualified as Keys
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Functor.Contravariant ((>$<))
+import Data.Int (Int32)
 import Data.KindID.V7 qualified as KindId
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Hasql.Decoders qualified as Decode
+import Hasql.DynamicStatements.Snippet qualified as Sql
 import Hasql.Encoders qualified as Encode
 import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
+import Keiro.Connection (qualifyTable)
 import Keiro.Integration.Event (IntegrationContentType (ApplicationJson), IntegrationEvent (..), TraceContext)
-import Keiro.Outbox (enqueueIntegrationEventTx)
+import Keiro.Outbox (PublishOutcome (..), enqueueIntegrationEventTx)
 import Keiro.Outbox.Types (OutboxId (..))
+import Keiro.Schema (keiroSchema)
 import Keiro.Telemetry (traceContextFromCurrentSpan)
-import Mondo.Generated.Nominals (DeliveryId, InvitationId, ResponseId, deliveryIdText, invitationIdText, parseDeliveryId, responseIdText)
+import Mondo.Generated.Nominals (DeliveryId, InvitationId, RemovalId, ResponseId, deliveryIdText, invitationIdText, parseDeliveryId, removalIdText, responseIdText)
 import Mondo.Instrument.Event
 import Mondo.Instrument.Identity (IdentityPolicy (Attributed), InstrumentId, instrumentIdText)
 import Mondo.Instrument.Persistence (InstrumentAuthority (..), loadAuthority)
@@ -219,6 +226,25 @@ prepareResponseSubmitted opening submitted = do
           )
   pure $ fmap (\stamp -> persistFact stamp origin (payload stamp)) prepared
 
+prepareResponseWithdrawn :: InvitationId -> Response.ResponseOpenedData -> Response.WithdrawResponseData -> IO (Either Text (RemovalId -> Tx.Transaction ()))
+prepareResponseWithdrawn invitation opening withdrawn = do
+  prepared <- prepareStamp withdrawn.changedAt True
+  let origin = DeliveryOrigin opening.instrumentId Nothing (Just invitation) Nothing (Just opening.responseId)
+      write stamp job = do
+        persistFact stamp origin $
+          Contract.ResponseWithdrawn
+            (Contract.ResponseWithdrawnData stamp.delivery (timeText stamp.at) opening.instrumentId (fromIntegral opening.revisionNumber) opening.responseId)
+        let identifier = Sql.param (removalIdText job)
+        Tx.statement () $
+          Sql.toStatement
+            ("INSERT INTO mondo.removal_notices (removal_id,deliver_until) VALUES (" <> identifier <> ",statement_timestamp()+interval '1 minute')")
+            Decode.noResult
+        Tx.statement () $
+          Sql.toStatement
+            ("UPDATE mondo.fact_deliveries SET removal_notice=" <> identifier <> " WHERE outbox_id=" <> Sql.param (unOutboxId stamp.outboxId))
+            Decode.noResult
+  pure (fmap write prepared)
+
 persistFact :: DeliveryStamp -> DeliveryOrigin -> Contract.MondoPayload -> Tx.Transaction ()
 persistFact stamp origin payload = do
   let body = Lazy.toStrict (encode (publicFact payload))
@@ -282,6 +308,7 @@ parsePublicFact (Object fields) =
         "invitation.revoked" -> Right "InvitationRevoked"
         "invitation.expired" -> Right "InvitationExpired"
         "response.submitted" -> Right "ResponseSubmitted"
+        "response.withdrawn" -> Right "ResponseWithdrawn"
         _ -> Left "Unknown Mondo fact type."
       Contract.parseMondoPayload (Object (Keys.insert "eventKind" (String generated) fields))
     _ -> Left "Invalid Mondo fact envelope."
@@ -296,20 +323,72 @@ wireKind = \case
   Contract.InvitationRevoked {} -> "invitation.revoked"
   Contract.InvitationExpired {} -> "invitation.expired"
   Contract.ResponseSubmitted {} -> "response.submitted"
+  Contract.ResponseWithdrawn {} -> "response.withdrawn"
 
-loadDelivery :: OutboxId -> Tx.Transaction (Maybe (Text, ByteString))
-loadDelivery outboxId =
-  Tx.statement outboxId $
-    preparable
-      "SELECT delivery_id, body FROM mondo.fact_deliveries WHERE outbox_id = $1"
-      (unOutboxId >$< Encode.param (Encode.nonNullable Encode.uuid))
-      (Decode.rowMaybe ((,) <$> Decode.column (Decode.nonNullable Decode.text) <*> Decode.column (Decode.nonNullable Decode.bytea)))
+data DeliveryAttempt = DeliveryAttempt
+  { identifier :: !Text,
+    body :: !ByteString,
+    through :: !UTCTime,
+    millis :: !Int
+  }
+
+claimDelivery :: OutboxId -> Int -> Tx.Transaction (Maybe DeliveryAttempt)
+claimDelivery outboxId timeout =
+  Tx.statement () $
+    Sql.toStatement
+      ( "WITH available AS ("
+          <> " SELECT delivery.outbox_id,least("
+          <> Sql.param (fromIntegral timeout :: Int32)
+          <> "::int, floor(extract(epoch FROM (notice.deliver_until-statement_timestamp()))*1000)::int) AS budget"
+          <> " FROM mondo.fact_deliveries delivery LEFT JOIN mondo.removal_notices notice ON notice.removal_id=delivery.removal_notice"
+          <> " WHERE delivery.outbox_id="
+          <> Sql.param (unOutboxId outboxId)
+          <> " AND NOT delivery.blocked_for_removal AND (delivery.sending_until IS NULL OR delivery.sending_until<=statement_timestamp())"
+          <> " AND (delivery.removal_notice IS NULL OR (notice.disposition='pending' AND notice.deliver_until>statement_timestamp()))"
+          <> " FOR UPDATE OF delivery"
+          <> ") UPDATE mondo.fact_deliveries delivery"
+          <> " SET sending_until=statement_timestamp()+make_interval(secs=>(available.budget+250)/1000.0)"
+          <> " FROM available WHERE delivery.outbox_id=available.outbox_id AND available.budget>0"
+          <> " RETURNING delivery.delivery_id,delivery.body,delivery.sending_until,available.budget"
+      )
+      ( Decode.rowMaybe $
+          DeliveryAttempt
+            <$> Decode.column (Decode.nonNullable Decode.text)
+            <*> Decode.column (Decode.nonNullable Decode.bytea)
+            <*> Decode.column (Decode.nonNullable Decode.timestamptz)
+            <*> (fromIntegral <$> Decode.column (Decode.nonNullable Decode.int4))
+      )
+
+finishDelivery :: OutboxId -> DeliveryAttempt -> PublishOutcome -> Tx.Transaction ()
+finishDelivery outboxId attempt outcome =
+  Tx.statement () $
+    Sql.toStatement
+      ( "WITH finished AS (UPDATE mondo.fact_deliveries SET sending_until=NULL WHERE outbox_id="
+          <> Sql.param (unOutboxId outboxId)
+          <> " AND sending_until="
+          <> Sql.param attempt.through
+          <> " RETURNING removal_notice)"
+          <> " UPDATE mondo.removal_notices SET disposition="
+          <> Sql.param disposition
+          <> " WHERE removal_id IN (SELECT removal_notice FROM finished) AND disposition='pending'"
+      )
+      Decode.noResult
+  where
+    disposition :: Text
+    disposition = case outcome of
+      PublishSucceeded -> "delivered"
+      PublishRejected _ -> "rejected"
+      PublishFailed _ -> "pending"
 
 removeFinishedDeliveries :: Tx.Transaction ()
 removeFinishedDeliveries =
   Tx.statement () $
     preparable
-      "DELETE FROM mondo.fact_deliveries WHERE outbox_id IN (SELECT delivery.outbox_id FROM mondo.fact_deliveries delivery JOIN keiro.keiro_outbox outbox USING (outbox_id) WHERE outbox.status IN ('sent', 'rejected') ORDER BY delivery.created_at LIMIT 1000)"
+      ( "DELETE FROM mondo.fact_deliveries WHERE outbox_id IN (SELECT delivery.outbox_id FROM mondo.fact_deliveries delivery JOIN "
+          <> qualifyTable keiroSchema "keiro_outbox"
+          <> " outbox USING (outbox_id) WHERE outbox.status IN ('sent', 'rejected') AND delivery.removal_notice IS NULL"
+          <> " AND (delivery.sending_until IS NULL OR delivery.sending_until<=statement_timestamp()) ORDER BY delivery.created_at LIMIT 1000)"
+      )
       Encode.noParams
       Decode.noResult
 

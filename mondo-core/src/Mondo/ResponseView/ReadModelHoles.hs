@@ -167,6 +167,17 @@ applyResponseView = \case
         )
         responseParam
         Decode.noResult
+  ResponseWithdrawn withdrawn ->
+    Tx.statement withdrawn.responseId $
+      preparable
+        ( "WITH answers AS (DELETE FROM mondo.response_answers WHERE response_id=$1),"
+            <> " steps AS (DELETE FROM mondo.response_path_steps WHERE response_id=$1)"
+            <> " DELETE FROM "
+            <> responseViewQualifiedTable
+            <> " WHERE response_id=$1"
+        )
+        responseParam
+        Decode.noResult
 
 requireApplied :: Bool -> Tx.Transaction ()
 requireApplied applied =

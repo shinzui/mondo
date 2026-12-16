@@ -121,19 +121,28 @@ stateDiagram-v2
     ResponseMissing --> ResponseMissing : SaveAnswers / ε<br/>u: (keep)<br/>g: SaveAnswers
     ResponseMissing --> ResponseMissing : SubmitResponse / ε<br/>u: (keep)<br/>g: SubmitResponse
     ResponseMissing --> ResponseMissing : ExpireResponse / ε<br/>u: (keep)<br/>g: ExpireResponse
+    ResponseMissing --> ResponseMissing : WithdrawResponse / ε<br/>u: (keep)<br/>g: WithdrawResponse
     ResponseInProgress --> ResponseInProgress : OpenResponse / ε<br/>u: (keep)<br/>g: OpenResponse
     ResponseInProgress --> ResponseInProgress : SaveAnswers / AnswersSaved<br/>u: saveCount := (saveCount + 1), (keep)<br/>g: (SaveAnswers &amp;&amp; SaveAnswers.expectedSaveCount == saveCount)
     ResponseInProgress --> ResponseInProgress : SaveAnswers / ε<br/>u: (keep)<br/>g: (SaveAnswers &amp;&amp; !(SaveAnswers.expectedSaveCount == saveCount))
     ResponseInProgress --> ResponseSubmittedState : SubmitResponse / ResponseSubmitted<br/>u: (keep)<br/>g: (SubmitResponse &amp;&amp; SubmitResponse.expectedSaveCount == saveCount)
     ResponseInProgress --> ResponseInProgress : SubmitResponse / ε<br/>u: (keep)<br/>g: (SubmitResponse &amp;&amp; !(SubmitResponse.expectedSaveCount == saveCount))
     ResponseInProgress --> ResponseExpiredState : ExpireResponse / ResponseExpired<br/>u: (keep)<br/>g: ExpireResponse
+    ResponseInProgress --> ResponseWithdrawnState : WithdrawResponse / ResponseWithdrawn<br/>u: (keep)<br/>g: WithdrawResponse
     ResponseSubmittedState --> ResponseSubmittedState : OpenResponse / ε<br/>u: (keep)<br/>g: OpenResponse
     ResponseSubmittedState --> ResponseSubmittedState : SaveAnswers / ε<br/>u: (keep)<br/>g: SaveAnswers
     ResponseSubmittedState --> ResponseSubmittedState : SubmitResponse / ε<br/>u: (keep)<br/>g: (SubmitResponse &amp;&amp; SubmitResponse.expectedSaveCount == saveCount)
     ResponseSubmittedState --> ResponseSubmittedState : SubmitResponse / ε<br/>u: (keep)<br/>g: (SubmitResponse &amp;&amp; !(SubmitResponse.expectedSaveCount == saveCount))
     ResponseSubmittedState --> ResponseSubmittedState : ExpireResponse / ε<br/>u: (keep)<br/>g: ExpireResponse
+    ResponseSubmittedState --> ResponseWithdrawnState : WithdrawResponse / ResponseWithdrawn<br/>u: (keep)<br/>g: WithdrawResponse
     ResponseExpiredState --> ResponseExpiredState : OpenResponse / ε<br/>u: (keep)<br/>g: OpenResponse
     ResponseExpiredState --> ResponseExpiredState : SaveAnswers / ε<br/>u: (keep)<br/>g: SaveAnswers
     ResponseExpiredState --> ResponseExpiredState : SubmitResponse / ε<br/>u: (keep)<br/>g: SubmitResponse
     ResponseExpiredState --> ResponseExpiredState : ExpireResponse / ε<br/>u: (keep)<br/>g: ExpireResponse
+    ResponseExpiredState --> ResponseExpiredState : WithdrawResponse / ε<br/>u: (keep)<br/>g: WithdrawResponse
+    ResponseWithdrawnState --> ResponseWithdrawnState : OpenResponse / ε<br/>u: (keep)<br/>g: OpenResponse
+    ResponseWithdrawnState --> ResponseWithdrawnState : SaveAnswers / ε<br/>u: (keep)<br/>g: SaveAnswers
+    ResponseWithdrawnState --> ResponseWithdrawnState : SubmitResponse / ε<br/>u: (keep)<br/>g: SubmitResponse
+    ResponseWithdrawnState --> ResponseWithdrawnState : ExpireResponse / ε<br/>u: (keep)<br/>g: ExpireResponse
+    ResponseWithdrawnState --> ResponseWithdrawnState : WithdrawResponse / ε<br/>u: (keep)<br/>g: WithdrawResponse
 ```

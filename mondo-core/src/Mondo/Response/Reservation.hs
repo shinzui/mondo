@@ -4,6 +4,7 @@ module Mondo.Response.Reservation
     ResponseState (..),
     parseResponseState,
     lookupReservation,
+    retentionPassed,
     reserveResponse,
     applyResponseState,
   )
@@ -20,11 +21,11 @@ import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Mondo.Generated.Nominals (InvitationId, invitationIdText)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
-import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseExpiredData (..), ResponseOpenedData (..), ResponseSubmittedData (..))
+import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseExpiredData (..), ResponseOpenedData (..), ResponseSubmittedData (..), ResponseWithdrawnData (..))
 import Mondo.Response.Identity
 import Numeric.Natural (Natural)
 
-data ResponseState = InProgress | Submitted | Expired
+data ResponseState = InProgress | Submitted | Expired | Withdrawn
   deriving stock (Eq, Show)
 
 data ResponseRecord = ResponseRecord
@@ -34,11 +35,12 @@ data ResponseRecord = ResponseRecord
     state :: !ResponseState,
     saveCount :: !Natural,
     openedAt :: !UTCTime,
-    submittedAt :: !(Maybe UTCTime)
+    submittedAt :: !(Maybe UTCTime),
+    retentionDueAt :: !(Maybe UTCTime)
   }
   deriving stock (Eq, Show)
 
-data Reservation = Unreserved | Reserved !ResponseRecord | ReservationUnavailable
+data Reservation = Unreserved | Reserved !ResponseRecord | Spent | ReservationUnavailable
   deriving stock (Eq, Show)
 
 lookupReservation :: InvitationId -> Tx.Transaction Reservation
@@ -46,22 +48,24 @@ lookupReservation invitation = do
   found <-
     Tx.statement invitation $
       preparable
-        "SELECT reserved.response_id, reserved.instrument_id, reserved.revision, live.state, live.save_count, live.opened_at, live.submitted_at FROM mondo.response_identity reserved LEFT JOIN mondo.response_state live USING (response_id, instrument_id, revision) WHERE reserved.invitation_id=$1"
+        "SELECT reserved.response_id, reserved.instrument_id, reserved.revision, live.state, live.save_count, live.opened_at, live.submitted_at, live.retention_due_at FROM mondo.response_identity reserved LEFT JOIN mondo.response_state live USING (response_id, instrument_id, revision) WHERE reserved.invitation_id=$1"
         (invitationIdText >$< textParam)
         ( Decode.rowMaybe $
-            (,,,,,,)
-              <$> column (Decode.refine parseResponseId Decode.text)
-              <*> column (Decode.refine parseInstrumentId Decode.text)
-              <*> (fromIntegral <$> column Decode.int8)
+            (,,,,,,,)
+              <$> Decode.column (Decode.nullable (Decode.refine parseResponseId Decode.text))
+              <*> Decode.column (Decode.nullable (Decode.refine parseInstrumentId Decode.text))
+              <*> Decode.column (Decode.nullable (fromIntegral <$> Decode.int8))
               <*> Decode.column (Decode.nullable (Decode.refine parseResponseState Decode.text))
               <*> Decode.column (Decode.nullable (fromIntegral <$> Decode.int8))
+              <*> Decode.column (Decode.nullable Decode.timestamptz)
               <*> Decode.column (Decode.nullable Decode.timestamptz)
               <*> Decode.column (Decode.nullable Decode.timestamptz)
         )
   pure $ case found of
     Nothing -> Unreserved
-    Just (response, instrument, revision, Just state, Just saves, Just opened, submitted) ->
-      Reserved (ResponseRecord response instrument revision state saves opened submitted)
+    Just (Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing) -> Spent
+    Just (Just response, Just instrument, Just revision, Just state, Just saves, Just opened, submitted, due) ->
+      Reserved (ResponseRecord response instrument revision state saves opened submitted due)
     Just _ -> ReservationUnavailable
 
 parseResponseState :: Text -> Either Text ResponseState
@@ -69,7 +73,11 @@ parseResponseState = \case
   "in_progress" -> Right InProgress
   "submitted" -> Right Submitted
   "expired" -> Right Expired
+  "withdrawn" -> Right Withdrawn
   _ -> Left "Invalid response state."
+
+retentionPassed :: UTCTime -> ResponseRecord -> Bool
+retentionPassed now response = maybe True (<= now) response.retentionDueAt
 
 reserveResponse :: InvitationId -> ResponseId -> InstrumentId -> Natural -> Tx.Transaction ()
 reserveResponse invitation response instrument revision =
@@ -89,7 +97,7 @@ applyResponseState (ResponseOpened event) =
     (Right _, Right _) ->
       Tx.statement event $
         preparable
-          "INSERT INTO mondo.response_state (response_id,instrument_id,revision,state,opened_at) VALUES ($1,$2,$3,'in_progress',$4)"
+          "INSERT INTO mondo.response_state (response_id,instrument_id,revision,state,opened_at,retention_due_at) VALUES ($1,$2,$3,'in_progress',$4,$4+(SELECT retention_days FROM mondo.instrument_state WHERE instrument_id=$2)*interval '24 hours')"
           ( ((responseIdText . (.responseId)) >$< textParam)
               <> ((instrumentIdText . (.instrumentId)) >$< textParam)
               <> ((fromIntegral . (.revisionNumber)) >$< Encode.param (Encode.nonNullable Encode.int8))
@@ -109,7 +117,7 @@ applyResponseState (ResponseSubmitted event) = do
   rows <-
     Tx.statement event $
       preparable
-        "UPDATE mondo.response_state SET state='submitted', submitted_at=$3 WHERE response_id=$1 AND state='in_progress' AND save_count=$2"
+        "UPDATE mondo.response_state live SET state='submitted',submitted_at=$3,retention_due_at=$3+instrument.retention_days*interval '24 hours' FROM mondo.instrument_state instrument WHERE live.response_id=$1 AND live.state='in_progress' AND live.save_count=$2 AND instrument.instrument_id=live.instrument_id"
         ( ((responseIdText . (.responseId)) >$< textParam)
             <> ((fromIntegral . (.expectedSaveCount)) >$< Encode.param (Encode.nonNullable Encode.int8))
             <> ((.changedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
@@ -118,18 +126,23 @@ applyResponseState (ResponseSubmitted event) = do
   requireSingleUpdate rows
 applyResponseState (ResponseExpired event) = do
   rows <-
+    Tx.statement event $
+      preparable
+        "UPDATE mondo.response_state live SET state='expired',retention_due_at=$2+instrument.retention_days*interval '24 hours' FROM mondo.instrument_state instrument WHERE live.response_id=$1 AND live.state='in_progress' AND instrument.instrument_id=live.instrument_id"
+        (((responseIdText . (.responseId)) >$< textParam) <> ((.changedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz)))
+        Decode.rowsAffected
+  requireSingleUpdate rows
+applyResponseState (ResponseWithdrawn event) = do
+  rows <-
     Tx.statement event.responseId $
       preparable
-        "UPDATE mondo.response_state SET state='expired' WHERE response_id=$1 AND state='in_progress'"
+        "UPDATE mondo.response_state SET state='withdrawn' WHERE response_id=$1 AND state IN ('in_progress','submitted')"
         (responseIdText >$< textParam)
         Decode.rowsAffected
   requireSingleUpdate rows
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)
-
-column :: Decode.Value a -> Decode.Row a
-column = Decode.column . Decode.nonNullable
 
 requireSingleUpdate :: Int64 -> Tx.Transaction ()
 requireSingleUpdate rows =

@@ -52,6 +52,7 @@ runResponseCommand config cmd guard = do
         SaveAnswers payload -> payload.responseId
         SubmitResponse payload -> payload.responseId
         ExpireResponse payload -> payload.responseId
+        WithdrawResponse payload -> payload.responseId
   result <-
     runStore config.store $
       runDomainCommandWithCatalogProjectionsGuarded

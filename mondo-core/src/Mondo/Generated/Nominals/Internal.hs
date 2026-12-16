@@ -25,6 +25,11 @@ module Mondo.Generated.Nominals.Internal
   , mkQuestionId
   , questionIdText
   , unsafeQuestionIdFromLegacyText
+  , RemovalId
+  , parseRemovalId
+  , mkRemovalId
+  , removalIdText
+  , unsafeRemovalIdFromLegacyText
   , ResponseId
   , parseResponseId
   , mkResponseId
@@ -163,6 +168,31 @@ questionIdText (QuestionId value) = value
 
 unsafeQuestionIdFromLegacyText :: Text -> QuestionId
 unsafeQuestionIdFromLegacyText = QuestionId
+
+newtype RemovalId = RemovalId Text
+  deriving stock (Generic, Eq, Ord, Show)
+
+instance CanonicalTypeName RemovalId
+
+instance ToJSON RemovalId where
+  toJSON = toJSON . removalIdText
+
+instance FromJSON RemovalId where
+  parseJSON = withText "RemovalId" (either (fail . T.unpack) pure . parseRemovalId)
+
+parseRemovalId :: Text -> Either Text RemovalId
+parseRemovalId input = case validateIdDomainText (typeIdV7Domain "removal") input of
+  Left reason -> Left (T.pack (show reason))
+  Right () -> Right (RemovalId input)
+
+mkRemovalId :: Text -> Either Text RemovalId
+mkRemovalId = parseRemovalId
+
+removalIdText :: RemovalId -> Text
+removalIdText (RemovalId value) = value
+
+unsafeRemovalIdFromLegacyText :: Text -> RemovalId
+unsafeRemovalIdFromLegacyText = RemovalId
 
 newtype ResponseId = ResponseId Text
   deriving stock (Generic, Eq, Ord, Show)

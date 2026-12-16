@@ -30,11 +30,13 @@ readResponsePreview config access = do
         authenticateInvitation access >>= \case
           Left refusal -> pure (Left refusal)
           Right invitation -> do
-            binding <- reservationOn invitation
+            now <- Invitation.databaseNow
+            binding <- fmap (hideDue now) <$> reservationOn invitation
             allowed <- case access of
               SubjectAccess {} -> pure (Right ())
               LinkAccess {} -> case binding of
                 Right (Response.Reserved record) | record.state == Response.Submitted -> pure (Right ())
+                Right Response.Spent -> pure (Right ())
                 Right _ ->
                   Invitation.checkOutstanding invitation >>= \case
                     Right _ -> pure (Right ())
@@ -52,3 +54,6 @@ readResponsePreview config access = do
                     Right (ResponsePreview invitation instrumentTitle days pinned.definition.consentText (participation reservation))
                   _ -> Left ResponseAdmissionUnavailable
   pure (either (const (Left ResponseAdmissionUnavailable)) id result)
+  where
+    hideDue now (Response.Reserved response) | Response.retentionPassed now response = Response.Spent
+    hideDue _ reservation = reservation

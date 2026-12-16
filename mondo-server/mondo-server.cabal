@@ -48,6 +48,7 @@ library
     Mondo.Server.Seam
 
   other-modules:
+    Mondo.Removal.Handler
     Mondo.Results.Handler
     Mondo.Server.RequestLog
 

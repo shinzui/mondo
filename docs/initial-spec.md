@@ -1,7 +1,7 @@
 ---
 title: "Mondo (問答) — Initial Specification"
 type: service-spec
-status: initial specification; independent project, runtime and invited model decided; Kikan boundary proposed; implementation pending
+status: standalone attributed invited service implemented, Kikan boundary proposed
 canonical: mori://shinzui/mondo/docs/initial-spec
 ---
 
@@ -14,9 +14,14 @@ did we ask, whom did we ask, and what did each of them say**. One service holds 
 check put to a team, a retrospective, the form behind a landing page, and a customer survey
 whose later questions depend on earlier answers. The name 問答 means question and answer.
 
-This document was drafted on 2026-12-16. It specifies intended behavior. No runtime, API,
-storage, or integration exists. Names written in `code` are provisional until a plan in this
-repository ratifies them.
+This document was drafted on 2026-12-16. The
+[invited MasterPlan](masterplans/1-bootstrap-mondo-the-invited-spine-on-the-keiro-runtime.md)
+implements standalone attributed instruments and immutable revisions, invitations
+to subjects and link holders, saved and submitted responses along condition paths,
+authorized results and progress, signed webhook facts, and removal by retention,
+withdrawal and operator erasure. The [OpenAPI document](openapi.json) defines the
+implemented HTTP contract. Public intake, confidential and anonymous policies,
+model-driven paths and the Kikan binding remain planned.
 
 The following decisions apply as of 2026-12-16.
 `mori://shinzui/kikan/okf/research/concepts/RES-8` records the first two.
@@ -57,7 +62,7 @@ confidentiality and erasure, and one instrument could not reach members and cust
 
 ### 1.2 The first release
 
-The first release covers:
+The intended first release covers:
 
 - instruments made of typed questions, with immutable revisions;
 - invitations to named respondents and to holders of a link, with a deadline;
@@ -210,8 +215,12 @@ A closed domain can be counted. An open domain cannot.
 - Decline, revocation and expiry end outstanding eligibility. A submission that commits
   first stands. Revoking a link can still prevent future access through that credential.
   Removing the response never entitles the invitation holder to start again.
+- A repeat issuance for a subject whose invitation ended returns that invitation.
+  A bulk request can be retried with the same key to finish after an interruption.
+  Previously accepted members remain accepted.
 - An instrument can be marked voluntary. Declining it, or not answering, is then reported for
-  no individual respondent.
+  no individual respondent. Owners can issue the initial link. Owner replacement
+  is unavailable for the life of a voluntary invitation.
 - Mondo does not deliver an invitation. It records the invitation, returns the link, and
   publishes a fact. The caller or the binding delivers it and sends reminders.
 
@@ -405,8 +414,12 @@ budget is spent.
 - Responses hold personal data. Errors and logs never contain an answer.
 
 Section 17.2 says how a response is removed from the store. The standalone operator erasure
-route removes the subject's invitations, responses and request receipts and preserves instruments
-they owned or drafted. Erasure through a Kikan binding remains open (section 16).
+route `POST /operator/erasures` removes the subject's invitations, responses and request
+receipts and preserves instruments they owned or drafted. The removal identifier returned
+by a job can be read at `GET /operator/removals/{removalId}`. An operator can also erase an
+individual link holder by invitation ID. Respondents can withdraw an in-progress or submitted
+response through the invitation or link response route. Erasure through a Kikan binding
+remains open (section 16).
 
 ## 14. Ports and the Kikan binding
 
@@ -518,6 +531,10 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
     2026-12-16.
 16. **Results disclosure.** The invited service applies the minimum group size and small-cell
     suppression rules in section 9. Approved on 2026-12-16.
+17. **Invitation retries and voluntary links.** The invited service preserves
+    accepted members of interrupted batches, returns the original invitation for
+    a repeat invitation to a subject, and permits initial voluntary link issuance
+    under the rules in section 6. Approved on 2026-12-16.
 
 ## 17. Implementation shape
 
@@ -570,7 +587,9 @@ follows it.
 In the invited service a partial save is an event removed with the response. Removal
 is the common procedure for retention, withdrawal and person erasure. It uses an
 application audit record and temporary worklist. A removal identifier lets the operator
-check completion. The procedure needs no fourth aggregate or stream. When an invitation
+check completion. A dedicated worker database role holds hard-delete privileges. The
+[removal decision](adr/17-suppress-and-hard-delete-responses-from-a-worklist.md) records the
+privilege, replay and delivery boundaries. When an invitation
 survives, keep its key as evidence that it cannot be used again.
 That reveals prior use. No response reference, answers, outcome, dates or reason for
 removal remain in the reservation. Erasing the invitation also

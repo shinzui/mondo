@@ -15,6 +15,7 @@ okf_version: "0.2"
 - [Validate answers against the pinned revision](14-validate-answers-against-the-pinned-revision.md) - Pure answer validation and path computation check each save against immutable question domains.
 - [Reserve one response per invitation](15-reserve-one-response-per-invitation.md) - A durable reservation binds the snapshot-free response stream to the invitation throughout replay.
 - [Disclose results from submitted response projections](16-disclose-results-from-submitted-response-projections.md) - Owner reads use live response authority, a rebuildable submitted path, and a shared disclosure policy.
+- [Suppress and hard delete responses from a worklist](17-suppress-and-hard-delete-responses-from-a-worklist.md) - A durable worklist coordinates immediate suppression, verified hard deletion and bounded withdrawal delivery.
 - [Pin the runtime cohort to published releases](2-pin-the-runtime-cohort-to-published-releases.md) - Mondo resolves its runtime and the Keiro DSL on GHC 9.12.4 against one verified Hackage snapshot.
 - [Keep Mondo packages free of Kikan bindings](3-keep-mondo-packages-free-of-kikan-bindings.md) - Mondo owns its service ports and checks the six packages for Kikan service dependencies.
 - [Identify instruments and commands in separate domains](4-identify-instruments-and-commands-in-separate-domains.md) - Each instrument owns one Keiro stream and a UUIDv7 TypeID distinct from its commands.

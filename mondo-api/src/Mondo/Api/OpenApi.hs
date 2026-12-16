@@ -61,11 +61,13 @@ openApi =
     & paths . ix "/my/invitations/{invitationId}/response" . post . traverse . description ?~ "Open or resume a response by acknowledging the revision displayed in the invitation preview. Agent callers must supply a run reference."
     & paths . ix "/my/invitations/{invitationId}/response/answers" . put . traverse . operationId ?~ "saveMyAnswers"
     & paths . ix "/my/invitations/{invitationId}/response/submit" . post . traverse . operationId ?~ "submitMyResponse"
+    & paths . ix "/my/invitations/{invitationId}/response/withdraw" . post . traverse . operationId ?~ "withdrawMyResponse"
     & paths . ix "/link/response" . get . traverse . operationId ?~ "readLinkResponse"
     & paths . ix "/link/response" . post . traverse . operationId ?~ "openLinkResponse"
     & paths . ix "/link/response" . post . traverse . description ?~ "Open or resume a response by acknowledging the revision displayed in the invitation preview."
     & paths . ix "/link/response/answers" . put . traverse . operationId ?~ "saveLinkAnswers"
     & paths . ix "/link/response/submit" . post . traverse . operationId ?~ "submitLinkResponse"
+    & paths . ix "/link/response/withdraw" . post . traverse . operationId ?~ "withdrawLinkResponse"
     & paths . ix "/instruments/{instrumentId}/progress" . get . traverse . operationId ?~ "getInstrumentProgress"
     & paths . ix "/instruments/{instrumentId}/invitations" . get . traverse . operationId ?~ "listInstrumentInvitations"
     & paths . ix "/instruments/{instrumentId}/results" . get . traverse . operationId ?~ "getInstrumentResults"
@@ -73,6 +75,8 @@ openApi =
     & paths . ix "/instruments/{instrumentId}/responses" . get . traverse . operationId ?~ "listInstrumentResponses"
     & paths . ix "/instruments/{instrumentId}/responses" . get . traverse . description ?~ "List submitted responses from one revision. Use the revision returned by the first page on each continuation request."
     & paths . ix "/responses/{responseId}" . get . traverse . operationId ?~ "getResponseResult"
+    & paths . ix "/operator/erasures" . post . traverse . operationId ?~ "eraseRespondent"
+    & paths . ix "/operator/removals/{removalId}" . get . traverse . operationId ?~ "getRemovalStatus"
     & components . schemas . ix "OpenResponseRequest" . required .~ ["acknowledgedRevision"]
     & components . schemas . ix "ResultMetrics" . description ?~ "Counts include zero-valued buckets. For wide scales, zeroRanges gives the inclusive ranges of levels with zero answers."
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the

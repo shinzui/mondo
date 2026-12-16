@@ -36,6 +36,10 @@ module Mondo.Generated.Nominals
   , parseQuestionId
   , mkQuestionId
   , questionIdText
+  , RemovalId
+  , parseRemovalId
+  , mkRemovalId
+  , removalIdText
   , RespondentKind (..)
   , respondentKindText
   , ResponseId
@@ -56,7 +60,7 @@ import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Keiki.Shape (CanonicalTypeName)
-import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, DeliveryId, mkDeliveryId, parseDeliveryId, deliveryIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, InvitationId, mkInvitationId, parseInvitationId, invitationIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText, ResponseId, mkResponseId, parseResponseId, responseIdText)
+import Mondo.Generated.Nominals.Internal (CommandId, mkCommandId, parseCommandId, commandIdText, DeliveryId, mkDeliveryId, parseDeliveryId, deliveryIdText, InstrumentId, mkInstrumentId, parseInstrumentId, instrumentIdText, InvitationId, mkInvitationId, parseInvitationId, invitationIdText, QuestionId, mkQuestionId, parseQuestionId, questionIdText, RemovalId, mkRemovalId, parseRemovalId, removalIdText, ResponseId, mkResponseId, parseResponseId, responseIdText)
 import Keiki.Core (FieldProjection (..), FieldWitness, ExactFieldProjection (..), exactFieldWitness)
 import Data.List.NonEmpty (NonEmpty (..))
 import Keiki.ProjectionDomain (finiteProjectionDomain)
@@ -171,6 +175,8 @@ invitationRejectionText = \case
   LinkNotAllowed -> "link-not-allowed"
   InvalidLinkSequence -> "invalid-link-sequence"
   InvalidInvitationDeadline -> "invalid-invitation-deadline"
+
+
 
 
 

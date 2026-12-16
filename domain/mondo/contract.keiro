@@ -66,4 +66,12 @@ contract mondo {
     responseId: ResponseId
     subject: Optional text
   }
+
+  event ResponseWithdrawn on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    responseId: ResponseId
+  }
 }

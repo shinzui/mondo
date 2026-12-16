@@ -43,6 +43,7 @@ library
     Mondo.Instrument.Api
     Mondo.Instrument.AuthoringApi
     Mondo.Invitation.Api
+    Mondo.Removal.Api
     Mondo.Response.Api
     Mondo.Results.Api
 

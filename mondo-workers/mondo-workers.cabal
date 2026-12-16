@@ -44,6 +44,7 @@ library
     Mondo.Integration.Webhook
     Mondo.Integration.Worker
     Mondo.Invitation.Worker
+    Mondo.Removal.Worker
     Mondo.Response.Worker
     Mondo.Workers.Subscription
 

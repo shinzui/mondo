@@ -60,7 +60,7 @@ makeReceiptKeyring active previous = ReceiptKeyring (key active) (map key previo
       let bytes = Text.encodeUtf8 secret
        in ReceiptKey (Text.pack (show (hash bytes :: Digest SHA256))) bytes
 
-data ReceiptActor = BearerActor !Caller | LinkActor !InvitationId
+data ReceiptActor = BearerActor !Caller | LinkActor !InvitationId | ErasureActor !Caller
 
 data ReceiptInput = ReceiptInput
   { actor :: !ReceiptActor,
@@ -87,7 +87,7 @@ data ReceiptLookup
 data ClaimResult = Claimed | ExistingReceipt
   deriving stock (Eq, Show)
 
-data StoredReceipt = StoredReceipt !Text !ByteString !ReceiptResult
+data StoredReceipt = StoredReceipt !Bool !Text !ByteString !ReceiptResult
 
 -- Length-prefix each canonical business field, including the delegated owner.
 -- The keyring signs no IDs or timestamps minted by the server for the attempt.
@@ -100,6 +100,7 @@ fingerprint (ReceiptKey _ secret) input =
       [ input.operation,
         case input.actor of
           BearerActor caller -> subjectRefText (callerOwner caller)
+          ErasureActor caller -> subjectRefText caller.subject
           LinkActor invitation -> invitationIdText invitation,
         maybe "no-target" (const "target") input.target,
         maybe "" id input.target
@@ -121,11 +122,12 @@ queryReceipt lockingClause (ReceiptKeyring current previous) input = do
   found <-
     Tx.statement input $
       preparable
-        ("SELECT fingerprint_key_id, fingerprint, resource_id, command_id, committed_position FROM mondo.command_receipts WHERE actor_kind = $1 AND actor_subject = $2 AND request_key = $3 AND expires_at > statement_timestamp()" <> lockingClause)
+        ("SELECT suppressed, fingerprint_key_id, fingerprint, resource_id, command_id, committed_position FROM mondo.command_receipts WHERE actor_kind = $1 AND actor_subject = $2 AND request_key = $3 AND expires_at > statement_timestamp()" <> lockingClause)
         receiptScope
         ( Decode.rowMaybe $
             StoredReceipt
-              <$> Decode.column (Decode.nonNullable Decode.text)
+              <$> Decode.column (Decode.nonNullable Decode.bool)
+              <*> Decode.column (Decode.nonNullable Decode.text)
               <*> Decode.column (Decode.nonNullable Decode.bytea)
               <*> ( ReceiptResult
                       <$> Decode.column (Decode.nonNullable Decode.text)
@@ -135,7 +137,8 @@ queryReceipt lockingClause (ReceiptKeyring current previous) input = do
         )
   pure $ case found of
     Nothing -> MissingReceipt
-    Just (StoredReceipt keyId recorded result) ->
+    Just (StoredReceipt True _ _ _) -> MismatchedReceipt
+    Just (StoredReceipt False keyId recorded result) ->
       case find (\(ReceiptKey identifier _) -> identifier == keyId) (current : previous) of
         Just key
           | Bytes.constEq recorded (fingerprint key input) -> MatchingReceipt result
@@ -191,6 +194,7 @@ receiptScope =
     actorScope = \case
       BearerActor caller -> (subjectKindText caller.kind, subjectRefText caller.subject)
       LinkActor invitation -> ("link", invitationIdText invitation)
+      ErasureActor _ -> ("operator", "erasure")
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)

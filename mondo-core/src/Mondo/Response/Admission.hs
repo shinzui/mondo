@@ -58,6 +58,7 @@ reservationOn row = do
   reservation <- lookupReservation row.invitationId
   pure $ case reservation of
     Unreserved -> Right Unreserved
+    Spent -> Right Spent
     Reserved response
       | response.instrumentId == row.instrumentId && response.revision == row.revisionNumber -> Right reservation
       | otherwise -> Left ResponseAdmissionUnavailable
@@ -67,7 +68,9 @@ readerReservation :: RespondentAccess -> Tx.Transaction (Either ResponseAdmissio
 readerReservation access =
   authenticated access $ \invitation -> do
     state <- reservationOn invitation
+    now <- Invitation.databaseNow
     case state of
+      Right (Reserved response) | retentionPassed now response -> pure (Left (responseStateRefusal access ResponseAbsent))
       Right (Reserved response) -> case response.state of
         Submitted -> pure (Right (invitation, response))
         InProgress -> do
@@ -76,7 +79,9 @@ readerReservation access =
             Left refusal -> Left (invitationRefusal access refusal)
             Right _ -> Right (invitation, response)
         Expired -> pure (Left (responseStateRefusal access ResponseEnded))
+        Withdrawn -> pure (Left (responseStateRefusal access ResponseAbsent))
       Right Unreserved -> pure (Left (responseStateRefusal access ResponseAbsent))
+      Right Spent -> pure (Left (responseStateRefusal access ResponseAbsent))
       _ -> pure (Left ResponseAdmissionUnavailable)
 
 writeReservation :: RespondentAccess -> Tx.Transaction (Either ResponseAdmission (Invitation.InvitationRow, Reservation))

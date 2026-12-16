@@ -61,30 +61,39 @@ respondent's reference. Nothing is found.
       subject and stream identifiers are absent from all `kiroku`, `keiro` and
       `mondo` base tables after two audited hard deletes. The scan also checks
       the hexadecimal encoding PostgreSQL uses for byte columns.
-- [ ] M2: The removal routine exists with its audit record, its worklist, and its registry
-      of drops. It resumes after an interruption and waits while Kiroku refuses a hard
-      delete.
-- [ ] M3: An operator erases a person, which removes that person's invitations, responses,
-      and request receipts.
-- [ ] M4: A respondent withdraws a response; it leaves results at once, one fact is
-      published, and the response is then removed.
-- [ ] M5: A response is removed when its retention period has passed, and the `removal` Hurl
-      suite and the operator documentation are complete.
+- [x] M2 (2026-12-16): The worker used the shared audit, worklist and drop
+      registry. A live Kiroku lease held physical deletion, and an interrupted
+      two-stream job resumed and verified both deletions.
+- [x] M3 (2026-12-16): The HTTP suite exercised operator erasure and replay
+      with workers paused, then verified physical deletion, receipt cleanup,
+      a surviving respondent and the separation of database privileges.
+- [x] M4 (2026-12-16): A withdrawal hid the response immediately. The suite
+      checked rollback, signed delivery, disabled delivery, the delivery
+      deadline and priority for overlapping operator erasure.
+- [x] M5 (2026-12-16): Retention removed unfinished, submitted and expired
+      responses and preserved one still within its period. The worker test
+      checked the append guard and stale timer. The `removal` Hurl suite and
+      operator documentation are complete.
 
 
 ## Surprises & Discoveries
 
-(None yet.)
+- A committed target can disappear before its worklist checkpoint is stored.
+  Treating stream absence as a successful retry let the worker finish the
+  second target and verify both before completing the audit.
+- A history lease requires keeping the worklist after removing the application
+  rows. Rebuilds use the worklist while the job is pending. After completion,
+  delayed deliveries also check source-event existence.
 
 
 ## Decision Log
 
-- Decision: A response is removed by a hard delete of its stream, from a worklist, by a
-  routine that can be run again, after an event that records the decision.
-  Rationale: `docs/initial-spec.md` section 17.2 requires it. Shiori set the pattern on this
-  runtime in `mori://shinzui/shiori/okf/adrs/concepts/ADR-7`, and the standard
-  `mori://shinzui/keiro-runtime-patterns/docs/kiroku-lifecycle-and-deletion` asks for an
-  application-level decision event before any hard delete, because Kiroku records none.
+- Decision: Commit an application audit before hard deleting any stream from
+  the resumable worklist. Withdrawal also records the decision in the Response stream.
+  Rationale: The durable audit preserves authorization and completion after the
+  target history is gone. See the precedent in
+  `mori://shinzui/shiori/okf/adrs/concepts/ADR-7` and the runtime guidance in
+  `mori://shinzui/keiro-runtime-patterns/docs/kiroku-lifecycle-and-deletion`.
   Date: 2026-12-16
 
 - Decision: A removal is accepted at once and completed by the worker. The request makes the
@@ -112,7 +121,7 @@ respondent's reference. Nothing is found.
 - Decision: The audit record holds the cause, the times, the requesting role and
   a count of streams. The worklist that names the streams is deleted when the removal
   completes.
-  Rationale: The specification requires an audit row that names no removed data.
+  Rationale: The specification requires an audit row that contains no target identifiers.
   Date: 2026-12-16
 
 - Decision: Every table in the `mondo` schema is either in the drop registry or on a list of
@@ -140,7 +149,28 @@ from resumable deletion and bound delivery independently of the deletion worklis
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+All three removal causes share the application audit and worklist. Erasure
+removes subject invitations and receipts. Withdrawal and retention spend the
+invitation's reservation, which still counts as asked. The worker uses a
+separate database role for physical deletion, as recorded in
+[ADR-17](../adr/17-suppress-and-hard-delete-responses-from-a-worklist.md).
+
+The worker acceptance test held a real Kiroku history lease, rebuilt all six
+catalog groups with a removal pending and again after completion, and
+redelivered captured events. It simulated interruption between the first
+physical delete and its worklist update. The two-target job completed and the
+scan of the `mondo`, `kiroku` and `keiro` schemas found none of the fixture's
+answer, subject, invitation or response markers.
+
+The isolated HTTP acceptance exercises the operator and runtime roles, immediate
+read suppression with workers paused, rollback after the withdrawal decision,
+credential and receipt retries, signed answer-free webhook delivery, a failing
+receiver with erasure priority and budget exhaustion, and disabled delivery.
+It checks the opening, submission and expiry retention clocks and preserves a
+response whose retention is still in effect. The [README](../../README.md#removal)
+documents role setup and storage scope. On 2026-12-16, the standalone HTTP
+conformance run and the full `nix develop -c just check` gate both passed and
+released their disposable database leases.
 
 
 ## Context and Orientation

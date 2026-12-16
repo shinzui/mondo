@@ -27,6 +27,7 @@ import Mondo.Invitation.Precondition
 import Mondo.Invitation.Types (invitationDeadline)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
+import Mondo.Removal.Fence (lockErasureSubject, subjectPendingErasure)
 import Mondo.Subject
 
 newtype AudienceSubject = AudienceSubject (SubjectKind, SubjectRef)
@@ -146,24 +147,29 @@ issueAudience config keys window caller key instrument requestedDeadline (Audien
 
     -- The receipt and a duplicate's disposition commit together under the
     -- parent lock. A fresh append will recheck both locks in its guard.
-    recoverOrReserve parent position subject = do
-      member <- memberUnderParent parent position
-      case member of
-        Left refusal -> pure (Left refusal)
-        Right (Just accepted) -> do
-          row <- findInvitation accepted.invitationId
-          pure $ maybe (Left AudienceUnavailable) (Right . Right . IssuedMember accepted.disposition) row
-        Right Nothing -> do
-          admission <- loadIssuance caller instrument requestedDeadline
-          case admission of
-            Left refusal -> pure (Left (AudienceAdmission refusal))
-            Right pinned -> do
-              duplicate <- findSubjectInvitation instrument (audienceSubjectParts subject)
-              case duplicate of
-                Nothing -> pure (Right (Left pinned))
-                Just existing -> do
-                  recordMember parent position (MemberReceipt existing.invitationId Existing Nothing)
-                  pure (Right (Right (IssuedMember Existing existing)))
+    recoverOrReserve parent position subject@(AudienceSubject (kind, reference)) = do
+      lockErasureSubject kind reference
+      pending <- subjectPendingErasure kind reference
+      if pending
+        then pure (Left AudienceUnavailable)
+        else do
+          member <- memberUnderParent parent position
+          case member of
+            Left refusal -> pure (Left refusal)
+            Right (Just accepted) -> do
+              row <- findInvitation accepted.invitationId
+              pure $ maybe (Left AudienceUnavailable) (Right . Right . IssuedMember accepted.disposition) row
+            Right Nothing -> do
+              admission <- loadIssuance caller instrument requestedDeadline
+              case admission of
+                Left refusal -> pure (Left (AudienceAdmission refusal))
+                Right pinned -> do
+                  duplicate <- findSubjectInvitation instrument (audienceSubjectParts subject)
+                  case duplicate of
+                    Nothing -> pure (Right (Left pinned))
+                    Just existing -> do
+                      recordMember parent position (MemberReceipt existing.invitationId Existing Nothing)
+                      pure (Right (Right (IssuedMember Existing existing)))
 
     appendMember parent position (AudienceSubject (kind, subject)) pinned@(live, effectiveDeadline) attempts = do
       invitationResult <- mintInvitationId
@@ -173,21 +179,26 @@ issueAudience config keys window caller key instrument requestedDeadline (Audien
         (Right invitation, Right command) -> do
           let issued = InviteSubjectData invitation instrument live.currentRevision live.identityPolicy live.voluntary subject kind (invitationDeadline effectiveDeadline) caller.subject command now
               guard = do
-                member <- memberUnderParent parent position
-                case member of
-                  Left refusal -> pure (Left (MemberRefused refusal))
-                  Right (Just _) -> pure (Left MemberRecorded)
-                  Right Nothing -> do
-                    valid <- checkIssuance caller instrument requestedDeadline pinned
-                    case valid of
-                      Left refusal -> pure (Left (MemberRefused (AudienceAdmission refusal)))
-                      Right () -> do
-                        duplicate <- findSubjectInvitation instrument (kind, subject)
-                        case duplicate of
-                          Just _ -> pure (Left SubjectAlreadyInvited)
-                          Nothing -> do
-                            recordMember parent position (MemberReceipt invitation Created Nothing)
-                            pure (Right ())
+                lockErasureSubject kind subject
+                pending <- subjectPendingErasure kind subject
+                if pending
+                  then pure (Left (MemberRefused AudienceUnavailable))
+                  else do
+                    member <- memberUnderParent parent position
+                    case member of
+                      Left refusal -> pure (Left (MemberRefused refusal))
+                      Right (Just _) -> pure (Left MemberRecorded)
+                      Right Nothing -> do
+                        valid <- checkIssuance caller instrument requestedDeadline pinned
+                        case valid of
+                          Left refusal -> pure (Left (MemberRefused (AudienceAdmission refusal)))
+                          Right () -> do
+                            duplicate <- findSubjectInvitation instrument (kind, subject)
+                            case duplicate of
+                              Just _ -> pure (Left SubjectAlreadyInvited)
+                              Nothing -> do
+                                recordMember parent position (MemberReceipt invitation Created Nothing)
+                                pure (Right ())
           decision <- runInvitationCommand config (InviteSubject issued) guard
           case decision of
             InvitationAccepted -> retry

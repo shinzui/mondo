@@ -25,6 +25,9 @@ import Mondo.Invitation.Precondition
 import Mondo.Invitation.ReadModel (deliverInvitationView, resolveInvitationViewDelivery)
 import Mondo.Invitation.Timer
 import Mondo.Postgres.Runner (runStore)
+import Mondo.Removal (RemovalFailure, RemovalId, RemovalReport (..), readRemoval)
+import Mondo.Removal.Timer (findRemovalTimer, findRetentionTimer, removalTimerPurpose, retentionTimerPurpose)
+import Mondo.Response.Retention (applyResponseRetention)
 import Shibuya.Adapter.Kiroku (KirokuAdapterConfig (..), defaultKirokuAdapterConfig, kirokuAdapter, kirokuProcessor)
 import Shibuya.App (QueueProcessor)
 import Shibuya.Core.Ack (AckDecision (..), HaltReason (..))
@@ -33,8 +36,8 @@ import Shibuya.Core.Types (Envelope (..))
 import Shibuya.Telemetry.Correlation (TraceCorrelation (..))
 import System.IO (hPutStrLn, stderr)
 
-withInvitationTimers :: AppConfig -> IO a -> IO a
-withInvitationTimers config action = withAsync poll (\worker -> link worker >> action)
+withInvitationTimers :: AppConfig -> (RemovalId -> IO (Either RemovalFailure Bool)) -> IO a -> IO a
+withInvitationTimers config resumeRemoval action = withAsync poll (\worker -> link worker >> action)
   where
     options =
       Timer.defaultTimerWorkerOptions
@@ -46,16 +49,39 @@ withInvitationTimers config action = withAsync poll (\worker -> link worker >> a
       now <- getCurrentTime
       result <-
         runStore config.store $
-          Timer.runTimerWorkerWith (Just config.metrics) options now (liftIO . fireDeadline config)
+          Timer.runTimerWorkerWith (Just config.metrics) options now (liftIO . fireDeadline config resumeRemoval)
       case result of
         Right (Just _) -> pure ()
         Right Nothing -> threadDelay 250000
         Left _ -> do
-          hPutStrLn stderr "Mondo could not claim invitation timers."
+          hPutStrLn stderr "Mondo could not claim timers."
           threadDelay 1000000
 
-fireDeadline :: AppConfig -> Timer.TimerRow -> IO (Maybe EventId)
-fireDeadline config timer
+fireDeadline :: AppConfig -> (RemovalId -> IO (Either RemovalFailure Bool)) -> Timer.TimerRow -> IO (Maybe EventId)
+fireDeadline config resumeRemoval timer
+  | timer.processManagerName == retentionTimerPurpose = do
+      target <- runStore config.store (runTransaction (findRetentionTimer timer.timerId))
+      case target of
+        Left _ -> fail "Mondo could not read a response retention target."
+        Right Nothing -> finish False
+        Right (Just (response, stage, deadline)) ->
+          applyResponseRetention config response (Just (stage, deadline)) >>= \case
+            Right accepted -> finish accepted
+            Left _ -> fail "Mondo could not start a due response removal."
+  | timer.processManagerName == removalTimerPurpose = do
+      target <- runStore config.store (runTransaction (findRemovalTimer timer.timerId))
+      case target of
+        Left _ -> fail "Mondo could not read a pending removal timer."
+        Right Nothing -> finish False
+        Right (Just job) ->
+          resumeRemoval job >>= \case
+            Right True -> finish True
+            Right False -> do
+              status <- runStore config.store (runTransaction (readRemoval job))
+              case status of
+                Right (Just report) | Just _ <- report.completedAt -> finish True
+                _ -> fail "The Mondo removal is still pending."
+            Left _ -> fail "Mondo could not resume removal."
   | timer.processManagerName /= timerPurpose = pure Nothing
   | otherwise = do
       target <- runStore config.store (runTransaction (findTimerTarget timer.timerId))

@@ -54,12 +54,13 @@ invitationViewQuery (kind, subject, page) =
           :| [KeyColumn "invitation_id" Desc (invitationIdText . (.invitationId)) textKey]
     base =
       "SELECT invitation.invitation_id, invitation.instrument_id, instrument.title, authority.revision, authority.state, authority.deadline, invitation.issued_at, "
-        <> "CASE WHEN authority.state <> 'issued' THEN authority.updated_at END, reservation.response_id IS NOT NULL, response.state FROM "
+        <> "CASE WHEN authority.state <> 'issued' THEN authority.updated_at END, reservation.invitation_id IS NOT NULL, response.state FROM "
         <> Snippet.sql invitationViewQualifiedTable
         <> " invitation JOIN mondo.invitation_identity authority ON invitation.invitation_id = authority.invitation_id "
         <> "JOIN mondo.instruments instrument ON instrument.instrument_id = invitation.instrument_id "
         <> "LEFT JOIN mondo.response_identity reservation ON reservation.invitation_id = authority.invitation_id "
         <> "LEFT JOIN mondo.response_state response ON response.response_id = reservation.response_id AND response.instrument_id = authority.instrument_id AND response.revision = authority.revision "
+        <> "AND response.retention_due_at>transaction_timestamp() "
         <> "WHERE invitation.subject_kind = "
         <> Snippet.param (subjectKindText kind)
         <> " AND invitation.subject_ref = "

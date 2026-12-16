@@ -73,6 +73,8 @@ routeFor request = case pathInfo request of
   ["instruments", _, "results", "questions", _, "answers"] -> Just (method, "/instruments/{instrumentId}/results/questions/{questionId}/answers")
   ["instruments", _, "responses"] -> Just (method, "/instruments/{instrumentId}/responses")
   ["responses", _] -> Just (method, "/responses/{responseId}")
+  ["operator", "erasures"] -> Just (method, "/operator/erasures")
+  ["operator", "removals", _] -> Just (method, "/operator/removals/{removalId}")
   ["invitations", _, "links"] -> Just (method, "/invitations/{invitationId}/links")
   ["invitations", _, "links", _, "revoke"] -> Just (method, "/invitations/{invitationId}/links/{number}/revoke")
   ["invitations", _, "revoke"] -> Just (method, "/invitations/{invitationId}/revoke")
@@ -85,9 +87,11 @@ routeFor request = case pathInfo request of
   ["my", "invitations", _, "response"] -> Just (method, "/my/invitations/{invitationId}/response")
   ["my", "invitations", _, "response", "answers"] -> Just (method, "/my/invitations/{invitationId}/response/answers")
   ["my", "invitations", _, "response", "submit"] -> Just (method, "/my/invitations/{invitationId}/response/submit")
+  ["my", "invitations", _, "response", "withdraw"] -> Just (method, "/my/invitations/{invitationId}/response/withdraw")
   ["link", "response"] -> Just (method, "/link/response")
   ["link", "response", "answers"] -> Just (method, "/link/response/answers")
   ["link", "response", "submit"] -> Just (method, "/link/response/submit")
+  ["link", "response", "withdraw"] -> Just (method, "/link/response/withdraw")
   _ -> Just (method, "<unmatched>")
   where
     method = case requestMethod request of
