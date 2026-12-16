@@ -23,6 +23,7 @@ import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Admission
 import Mondo.Response.Answer (AnswerProblem)
 import Mondo.Response.Command hiding (ResponseEnded)
+import Mondo.Response.Command qualified as Domain
 import Mondo.Response.Fold
 import Mondo.Response.Identity (ResponseId)
 import Mondo.Response.Path
@@ -111,11 +112,12 @@ saveRespondentAnswers config access expected patch claim = do
                     | otherwise -> pure (Left ReviewedResponseChanged)
                   _ -> pure (Left ResponseDependencyUnavailable)
           decision <- runResponseCommand config command guard
-          pure $ case decision of
-            ResponseAccepted -> Right (expected + 1)
-            ResponseRefused ResponseChanged -> Left ReviewedResponseChanged
-            ResponseGuardRefused problem -> Left problem
-            _ -> Left ResponseDependencyUnavailable
+          case decision of
+            ResponseAccepted -> pure (Right (expected + 1))
+            ResponseRefused ResponseChanged -> pure (Left ReviewedResponseChanged)
+            ResponseRefused Domain.ResponseEnded -> Left <$> responseEnded config access
+            ResponseGuardRefused problem -> pure (Left problem)
+            _ -> pure (Left ResponseDependencyUnavailable)
 
 submitRespondentResponse ::
   AppConfig ->
@@ -160,6 +162,7 @@ submitRespondentResponse config access expected claim =
                 ResponseAccepted -> pure (Right ())
                 ResponseSilent _ -> confirmSubmitted
                 ResponseRefused ResponseChanged -> pure (Left ReviewedResponseChanged)
+                ResponseRefused Domain.ResponseEnded -> Left <$> responseEnded config access
                 ResponseGuardRefused (AdmissionFailed _) -> confirmSubmitted
                 ResponseGuardRefused problem -> pure (Left problem)
                 _ -> pure (Left ResponseDependencyUnavailable)
@@ -169,3 +172,11 @@ submitRespondentResponse config access expected claim =
         Right current | current.record.state == Response.Submitted && current.record.saveCount == expected -> pure (Right ())
         Left problem -> pure (Left problem)
         _ -> pure (Left ReviewedResponseChanged)
+
+responseEnded :: AppConfig -> RespondentAccess -> IO ResponseProblem
+responseEnded config access = do
+  live <- runStore config.store (runTransaction (readerReservation access))
+  pure $ case live of
+    Right (Left refusal) -> AdmissionFailed refusal
+    Right (Right _) -> AdmissionFailed ResponseEnded
+    Left _ -> ResponseDependencyUnavailable

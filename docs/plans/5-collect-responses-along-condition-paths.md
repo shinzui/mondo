@@ -73,16 +73,10 @@ one response and nothing else.
       save count. PostgreSQL verification found one fact with neither answers nor
       path and confirmed an ended invitation expired an unfinished response once.
       Generated conformance passed all 20 Response witnesses.
-- [ ] M5: The routes for subjects and link holders, the `mondo.responses` read model, and the
-      `responses` Hurl suite are complete.
-
-The consent preview displays the invitation's pinned revision and excludes
-questions. The response view and the authorized read, save, and submit routes
-are implemented. `nix develop -c just check` passed on 2026-12-16, including the
-13-request response preview Hurl workflow, mounted HTTP save and receipt replay
-with a core-opened fixture, and an answer-free view rebuild. The public opening route is pending owner review of explicit
-acknowledgement of the displayed revision. The complete response workflow and
-cross-aggregate HTTP races remain acceptance work for this milestone.
+- [x] M5 (2026-12-16): Subject and link routes expose pinned consent, opening, reads,
+      partial saves, and submission. Opening and resuming require acknowledgement.
+      The 33-request Hurl workflow, worker-paused HTTP tests and answer-free view
+      rebuild passed. The isolated PostgreSQL lease was released after the run.
 
 
 ## Surprises & Discoveries
@@ -91,9 +85,17 @@ cross-aggregate HTTP races remain acceptance work for this milestone.
   rechecks authorization and that count before returning the folded document.
   The answer patch has one explicit opaque v1 codec boundary in the generated
   coverage ledger.
+- A save that loses to a concurrent submission can be rejected by the response
+  stream before its relational guard runs. For a terminal rejection, recheck
+  live respondent access and return the resulting ended or unavailable state.
 
 
 ## Decision Log
+
+- Decision (owner-approved, 2026-12-16). Respondents open or resume with the
+  `acknowledgedRevision` displayed before questions in the invitation preview.
+  The guarded opening checks it against the invitation's pinned revision. A
+  missing acknowledgement or mismatch leaves the reservation untouched.
 
 - Decision: Each response is its own event stream with a TypeID of prefix `response`. The
   stream takes no snapshot.
@@ -158,7 +160,21 @@ and submits with current access and the reviewed version. Present consent before
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+The generated conformance suite passed all 20 Response witnesses, with 18
+symbolically verified. The answer patch remains an opaque v1 codec boundary
+covered by concrete validation and branching tests. The final candidate passed
+the build, conformance, migration, PostgreSQL, and OpenAPI checks. The isolated
+HTTP rerun at `.artifacts/http-conformance/run.wh98PD` passed with a disposable
+database, followed by the formatter and strict OKF checks.
+
+The paused-worker tests exercised fifty HTTP opens, participation without an
+invitation event, a branch flip and deliberate blank, atomic patch rejection,
+credential replacement between save preparation and append, and competing saves,
+submissions, invitation ends and instrument close. The worker caught up to
+submitted and expired responses, and the signed submission facts contained
+neither answers nor path. The distinctive test answer was absent from HTTP logs
+and recorded spans. Results and deletion can now build on the durable reservation
+and the response projection.
 
 
 ## Context and Orientation

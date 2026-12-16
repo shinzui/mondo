@@ -153,13 +153,19 @@ verifyResponseReservation config owner instrument = do
       direct = Response.SubjectAccess (Caller respondent Person Nothing False) invitation
       delegated = Response.SubjectAccess (Caller owner Agent (Just respondent) False) invitation
       status = runStore config.store (runTransaction (Response.lookupReservation invitation))
-      open actor = Response.openResponse config actor Response.ViaApi (Response.RunReference Nothing) (const (pure (Right ())))
+      review actor revision = Response.openResponse config actor revision Response.ViaApi (Response.RunReference Nothing) (\_ _ -> pure (Right ()))
+      open actor = review actor (Just 1)
   invited <- runInvitationCommand config (InviteSubject dataToInvite) (pure (Right () :: Either () ()))
   unless (invited == InvitationAccepted) (fail "Response fixture invitation failed.")
   before <- status
   unless (fmap Response.participation before == Right Response.NotStarted) (fail "Invitation already showed participation.")
   rejected <- open delegated
   unless (rejected == Left Response.RespondentInvitationMissing) (fail "A delegated caller impersonated the recipient.")
+  missing <- review direct Nothing
+  mismatch <- review direct (Just 2)
+  untouched <- status
+  unless (missing == Left Response.RevisionAcknowledgementRequired && mismatch == Left Response.ResponseRevisionMismatch && untouched == before) $
+    fail "Opening without the pinned revision changed the reservation."
   completions <- forM ([1 .. 50] :: [Int]) $ \_ -> do
     result <- newEmptyMVar
     _ <- forkFinally (open direct) (putMVar result)
@@ -172,6 +178,8 @@ verifyResponseReservation config owner instrument = do
   unless (counted == Right 1) (fail "A competing response left a stream behind.")
   after <- status
   unless (fmap Response.participation after == Right Response.InProgress) (fail "Response opening did not establish participation.")
+  mismatchOnResume <- review direct (Just 2)
+  unless (mismatchOnResume == Left Response.ResponseRevisionMismatch) (fail "Resume bypassed the pinned revision check.")
 
   lost <- runStore config.store (runTransaction (Tx.sql "DELETE FROM mondo.response_state"))
   either (fail . show) pure lost
@@ -251,8 +259,8 @@ verifyUnfinishedExpiry config respondent owner instrument = do
   now <- getCurrentTime
   let payload = InviteSubjectData invitation instrument 1 Attributed False other Person (invitationDeadline Nothing) owner command now
       direct = Response.SubjectAccess (Caller other Person Nothing False) invitation
-      claim = const (pure (Right ()))
-      open = Response.openResponse config direct Response.ViaApi (Response.RunReference Nothing) claim
+      claim _ _ = pure (Right ())
+      open = Response.openResponse config direct (Just 1) Response.ViaApi (Response.RunReference Nothing) claim
   unless (other /= respondent) (fail "Expiry needs a separate subject.")
   _ <- runInvitationCommand config (InviteSubject payload) (pure (Right () :: Either () ()))
   open >>= \case

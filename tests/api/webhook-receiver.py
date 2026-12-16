@@ -23,6 +23,7 @@ optional_fields = {
     "invitation.issued": {"deadline", "subject"},
     "invitation.revoked": {"deadline", "subject"},
     "invitation.expired": {"deadline", "subject"},
+    "response.submitted": {"subject"},
 }
 
 

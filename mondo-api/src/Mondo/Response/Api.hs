@@ -1,6 +1,7 @@
 module Mondo.Response.Api
   ( ResponseApi (..),
     SubjectResponseApi (..),
+    OpenResponseRequest (..),
     SaveResponseRequest (..),
     SubmitResponseRequest (..),
     RespondentResponse (..),
@@ -52,6 +53,14 @@ data RespondentResponse = RespondentResponse
   deriving stock (Eq, Generic)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
 
+data OpenResponseRequest = OpenResponseRequest
+  { acknowledgedRevision :: !(Maybe Natural),
+    collectionMode :: !(Maybe Text),
+    runReference :: !(Maybe Text)
+  }
+  deriving stock (Eq, Generic)
+  deriving anyclass (FromJSON, ToJSON, ToSchema)
+
 data SaveResponseRequest = SaveResponseRequest
   { expectedSaveCount :: !Natural,
     answers :: ![JsonObject]
@@ -70,6 +79,7 @@ type IdempotencyKey = Header "Idempotency-Key" Text
 
 data ResponseApi mode = ResponseApi
   { readResponse :: mode :- ResponseResult 'GET,
+    openResponse :: mode :- IdempotencyKey :> ReqBody '[JSON] OpenResponseRequest :> ResponseResult 'POST,
     saveResponse :: mode :- "answers" :> IdempotencyKey :> ReqBody '[JSON] SaveResponseRequest :> ResponseResult 'PUT,
     submitResponse :: mode :- "submit" :> IdempotencyKey :> ReqBody '[JSON] SubmitResponseRequest :> ResponseResult 'POST
   }

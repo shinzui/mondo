@@ -137,6 +137,11 @@ MONDO_INVITATION_FIXTURE="$out/invitation-page-ids" "$MONDO_CLIENT_TEST_BIN"
   --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN
 "${workbench[@]}" test suite responses --allow-mutating --variable base_url="$MONDO_BASE_URL" \
   --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN
+python3 tests/api/response-acceptance.py prepare "$scratch"
+stop_worker
+python3 tests/api/response-acceptance.py paused "$scratch"
+start_worker
+python3 tests/api/response-acceptance.py replayed "$scratch" "$out"
 stop_worker
 stop_server
 python3 - "$out" <<'PY'
@@ -164,6 +169,7 @@ span_id = worker[match + 20 : match + 28]
 assert span_id in server and span_id != bytes(8)
 for value in ("Workshop", "Recruiting", "hidden-marker", "noncanonical", "/unknown"):
     assert value.encode() not in server + worker
+assert b"mondo-response-answer-redaction-69ac342f" not in server + worker + "\n".join(probe).encode()
 for name in ("MONDO_OWNER_TOKEN", "MONDO_OTHER_TOKEN", "MONDO_RECEIPT_FINGERPRINT_KEY", "MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS"):
     assert os.environ[name].encode() not in server + worker + "\n".join(probe).encode()
 PY

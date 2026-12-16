@@ -5,12 +5,14 @@ import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Transaction (runTransaction)
 import Mondo.App.Config (AppConfig (..))
 import Mondo.Instrument.Command (mintCommandId)
+import Mondo.Invitation.Command (CommandId)
 import Mondo.Invitation.Persistence qualified as Invitation
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Admission
 import Mondo.Response.Command
 import Mondo.Response.Identity
 import Mondo.Response.Reservation
+import Numeric.Natural (Natural)
 
 data OpenDecision = Opened !ResponseId | AlreadyOpen !ResponseId
   deriving stock (Eq, Show)
@@ -21,12 +23,13 @@ data OpenGuard = OpenDenied !ResponseAdmission | OpenWon !ResponseId
 openResponse ::
   AppConfig ->
   RespondentAccess ->
+  Maybe Natural ->
   CollectionMode ->
   RunReference ->
-  (ResponseId -> Tx.Transaction (Either ResponseAdmission ())) ->
+  (CommandId -> ResponseId -> Tx.Transaction (Either ResponseAdmission ())) ->
   IO (Either ResponseAdmission OpenDecision)
-openResponse config access mode runReference claim = do
-  prepared <- runStore config.store (runTransaction (writeReservation access))
+openResponse config access acknowledgedRevision mode runReference claim = do
+  prepared <- runStore config.store (runTransaction reviewedReservation)
   case prepared of
     Right (Right _) | kind == AgentRespondent && runReference.value == Nothing -> pure (Left RunReferenceRequired)
     Right (Right (_, Reserved record)) -> pure (Right (AlreadyOpen record.responseId))
@@ -35,6 +38,16 @@ openResponse config access mode runReference claim = do
     _ -> pure (Left ResponseAdmissionUnavailable)
   where
     (kind, subject) = respondentDetails access
+
+    reviewedReservation = do
+      live <- writeReservation access
+      pure $ do
+        current@(invitation, _) <- live
+        case acknowledgedRevision of
+          Nothing -> Left RevisionAcknowledgementRequired
+          Just revision
+            | revision == invitation.revisionNumber -> Right current
+            | otherwise -> Left ResponseRevisionMismatch
 
     append invitation = do
       minted <- mintResponseId
@@ -55,13 +68,13 @@ openResponse config access mode runReference claim = do
                   commandId
                   at
               guard = do
-                live <- writeReservation access
+                live <- reviewedReservation
                 case live of
                   Left refusal -> pure (Left (OpenDenied refusal))
                   Right (_, Reserved record) -> pure (Left (OpenWon record.responseId))
                   Right (actual, Unreserved)
                     | actual.instrumentId == invitation.instrumentId && actual.revisionNumber == invitation.revisionNumber -> do
-                        accepted <- claim response
+                        accepted <- claim commandId response
                         case accepted of
                           Left refusal -> pure (Left (OpenDenied refusal))
                           Right () -> do

@@ -296,6 +296,11 @@ they were.
   their order, and not by their times (section 17.3).
 - An instrument has a minimum group size. A count or a breakdown for a smaller group is
   withheld from results, from a program's read, and from published facts.
+- In the invited service, the minimum defaults to 1. Attributed owners can read individual
+  submitted responses. A disclosed group may show its true zero counts. Withhold breakdowns
+  containing small nonzero cells and any totals that could reveal them.
+- Voluntary progress identifies submitters and reports everyone else in one count, subject
+  to the same suppression rule.
 - An instrument states whether free-text answers may be quoted to a reader of results under
   the confidential and anonymous policies. Wording can identify its author.
 - A public instrument whose questions ask for contact details is attributed, because the
@@ -385,7 +390,9 @@ budget is spent.
 ## 13. Consent, retention, and erasure
 
 - A revision carries the consent text. A response is tied to its revision, so it records the
-  text the respondent saw.
+  text the respondent saw. The invitation preview displays the pinned revision and its consent
+  text before questions. Opening or resuming through that invitation requires the respondent
+  to send the displayed revision in `acknowledgedRevision`.
 - An instrument states a retention period. A response past it is removed, not hidden.
 - When the deployment tells Mondo that a person was erased, Mondo removes that person's
   responses. No later read or replay brings them back.
@@ -501,6 +508,11 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
     1,000 subjects per issuance request, and a 1 MiB HTTP request body. Accepted
     receipts have a configurable retry window of 24 hours by default. Approved on
     2026-12-16.
+15. **Revision acknowledgement.** The invited service requires an explicit acknowledgement of
+    the invitation's pinned revision before opening or resuming a response. Approved on
+    2026-12-16.
+16. **Results disclosure.** The invited service applies the minimum group size and small-cell
+    suppression rules in section 9. Approved on 2026-12-16.
 
 ## 17. Implementation shape
 

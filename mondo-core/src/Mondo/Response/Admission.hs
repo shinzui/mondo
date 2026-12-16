@@ -31,7 +31,9 @@ data ResponseAdmission
   | ResponseEnded
   | ResponseAdmissionUnavailable
   | RunReferenceRequired
+  | RevisionAcknowledgementRequired
   | ResponseRevisionMismatch
+  | OpenReceiptConflict
   deriving stock (Eq, Show)
 
 accessInvitation :: RespondentAccess -> InvitationId

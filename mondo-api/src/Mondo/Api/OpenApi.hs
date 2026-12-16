@@ -57,11 +57,16 @@ openApi =
     & paths . ix "/link/decline" . post . traverse . operationId ?~ "declineLink"
     & paths . ix "/my/invitations/{invitationId}" . get . traverse . operationId ?~ "previewMyInvitation"
     & paths . ix "/my/invitations/{invitationId}/response" . get . traverse . operationId ?~ "readMyResponse"
+    & paths . ix "/my/invitations/{invitationId}/response" . post . traverse . operationId ?~ "openMyResponse"
+    & paths . ix "/my/invitations/{invitationId}/response" . post . traverse . description ?~ "Open or resume a response by acknowledging the revision displayed in the invitation preview. Agent callers must supply a run reference."
     & paths . ix "/my/invitations/{invitationId}/response/answers" . put . traverse . operationId ?~ "saveMyAnswers"
     & paths . ix "/my/invitations/{invitationId}/response/submit" . post . traverse . operationId ?~ "submitMyResponse"
     & paths . ix "/link/response" . get . traverse . operationId ?~ "readLinkResponse"
+    & paths . ix "/link/response" . post . traverse . operationId ?~ "openLinkResponse"
+    & paths . ix "/link/response" . post . traverse . description ?~ "Open or resume a response by acknowledging the revision displayed in the invitation preview."
     & paths . ix "/link/response/answers" . put . traverse . operationId ?~ "saveLinkAnswers"
     & paths . ix "/link/response/submit" . post . traverse . operationId ?~ "submitLinkResponse"
+    & components . schemas . ix "OpenResponseRequest" . required .~ ["acknowledgedRevision"]
     -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
     -- derived property without copying the library contract or its schema.
     -- mori://shinzui/openapi-hs/packages/openapi-hs

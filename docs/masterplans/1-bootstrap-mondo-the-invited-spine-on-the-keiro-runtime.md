@@ -227,7 +227,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Complete |
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Complete |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Complete |
-| 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | In Progress |
+| 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Complete |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Not Started |
 | 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Not Started |
 
@@ -460,10 +460,10 @@ EP-4 passed `just check` on 2026-12-16. Its evidence includes resumable
 audiences, one-time link delivery, generation checks, opaque durable timers,
 close expiry and signed facts. The Invitation authority rebuild preserved the
 credential and published no second fact.
-EP-5 is in progress. Its answer and branching checks, durable reservation,
-save history, submission and expiry passed the domain and PostgreSQL tests.
-The remaining EP-5 policy gate is owner review of acknowledgement of the
-displayed revision when opening a response.
+EP-5 passed on 2026-12-16. Its evidence includes pinned-revision acknowledgement,
+concurrent opening, validated branching, response reads and writes, concurrent
+eligibility changes, expiry, signed facts and answer redaction in telemetry.
+The owner also approved EP-6's minimum group size and voluntary disclosure rules.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
@@ -610,13 +610,9 @@ These findings from research on 2026-12-16 affect more than one child plan.
   period, and the instrument's deadline is a default for invitations and closes nothing.
   Date: 2026-12-16
 
-- Decision: Child plans record further provisional readings of the specification, for the
-  owner to confirm or overturn before the plan that holds each one starts.
-  EP-6: the
-  minimum group size governs aggregates and the read for a program, and on a voluntary
-  instrument everyone who has not submitted is one count. EP-7: the retention period runs
-  from submission or expiry, or from opening while a response is in progress, and erasing a
-  person leaves instruments they own untouched.
+- Decision (provisional for EP-7): The retention period runs from submission or
+  expiry, or from opening while a response is in progress. Erasing a person
+  leaves instruments they own untouched. Review before implementation.
 
   Rationale: Each affects observable behavior before the specification settles it.
   Date: 2026-12-16
@@ -635,9 +631,20 @@ These findings from research on 2026-12-16 affect more than one child plan.
   invitation to avoid disclosing whether it remains outstanding.
   Date: 2026-12-16
 
-- Also provisional after review are explicit acknowledgement of the displayed revision,
-  suppression of small nonzero cells and the bounded delivery attempt for a withdrawal
-  during a webhook outage. Review each with the owner before its implementing milestone.
+- Decision (owner-approved for EP-5): Opening or resuming a response requires the
+  revision displayed in the invitation preview. Compare it to the invitation's
+  pinned revision before creating a response or exposing questions.
+  Date: 2026-12-16
+
+- Decision (owner-approved for EP-6): The minimum group size defaults to 1 and
+  governs aggregates and program reads. Attributed owners retain access to
+  individual responses. Voluntary progress identifies submitters and groups
+  everyone else into one count. Withhold small nonzero cells and totals that
+  would disclose them, and show true zeros when the group can be disclosed.
+  Date: 2026-12-16
+
+- The bounded delivery attempt for a withdrawal during a webhook outage remains
+  provisional. Review it with the owner before its implementing milestone.
   A receiver that never recovers creates a choice between keeping a pending delivery
   indefinitely and discarding it to honor removal.
   Date: 2026-12-16

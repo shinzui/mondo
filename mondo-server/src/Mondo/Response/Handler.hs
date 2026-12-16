@@ -36,7 +36,8 @@ import Mondo.Response.Answer (AnswerProblem (..))
 import Mondo.Response.Api qualified as Api
 import Mondo.Response.Authoring
 import Mondo.Response.Fold (ResponseHistory (..))
-import Mondo.Response.Identity (ResponseId, responseIdText)
+import Mondo.Response.Identity (CollectionMode (ViaApi), ResponseId, RunReference (..), collectionModeText, parseCollectionMode, parseRunReference, responseIdText)
+import Mondo.Response.Opening qualified as Opening
 import Mondo.Response.Participation (participationText)
 import Mondo.Response.Path qualified as Path
 import Mondo.Response.Preview
@@ -101,6 +102,17 @@ responseHandlers :: InvitationRuntime -> IO (Either Problem.ProblemCode Responde
 responseHandlers runtime getAccess =
   Api.ResponseApi
     { readResponse = withAccess render,
+      openResponse = \rawKey request ->
+        withAccess $ \access ->
+          case (rawKey >>= parseRequestKey, maybe (Just ViaApi) parseCollectionMode request.collectionMode, parseRunReference request.runReference) of
+            (Just key, Just mode, Just runReference) ->
+              let values = [maybe "" (Text.pack . show) request.acknowledgedRevision, collectionModeText mode, maybe "" id runReference.value]
+               in mutate access key "open-response" values $ \claim ->
+                    let claimOpen command response =
+                          either (const (Left OpenReceiptConflict)) Right <$> claim command response
+                     in fmap (either (Left . AdmissionFailed) Right) $
+                          Opening.openResponse runtime.config access request.acknowledgedRevision mode runReference claimOpen
+            _ -> pure (Problem.resultFor Problem.InvalidRequest),
       saveResponse = \rawKey request ->
         withAccess $ \access ->
           case (rawKey >>= parseRequestKey, fromJSON (toJSON (map (.value) request.answers))) of
@@ -216,7 +228,9 @@ admissionFailure = \case
   ResponseEnded -> Problem.ResponseEnded
   ResponseAdmissionUnavailable -> Problem.DependencyUnavailable
   RunReferenceRequired -> Problem.RunReferenceRequired
-  ResponseRevisionMismatch -> Problem.RevisionConflict
+  RevisionAcknowledgementRequired -> Problem.RevisionAcknowledgementRequired
+  ResponseRevisionMismatch -> Problem.ResponseRevisionMismatch
+  OpenReceiptConflict -> Problem.RequestKeyConflict
 
 refusedSubjectResponse :: Problem.ProblemCode -> Api.SubjectResponseApi (AsServerT Handler)
 refusedSubjectResponse reason =
@@ -226,6 +240,7 @@ refusedResponse :: Problem.ProblemCode -> Api.ResponseApi (AsServerT Handler)
 refusedResponse reason =
   Api.ResponseApi
     { readResponse = pure (Problem.resultFor reason),
+      openResponse = \_ _ -> pure (Problem.resultFor reason),
       saveResponse = \_ _ -> pure (Problem.resultFor reason),
       submitResponse = \_ _ -> pure (Problem.resultFor reason)
     }

@@ -96,6 +96,8 @@ data ProblemCode
   | ResponseNotFound
   | ResponseEnded
   | ResponseChanged
+  | RevisionAcknowledgementRequired
+  | ResponseRevisionMismatch
   | AnswerInvalid
   | ResponseIncomplete
   | RunReferenceRequired
@@ -143,6 +145,8 @@ problemFor value =
       ResponseNotFound -> ("response_not_found", 404, "Response unavailable", "No response is available to this caller.", False)
       ResponseEnded -> ("response_ended", 409, "Response ended", "This response is no longer in progress.", False)
       ResponseChanged -> ("response_changed", 409, "Response changed", "Read the current response before retrying the change.", False)
+      RevisionAcknowledgementRequired -> ("revision_acknowledgement_required", 422, "Acknowledge the invitation revision", "Send the revision shown in the invitation preview.", False)
+      ResponseRevisionMismatch -> ("response_revision_mismatch", 409, "Invitation revision mismatch", "Review the invitation preview and acknowledge its revision.", False)
       AnswerInvalid -> ("answer_invalid", 422, "Answer invalid", "Resolve the reported answer problems.", False)
       ResponseIncomplete -> ("response_incomplete", 422, "Response incomplete", "Answer every required question on the current path.", False)
       RunReferenceRequired -> ("run_reference_required", 422, "Run reference required", "Provide the agent's run reference.", False)
