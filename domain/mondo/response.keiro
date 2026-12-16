@@ -19,8 +19,17 @@ mapped structural value RunReference {
   wire Optional Text
 }
 
+mapped opaque AnswerPatch {
+  haskell package=mondo-core module=Mondo.Response.Path type=AnswerPatch
+  codec = "mondo.answer-patch.json"
+  version = "1"
+  fixtures = "Mondo.Response.Fixtures.answerPatchFixtures"
+}
+
 enum ResponseRejection {
   InvalidResponseRevision=invalid-response-revision
+  ResponseNotFound=response-not-found
+  ResponseChanged=response-changed
 }
 
 enum ResponseNoOp {
@@ -40,6 +49,11 @@ aggregate Response
   }
   event ResponseOpened = fields(OpenResponse)
 
+  command SaveAnswers {
+    responseId:ResponseId answerPatch as "patch":AnswerPatch expectedSaveCount:Natural commandId:CommandId changedAt:Time
+  }
+  event AnswersSaved = fields(SaveAnswers)
+
   Missing -- OpenResponse -->
     guard cmd.revisionNumber > 0
     outcome accepted
@@ -55,8 +69,29 @@ aggregate Response
     outcome no-op ResponseNoOp.ResponseUnchanged
     goto InProgress
 
+  Missing -- SaveAnswers -->
+    outcome rejected ResponseRejection.ResponseNotFound
+    goto Missing
+
+  InProgress -- SaveAnswers -->
+    guard cmd.expectedSaveCount == reg.saveCount
+    outcome accepted
+    write saveCount := reg.saveCount + 1
+    emit AnswersSaved
+    goto InProgress
+
+  InProgress -- SaveAnswers -->
+    guard cmd.expectedSaveCount != reg.saveCount
+    outcome rejected ResponseRejection.ResponseChanged
+    goto InProgress
+
   wire kind=ctorName fields=camelCase schemaVersion=1
 
 operation OpenResponse
+  command on Response
+    stream from responseId via responseStream
+
+
+operation SaveAnswers
   command on Response
     stream from responseId via responseStream

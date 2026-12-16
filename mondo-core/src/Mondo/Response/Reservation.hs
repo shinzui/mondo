@@ -17,7 +17,7 @@ import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Mondo.Generated.Nominals (InvitationId, invitationIdText)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
-import Mondo.Response.Generated.Domain (ResponseEvent (..), ResponseOpenedData (..))
+import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseOpenedData (..))
 import Mondo.Response.Identity
 import Numeric.Natural (Natural)
 
@@ -93,6 +93,16 @@ applyResponseState (ResponseOpened event) =
           )
           Decode.noResult
     _ -> Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Invalid stored Response identifiers'; END $$"
+applyResponseState (AnswersSaved event) = do
+  rows <-
+    Tx.statement event $
+      preparable
+        "UPDATE mondo.response_state SET save_count=save_count+1 WHERE response_id=$1 AND state='in_progress' AND save_count=$2"
+        (((responseIdText . (.responseId)) >$< textParam) <> ((fromIntegral . (.expectedSaveCount)) >$< Encode.param (Encode.nonNullable Encode.int8)))
+        Decode.rowsAffected
+  if rows == 1
+    then pure ()
+    else Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Response authority did not apply a save'; END $$"
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)

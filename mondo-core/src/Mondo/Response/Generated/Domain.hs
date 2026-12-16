@@ -9,6 +9,7 @@ import Mondo.Generated.Nominals (CollectionMode (..), CommandId, IdentityPolicy 
 import Data.Time.Clock (UTCTime)
 import Numeric.Natural (Natural)
 import Mondo.Response.Identity (ResponseSubject, RunReference)
+import Mondo.Response.Path (AnswerPatch)
 import Keiki.Generics.TH (deriveAggregateCtorsAll, deriveWireCtorsAll)
 
 data ResponseVertex = ResponseMissing | ResponseInProgress
@@ -28,7 +29,17 @@ data OpenResponseData = OpenResponseData
   }
   deriving stock (Generic, Eq, Show)
 
+data SaveAnswersData = SaveAnswersData
+  { responseId :: !ResponseId
+  , answerPatch :: !AnswerPatch
+  , expectedSaveCount :: !Natural
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseCommand = OpenResponse !OpenResponseData
+  | SaveAnswers !SaveAnswersData
   deriving stock (Generic, Eq, Show)
 
 data ResponseOpenedData = ResponseOpenedData
@@ -45,7 +56,17 @@ data ResponseOpenedData = ResponseOpenedData
   }
   deriving stock (Generic, Eq, Show)
 
+data AnswersSavedData = AnswersSavedData
+  { responseId :: !ResponseId
+  , answerPatch :: !AnswerPatch
+  , expectedSaveCount :: !Natural
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseEvent = ResponseOpened !ResponseOpenedData
+  | AnswersSaved !AnswersSavedData
   deriving stock (Generic, Eq, Show)
 
 type ResponseRegs =

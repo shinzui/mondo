@@ -161,6 +161,42 @@ behaviorRequirements =
       , target = Just ResponseInProgress
       , eventKinds = ["ResponseOpened"]
       }
+  , -- ResponseInProgress x SaveAnswers: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-6a5bcb05dbf26afa"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseInProgress
+      , commandName = "SaveAnswers"
+      , expectedEdge = (Just (K.EdgeRef ResponseInProgress 2))
+      , target = Just ResponseInProgress
+      , eventKinds = []
+      }
+  , -- ResponseMissing x SaveAnswers: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-afda34071ac8c98d"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseMissing
+      , commandName = "SaveAnswers"
+      , expectedEdge = (Just (K.EdgeRef ResponseMissing 2))
+      , target = Just ResponseMissing
+      , eventKinds = []
+      }
+  , -- ResponseInProgress x SaveAnswers: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-b71dd65b58bdd000"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseInProgress
+      , commandName = "SaveAnswers"
+      , expectedEdge = (Just (K.EdgeRef ResponseInProgress 1))
+      , target = Just ResponseInProgress
+      , eventKinds = ["AnswersSaved"]
+      }
   , -- ResponseMissing x OpenResponse: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-df91390d1afe7fed"
@@ -380,6 +416,7 @@ decodeEvents = traverse (\event -> parseResponseEvent (Codec.eventType responseC
 commandKind :: ResponseCommand -> Text
 commandKind command = case command of
   OpenResponse _ -> "OpenResponse"
+  SaveAnswers _ -> "SaveAnswers"
 
 eventKind :: ResponseEvent -> Text
 eventKind event = case Codec.eventType responseCodec event of Codec.EventType tag -> tag

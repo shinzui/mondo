@@ -49,7 +49,10 @@ expectedServiceConformanceFacts =
     ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponseSubject/Response event ResponseOpened .subject : ResponseSubject", responseConsequences <> responseAuthorityTarget),
     ("mapped-surface/aggregate-command/Response/RunReference/Response command OpenResponse .runReference : RunReference", responseConsequences),
     ("mapped-surface/private-event-payload/Response/RunReference/Response event ResponseOpened .runReference : RunReference", responseConsequences),
-    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/RunReference/Response event ResponseOpened .runReference : RunReference", responseConsequences <> responseAuthorityTarget)
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/RunReference/Response event ResponseOpened .runReference : RunReference", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/aggregate-command/Response/AnswerPatch/Response command SaveAnswers .answerPatch : AnswerPatch", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/AnswerPatch/Response event AnswersSaved .answerPatch : AnswerPatch", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/AnswerPatch/Response event AnswersSaved .answerPatch : AnswerPatch", responseConsequences <> responseAuthorityTarget)
   ]
 
 mappedConsequences :: String

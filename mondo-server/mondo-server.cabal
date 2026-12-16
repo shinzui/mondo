@@ -112,6 +112,7 @@ test-suite mondo-server-authoring-replay
   ghc-options: -threaded
   build-depends:
     base,
+    containers,
     hasql,
     hasql-transaction,
     keiro,

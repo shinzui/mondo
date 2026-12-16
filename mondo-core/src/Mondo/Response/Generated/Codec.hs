@@ -23,7 +23,7 @@ import qualified Data.Text as T
 import Keiro.Codec.Structural (bindingFromShape, bindingToShape)
 import Keiro.Codec (Codec (..), EventType (..))
 
-
+import Mondo.Response.Path ()
 import Mondo.Generated.Structural.NominalLeaves (encodeSubjectRefLeaf, parseSubjectRefLeaf)
 import Mondo.Bindings qualified as Bindings
 import Mondo.Generated.Structural.Shape.ResponseSubject qualified as ShapeResponseSubject
@@ -82,7 +82,7 @@ parseRunReferenceShape :: Value -> Parser ShapeRunReference.RunReferenceShape
 parseRunReferenceShape = \value0 -> case value0 of Null -> pure Nothing; other0 -> Just <$> (parseJSON) other0
 
 responseEventTypes :: NonEmpty EventType
-responseEventTypes = EventType "ResponseOpened" :| []
+responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved"]
 
 responseCodec :: Codec ResponseEvent
 responseCodec =
@@ -90,6 +90,7 @@ responseCodec =
     { eventTypes = responseEventTypes
     , eventType = \case
         ResponseOpened{} -> EventType "ResponseOpened"
+        AnswersSaved{} -> EventType "AnswersSaved"
     , schemaVersion = 1
     , encode = encodeResponseEvent
     , decode = parseResponseEvent
@@ -112,6 +113,15 @@ encodeResponseEvent = \case
       , "commandId" .= commandIdText payload.commandId
       , "openedAt" .= payload.openedAt
       ]
+  AnswersSaved payload ->
+    object
+      [ "kind" .= ("AnswersSaved" :: Text)
+      , "responseId" .= responseIdText payload.responseId
+      , "patch" .= toJSON payload.answerPatch
+      , "expectedSaveCount" .= payload.expectedSaveCount
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
 
 parseResponseEvent :: EventType -> Value -> Either Text ResponseEvent
 parseResponseEvent (EventType tag) = mapLeftText . parseEither (withObject "ResponseEvent" go)
@@ -131,6 +141,15 @@ parseResponseEvent (EventType tag) = mapLeftText . parseEither (withObject "Resp
                     <*> parseOptionalField (parseRunReferenceMapped Null) parseRunReferenceMapped o "runReference"
                     <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
                     <*> o .: "openedAt"
+                )
+        "AnswersSaved" ->
+          AnswersSaved
+            <$> ( AnswersSavedData
+                    <$> (unsafeResponseIdFromLegacyText <$> o .: "responseId")
+                    <*> o .: "patch"
+                    <*> o .: "expectedSaveCount"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
                 )
         _ -> fail ("unknown event type " <> show tag <> "; expected one of: " <> renderExpectedEventTypes responseEventTypes)
 

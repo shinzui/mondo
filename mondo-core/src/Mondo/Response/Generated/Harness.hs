@@ -17,6 +17,7 @@ import Keiro.Codec.Structural (FixtureCases (..))
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..), picosecondsToDiffTime)
 import Mondo.Bindings qualified as Bindings
+import Mondo.Response.Fixtures qualified as Fixtures
 
 -- | (label, passed). A driver runs these and exits non-zero on any False,
 -- naming the failing assertion. Filling a hole wrongly turns a specific
@@ -26,7 +27,9 @@ harnessAssertions =
   [ ("validateTransducer is empty", null (validateTransducer defaultValidationOptions responseTransducer))
   -- clock-free: spec samples no wall clock (verified at scaffold time)
   , ("golden round-trip: ResponseOpened", roundTrips sampleEventResponseOpened)
+  , ("golden round-trip: AnswersSaved", roundTrips sampleEventAnswersSaved)
   , ("accepts OpenResponse from ResponseMissing", acceptOpenResponse)
+  , ("accepts SaveAnswers from ResponseMissing", acceptSaveAnswers)
   ]
   ++ mappedConformanceAssertions
   ++ forwardReplayOpenResponse
@@ -58,6 +61,9 @@ sampleTime = UTCTime (fromGregorian 2026 1 2) (picosecondsToDiffTime 11045123456
 sampleEventResponseOpened :: ResponseEvent
 sampleEventResponseOpened = ResponseOpened (ResponseOpenedData sampleResponseId sampleInstrumentId 0 Attributed PersonRespondent (snd (NonEmpty.head (fixtureCases Bindings.responseSubjectFixtures))) ViaForm (snd (NonEmpty.head (fixtureCases Bindings.runReferenceFixtures))) sampleCommandId sampleTime)
 
+sampleEventAnswersSaved :: ResponseEvent
+sampleEventAnswersSaved = AnswersSaved (AnswersSavedData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) 0 sampleCommandId sampleTime)
+
 -- Several guarded transitions leave ResponseMissing for this command; the probe
 -- passes when one of them fires on its own sample and reaches its target.
 acceptOpenResponse :: Bool
@@ -71,6 +77,12 @@ acceptOpenResponse =
       case step responseTransducer (ResponseMissing, initialResponseRegs) command of
         Just (v, _, _) -> v == target
         Nothing -> False
+
+acceptSaveAnswers :: Bool
+acceptSaveAnswers =
+  case step responseTransducer (ResponseMissing, initialResponseRegs) (SaveAnswers (SaveAnswersData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) 0 sampleCommandId sampleTime)) of
+    Just (v, _, _) -> v == ResponseMissing
+    Nothing -> False
 
 -- forward/replay equality (plan 147): cross the persisted codec boundary,
 -- replay the emitted chain, and compare the final vertex and every register.
@@ -97,6 +109,7 @@ mappedConformanceAssertions =
   concat
     [ responseOpenedSubjectAssertions
     , responseOpenedRunReferenceAssertions
+    , answersSavedAnswerPatchAssertions
     , structuralWirePolicyAssertions
     ]
 
@@ -110,6 +123,12 @@ responseOpenedRunReferenceAssertions :: [(String, Bool)]
 responseOpenedRunReferenceAssertions =
   [ ("mapped codec round-trip: ResponseOpened/runReference/" <> T.unpack label, roundTrips (ResponseOpened (ResponseOpenedData sampleResponseId sampleInstrumentId 0 Attributed PersonRespondent (snd (NonEmpty.head (fixtureCases Bindings.responseSubjectFixtures))) ViaForm mappedValue sampleCommandId sampleTime)))
   | (label, mappedValue) <- NonEmpty.toList (fixtureCases Bindings.runReferenceFixtures)
+  ]
+
+answersSavedAnswerPatchAssertions :: [(String, Bool)]
+answersSavedAnswerPatchAssertions =
+  [ ("mapped codec round-trip: AnswersSaved/answerPatch/" <> T.unpack label, roundTrips (AnswersSaved (AnswersSavedData sampleResponseId mappedValue 0 sampleCommandId sampleTime)))
+  | (label, mappedValue) <- NonEmpty.toList (fixtureCases Fixtures.answerPatchFixtures)
   ]
 
 structuralWirePolicyAssertions :: [(String, Bool)]

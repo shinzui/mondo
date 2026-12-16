@@ -198,7 +198,7 @@ responseNoOpText :: ResponseNoOp -> Text
 responseNoOpText = \case
   ResponseUnchanged -> "response-unchanged"
 
-data ResponseRejection = InvalidResponseRevision
+data ResponseRejection = InvalidResponseRevision | ResponseNotFound | ResponseChanged
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
   deriving anyclass (ToJSON, FromJSON)
 
@@ -207,6 +207,8 @@ instance CanonicalTypeName ResponseRejection
 responseRejectionText :: ResponseRejection -> Text
 responseRejectionText = \case
   InvalidResponseRevision -> "invalid-response-revision"
+  ResponseNotFound -> "response-not-found"
+  ResponseChanged -> "response-changed"
 
 data SubjectKind = Person | Agent
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)

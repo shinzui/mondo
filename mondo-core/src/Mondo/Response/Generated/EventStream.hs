@@ -74,10 +74,12 @@ responseSilentDecision (SilentCommandContext _ registers command (EdgeRef edgeSo
     ResponseMissing ->
       case edgeIndex of
         1 -> SilentRejected (K.evalTerm (K.lit InvalidResponseRevision) registers command)
+        2 -> SilentRejected (K.evalTerm (K.lit ResponseNotFound) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
     ResponseInProgress ->
       case edgeIndex of
         0 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
+        2 -> SilentRejected (K.evalTerm (K.lit ResponseChanged) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
  where
   outcomeInvariant source index =

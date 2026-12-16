@@ -95,5 +95,7 @@ consumer-modules:
     Mondo.Instrument.Schedule
     Mondo.Instrument.Title
     Mondo.Invitation.Types
+    Mondo.Response.Fixtures
     Mondo.Response.Identity
+    Mondo.Response.Path
     Mondo.Subject

@@ -3,6 +3,7 @@ module Main (main) where
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (throwIO)
 import Control.Monad (forM, unless)
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, getCurrentTime)
 import Hasql.Decoders qualified as Decode
@@ -31,9 +32,13 @@ import Mondo.Invitation.Types (RecipientReference (..), invitationDeadline)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Admission qualified as Response
+import Mondo.Response.Answer qualified as Response
+import Mondo.Response.Authoring qualified as Response
+import Mondo.Response.Fold qualified as Response
 import Mondo.Response.Identity qualified as Response
 import Mondo.Response.Opening qualified as Response
 import Mondo.Response.Participation qualified as Response
+import Mondo.Response.Path qualified as Response
 import Mondo.Response.Reservation qualified as Response (lookupReservation)
 import Mondo.Subject (Caller (..), SubjectKind (..), SubjectRef, parseSubjectRef)
 import System.Environment (setEnv)
@@ -177,11 +182,31 @@ verifyResponseReservation config owner instrument = do
     _ -> fail "Response authority rebuild failed."
   recovered <- open direct
   unless (recovered == Right (Response.AlreadyOpen response)) (fail "Replay lost the existing reservation.")
+  verifyResponseSaves config direct
   where
     matches identifier = \case
       Right (Response.Opened actual) -> actual == identifier
       Right (Response.AlreadyOpen actual) -> actual == identifier
       _ -> False
+
+verifyResponseSaves :: AppConfig -> Response.RespondentAccess -> IO ()
+verifyResponseSaves config direct = do
+  question <- either (fail . Text.unpack) pure (parseQuestionId "question_01h455vb4pex5vsknk084sn021")
+  let patch value = Response.AnswerPatch [Response.PatchEntry question (Response.Enter value)]
+      save count value = Response.saveRespondentAnswers config direct count (patch value) (const (pure (Right ())))
+      readAnswers = fmap (\document -> (document.history.saveCount, Response.visibleAnswers document.history.answers)) <$> Response.readRespondentDocument config direct
+  invalid <- save 0 (Response.ScaleAnswer 14)
+  case invalid of
+    Left (Response.AnswerValidationFailed _) -> pure ()
+    _ -> fail "A response saved an invalid answer."
+  empty <- readAnswers
+  unless (empty == Right (0, Map.empty)) (fail "An invalid save changed the response.")
+  accepted <- save 0 (Response.BooleanAnswer True)
+  unless (accepted == Right 1) (fail "A valid response answer was not saved.")
+  loaded <- readAnswers
+  unless (loaded == Right (1, Map.singleton question (Response.BooleanAnswer True))) (fail "The persisted answer did not fold correctly.")
+  stale <- save 0 (Response.BooleanAnswer False)
+  unless (stale == Left Response.ReviewedResponseChanged) (fail "A stale save count accepted a replacement answer.")
 
 countResponseStreams :: Tx.Transaction Int
 countResponseStreams =

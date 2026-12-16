@@ -47,7 +47,9 @@ responseEventCodec = responseCodec
 runResponseCommand :: AppConfig -> ResponseCommand -> Tx.Transaction (Either refusal ()) -> IO (ResponseDecision refusal)
 runResponseCommand config cmd guard = do
   let options = Command.defaultRunCommandOptions {Command.tracer = Just config.tracer, Command.metrics = Just config.metrics}
-      response = case cmd of OpenResponse payload -> payload.responseId
+      response = case cmd of
+        OpenResponse payload -> payload.responseId
+        SaveAnswers payload -> payload.responseId
   result <-
     runStore config.store $
       runDomainCommandWithCatalogProjectionsGuarded

@@ -65,7 +65,10 @@ one response and nothing else.
       Delegation could not impersonate the invited subject. A missing
       authoritative row failed closed, and replay recovered the existing
       reservation. The generated harness passed all three opening witnesses.
-- [ ] M3: Answers are saved in part and read back from the response's own stream.
+- [x] M3 (2026-12-16): A valid patch committed and folded into the response's
+      answer book. The PostgreSQL test verified an invalid save left it unchanged
+      and a stale save count could not overwrite it. Generated conformance
+      passed all six opening and saving witnesses.
 - [ ] M4: A response is submitted once with its path, an ended invitation expires its
       response, and one fact is published per submission.
 - [ ] M5: The routes for subjects and link holders, the `mondo.responses` read model, and the
@@ -74,7 +77,10 @@ one response and nothing else.
 
 ## Surprises & Discoveries
 
-(None yet.)
+- The response reads its bounded history at the authoritative save count and
+  rechecks authorization and that count before returning the folded document.
+  The answer patch has one explicit opaque v1 codec boundary in the generated
+  coverage ledger.
 
 
 ## Decision Log

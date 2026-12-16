@@ -18,6 +18,7 @@ import Mondo.Bindings qualified as Bindings
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
 import Mondo.Instrument.Schedule (InstrumentDeadline)
 import Mondo.Invitation.Types (InvitationDeadline, LinkDigest, RecipientReference)
+import Mondo.Response.Fixtures qualified as Fixtures
 import Mondo.Response.Identity (ResponseSubject, RunReference)
 import Mondo.Subject (SubjectRef)
 
@@ -30,6 +31,7 @@ structuralConformanceAssertions =
     , recipientReferenceBindingAssertions
     , responseSubjectBindingAssertions
     , runReferenceBindingAssertions
+    , answerPatchOpaqueAssertions
     , definitionOpaqueAssertions
     , subjectRefNominalAssertions
     , [("fixture coverage: mondo.InstrumentDeadline.v1", coverageInstrumentDeadline)]
@@ -133,6 +135,15 @@ subjectRefNominalAssertions =
   ]
   where
     cases = NonEmpty.toList (nominalFixtureCases Bindings.subjectRefFixtures)
+
+answerPatchOpaqueAssertions :: [(String, Bool)]
+answerPatchOpaqueAssertions =
+  ("opaque boundary fixtures: mondo.answer-patch.json@1", validFixtureLabels cases) :
+  [ ("opaque codec round-trip: mondo.answer-patch.json@1/" <> T.unpack caseLabel, case Aeson.fromJSON (Aeson.toJSON value) of Aeson.Success decoded -> decoded == value; Aeson.Error _ -> False)
+  | (caseLabel, value) <- NonEmpty.toList cases
+  ]
+  where
+    cases = fixtureCases Fixtures.answerPatchFixtures
 
 definitionOpaqueAssertions :: [(String, Bool)]
 definitionOpaqueAssertions =

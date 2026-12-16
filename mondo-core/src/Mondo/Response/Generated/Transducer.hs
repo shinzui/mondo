@@ -12,9 +12,10 @@ import Mondo.Response.Generated.Domain
 import Data.Text (Text)
 import Numeric.Natural (Natural)
 import Keiki.Builder qualified as B
-import Keiki.Core (HsPred, SymTransducer, (.==), (.>))
+import Keiki.Core (HsPred, SymTransducer, (.+), (.==), (./=), (.>))
 import Keiki.Core qualified as K
 import Keiki.Symbolic qualified as S
+import Keiki.Builder ((=:))
 
 responseTransducer
   :: SymTransducer
@@ -47,8 +48,28 @@ responseTransducer =
           d.revisionNumber .== K.lit (0 :: Natural)
         B.noEmit
         B.goto ResponseMissing
+      B.onCmd inCtorSaveAnswers $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseMissing
     B.from ResponseInProgress do
       B.onCmd inCtorOpenResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseInProgress
+      B.onCmd inCtorSaveAnswers $ \d -> B.do
+        B.requireGuard $
+          d.expectedSaveCount .== B.reg @"saveCount"
+        B.slot @"saveCount" =: (B.reg @"saveCount" .+ K.lit (1 :: Natural))
+        B.emit wireAnswersSaved (AnswersSavedTermFields
+          { responseId = d.responseId
+          , answerPatch = d.answerPatch
+          , expectedSaveCount = d.expectedSaveCount
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto ResponseInProgress
+      B.onCmd inCtorSaveAnswers $ \d -> B.do
+        B.requireGuard $
+          d.expectedSaveCount ./= B.reg @"saveCount"
         B.noEmit
         B.goto ResponseInProgress
  where
@@ -57,7 +78,7 @@ responseTransducer =
     _ -> False
 
 responseFoldFingerprint :: Text
-responseFoldFingerprint = "5025eda106519ccaba2c2563c5bb3716"
+responseFoldFingerprint = "7b03fa805a05845dba5582b5140fdc2d"
 
 data BehaviorOwnership = GeneratedOwned | HoleOwned
   deriving stock (Eq, Show)
@@ -68,7 +89,10 @@ responsePredicateVerifications :: IO [(Text, BehaviorOwnership, S.PredicateVerif
 responsePredicateVerifications = sequence
   [ verifyTransition "transition1MissingOpenResponse" GeneratedOwned ResponseMissing 0
   , verifyTransition "transition2MissingOpenResponse" GeneratedOwned ResponseMissing 1
+  , verifyTransition "transition4MissingSaveAnswers" GeneratedOwned ResponseMissing 2
   , verifyTransition "transition3InProgressOpenResponse" GeneratedOwned ResponseInProgress 0
+  , verifyTransition "transition5InProgressSaveAnswers" GeneratedOwned ResponseInProgress 1
+  , verifyTransition "transition6InProgressSaveAnswers" GeneratedOwned ResponseInProgress 2
   ]
  where
   verifyTransition label owner source edgeIndex =

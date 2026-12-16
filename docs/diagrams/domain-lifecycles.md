@@ -118,5 +118,8 @@ stateDiagram-v2
     [*] --> ResponseMissing
     ResponseMissing --> ResponseInProgress : OpenResponse / ResponseOpened<br/>u: (keep)<br/>g: (OpenResponse &amp;&amp; OpenResponse.revisionNumber ＞ 0)
     ResponseMissing --> ResponseMissing : OpenResponse / ε<br/>u: (keep)<br/>g: (OpenResponse &amp;&amp; OpenResponse.revisionNumber == 0)
+    ResponseMissing --> ResponseMissing : SaveAnswers / ε<br/>u: (keep)<br/>g: SaveAnswers
     ResponseInProgress --> ResponseInProgress : OpenResponse / ε<br/>u: (keep)<br/>g: OpenResponse
+    ResponseInProgress --> ResponseInProgress : SaveAnswers / AnswersSaved<br/>u: saveCount := (saveCount + 1), (keep)<br/>g: (SaveAnswers &amp;&amp; SaveAnswers.expectedSaveCount == saveCount)
+    ResponseInProgress --> ResponseInProgress : SaveAnswers / ε<br/>u: (keep)<br/>g: (SaveAnswers &amp;&amp; !(SaveAnswers.expectedSaveCount == saveCount))
 ```
