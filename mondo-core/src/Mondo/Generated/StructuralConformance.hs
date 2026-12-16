@@ -4,22 +4,28 @@ module Mondo.Generated.StructuralConformance
   ) where
 
 import Data.Aeson qualified as Aeson
+import Data.Aeson.Types qualified as AesonTypes
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing)
 import Data.Proxy (Proxy (..))
 import Data.Text qualified as T
-import Keiki.Core (fieldWitnessAgrees)
+import Keiki.Core (fieldWitnessAgrees, checkFieldProjectionOwner, checkFieldProjectionKey)
 import Keiki.Shape (CanonicalTypeName (..))
 import Keiro.Codec.Nominal (nominalDomainRoundTrip, nominalFixtureCases, nominalFixtureDomain, nominalRepresentationRoundTrip, nominalToRepresentation)
 import Keiro.Codec.Structural (FixtureCases (..), bindingDomainRoundTrip, bindingShapeRoundTrip, bindingToShape)
 import Mondo.Generated.StructuralProjections qualified as StructuralProjections
 import Mondo.Bindings qualified as Bindings
+import Mondo.Generated.Nominals qualified as Nominals
+import Mondo.Generated.Structural.NominalLeaves qualified as NominalLeaves
+import Mondo.Generated.Structural.Shape.ResponsePathReason qualified as ResponsePathReason
+import Mondo.Generated.Structural.Shape.ResponsePathStep qualified as ResponsePathStep
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
 import Mondo.Instrument.Schedule (InstrumentDeadline)
 import Mondo.Invitation.Types (InvitationDeadline, LinkDigest, RecipientReference)
 import Mondo.Response.Fixtures qualified as Fixtures
 import Mondo.Response.Identity (ResponseSubject, RunReference)
+import Mondo.Response.Path (Path, PathReason, PathStep)
 import Mondo.Subject (SubjectRef)
 
 structuralConformanceAssertions :: [(String, Bool)]
@@ -29,17 +35,25 @@ structuralConformanceAssertions =
     , invitationDeadlineBindingAssertions
     , linkDigestBindingAssertions
     , recipientReferenceBindingAssertions
+    , responsePathReasonBindingAssertions
+    , responsePathStepBindingAssertions
     , responseSubjectBindingAssertions
     , runReferenceBindingAssertions
+    , storedResponsePathBindingAssertions
     , answerPatchOpaqueAssertions
     , definitionOpaqueAssertions
     , subjectRefNominalAssertions
+    , [("generated nominal canonical text: mondo.ResponsePathStep.v1/QuestionId", all (\(_, value) -> (case bindingToShape Bindings.responsePathStepBinding value of ResponsePathStep.ResponsePathStep field0_0 _ _ -> ((NominalLeaves.encodeQuestionIdLeaf (field0_0) == Aeson.String (Nominals.questionIdText (field0_0)) && AesonTypes.parseEither NominalLeaves.parseQuestionIdLeaf (NominalLeaves.encodeQuestionIdLeaf (field0_0)) == Right (field0_0))))) (NonEmpty.toList (fixtureCases Fixtures.pathStepFixtures)))]
+    , [("generated nominal canonical text: mondo.StoredResponsePath.v1/QuestionId", all (\(_, value) -> all (\item0 -> (case item0 of ResponsePathStep.ResponsePathStep field1_0 _ _ -> ((NominalLeaves.encodeQuestionIdLeaf (field1_0) == Aeson.String (Nominals.questionIdText (field1_0)) && AesonTypes.parseEither NominalLeaves.parseQuestionIdLeaf (NominalLeaves.encodeQuestionIdLeaf (field1_0)) == Right (field1_0))))) (bindingToShape Bindings.responsePathBinding value)) (NonEmpty.toList (fixtureCases Fixtures.pathFixtures)))]
     , [("fixture coverage: mondo.InstrumentDeadline.v1", coverageInstrumentDeadline)]
     , [("fixture coverage: mondo.InvitationDeadline.v1", coverageInvitationDeadline)]
     , [("fixture coverage: mondo.LinkDigest.v1", coverageLinkDigest)]
     , [("fixture coverage: mondo.RecipientReference.v1", coverageRecipientReference)]
+    , [("fixture coverage: mondo.ResponsePathReason.v1", coverageResponsePathReason)]
+    , [("fixture coverage: mondo.ResponsePathStep.v1", coverageResponsePathStep)]
     , [("fixture coverage: mondo.ResponseSubject.v1", coverageResponseSubject)]
     , [("fixture coverage: mondo.RunReference.v1", coverageRunReference)]
+    , [("fixture coverage: mondo.StoredResponsePath.v1", coverageStoredResponsePath)]
     , structuralProjectionAssertions
     ]
 
@@ -101,6 +115,32 @@ recipientReferenceBindingAssertions =
   where
     cases = fixtureCases Bindings.recipientReferenceFixtures
 
+responsePathReasonBindingAssertions :: [(String, Bool)]
+responsePathReasonBindingAssertions =
+  ("fixture labels: mondo.ResponsePathReason.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.ResponsePathReason.v1", canonicalTypeName (Proxy @PathReason) == "mondo.ResponsePathReason.v1") :
+  [("exhaustive enum shape round-trip: mondo.ResponsePathReason.v1", all (bindingShapeRoundTrip Bindings.responsePathReasonBinding) [ResponsePathReason.Unconditional, ResponsePathReason.ConditionMet, ResponsePathReason.ConditionNotMet])] <> concat
+    [ [ ("binding domain round-trip: mondo.ResponsePathReason.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.responsePathReasonBinding value)
+      , ("binding shape round-trip: mondo.ResponsePathReason.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.responsePathReasonBinding (bindingToShape Bindings.responsePathReasonBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Fixtures.pathReasonFixtures
+
+responsePathStepBindingAssertions :: [(String, Bool)]
+responsePathStepBindingAssertions =
+  ("fixture labels: mondo.ResponsePathStep.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.ResponsePathStep.v1", canonicalTypeName (Proxy @PathStep) == "mondo.ResponsePathStep.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.ResponsePathStep.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.responsePathStepBinding value)
+      , ("binding shape round-trip: mondo.ResponsePathStep.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.responsePathStepBinding (bindingToShape Bindings.responsePathStepBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Fixtures.pathStepFixtures
+
 responseSubjectBindingAssertions :: [(String, Bool)]
 responseSubjectBindingAssertions =
   ("fixture labels: mondo.ResponseSubject.v1", validFixtureLabels cases) :
@@ -126,6 +166,19 @@ runReferenceBindingAssertions =
     ]
   where
     cases = fixtureCases Bindings.runReferenceFixtures
+
+storedResponsePathBindingAssertions :: [(String, Bool)]
+storedResponsePathBindingAssertions =
+  ("fixture labels: mondo.StoredResponsePath.v1", validFixtureLabels cases) :
+  ("canonical identity: mondo.StoredResponsePath.v1", canonicalTypeName (Proxy @Path) == "mondo.StoredResponsePath.v1") :
+  concat
+    [ [ ("binding domain round-trip: mondo.StoredResponsePath.v1/" <> T.unpack label, bindingDomainRoundTrip Bindings.responsePathBinding value)
+      , ("binding shape round-trip: mondo.StoredResponsePath.v1/" <> T.unpack label, bindingShapeRoundTrip Bindings.responsePathBinding (bindingToShape Bindings.responsePathBinding value))
+      ]
+    | (label, value) <- NonEmpty.toList cases
+    ]
+  where
+    cases = fixtureCases Fixtures.pathFixtures
 
 subjectRefNominalAssertions :: [(String, Bool)]
 subjectRefNominalAssertions =
@@ -170,6 +223,14 @@ coverageRecipientReference = any isNothing shapes && any isJust shapes
   where
     shapes = map (bindingToShape Bindings.recipientReferenceBinding . snd) (NonEmpty.toList (fixtureCases Bindings.recipientReferenceFixtures))
 
+coverageResponsePathReason :: Bool
+coverageResponsePathReason = any (\case ResponsePathReason.Unconditional -> True; _ -> False) shapes && any (\case ResponsePathReason.ConditionMet -> True; _ -> False) shapes && any (\case ResponsePathReason.ConditionNotMet -> True; _ -> False) shapes
+  where
+    shapes = map (bindingToShape Bindings.responsePathReasonBinding . snd) (NonEmpty.toList (fixtureCases Fixtures.pathReasonFixtures))
+
+coverageResponsePathStep :: Bool
+coverageResponsePathStep = True
+
 coverageResponseSubject :: Bool
 coverageResponseSubject = any isNothing shapes && any isJust shapes
   where
@@ -180,8 +241,17 @@ coverageRunReference = any isNothing shapes && any isJust shapes
   where
     shapes = map (bindingToShape Bindings.runReferenceBinding . snd) (NonEmpty.toList (fixtureCases Bindings.runReferenceFixtures))
 
+coverageStoredResponsePath :: Bool
+coverageStoredResponsePath = any null shapes && any (not . null) shapes
+  where
+    shapes = map (bindingToShape Bindings.responsePathBinding . snd) (NonEmpty.toList (fixtureCases Fixtures.pathFixtures))
+
 structuralProjectionAssertions :: [(String, Bool)]
 structuralProjectionAssertions =
   [ ("projection witness agreement: mondo.InvitationDeadline.v1/enabled", all (\(_, owner) -> fieldWitnessAgrees StructuralProjections.invitationDeadlineEnabledWitness (\referenceOwner -> StructuralProjections.invitationDeadlineEnabledGet referenceOwner) owner) (NonEmpty.toList (fixtureCases Bindings.invitationDeadlineFixtures)))
   , ("projection witness agreement: mondo.InvitationDeadline.v1/instant", all (\(_, owner) -> fieldWitnessAgrees StructuralProjections.invitationDeadlineInstantWitness (\referenceOwner -> StructuralProjections.invitationDeadlineInstantGet referenceOwner) owner) (NonEmpty.toList (fixtureCases Bindings.invitationDeadlineFixtures)))
+  , ("projection owner law: mondo.ResponsePathReason.v1", all (\(_, owner) -> either (const False) (const True) (checkFieldProjectionOwner StructuralProjections.responsePathReasonWitness owner)) (NonEmpty.toList (fixtureCases Fixtures.pathReasonFixtures))),
+  ("projection key law: mondo.ResponsePathReason.v1", all (either (const False) (const True) . checkFieldProjectionKey StructuralProjections.responsePathReasonWitness) ["unconditional", "condition_met", "condition_not_met"])
+  , ("projection witness agreement: mondo.ResponsePathStep.v1/asked", all (\(_, owner) -> fieldWitnessAgrees StructuralProjections.responsePathStepAskedWitness (\referenceOwner -> StructuralProjections.responsePathStepAskedGet referenceOwner) owner) (NonEmpty.toList (fixtureCases Fixtures.pathStepFixtures)))
+  , ("projection witness agreement: mondo.ResponsePathStep.v1/question", all (\(_, owner) -> fieldWitnessAgrees StructuralProjections.responsePathStepQuestionWitness (\referenceOwner -> StructuralProjections.responsePathStepQuestionGet referenceOwner) owner) (NonEmpty.toList (fixtureCases Fixtures.pathStepFixtures)))
   ]

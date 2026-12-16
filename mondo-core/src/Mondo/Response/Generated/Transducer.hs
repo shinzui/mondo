@@ -51,6 +51,12 @@ responseTransducer =
       B.onCmd inCtorSaveAnswers $ \_d -> B.do
         B.noEmit
         B.goto ResponseMissing
+      B.onCmd inCtorSubmitResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseMissing
+      B.onCmd inCtorExpireResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseMissing
     B.from ResponseInProgress do
       B.onCmd inCtorOpenResponse $ \_d -> B.do
         B.noEmit
@@ -72,13 +78,69 @@ responseTransducer =
           d.expectedSaveCount ./= B.reg @"saveCount"
         B.noEmit
         B.goto ResponseInProgress
+      B.onCmd inCtorSubmitResponse $ \d -> B.do
+        B.requireGuard $
+          d.expectedSaveCount .== B.reg @"saveCount"
+        B.emit wireResponseSubmitted (ResponseSubmittedTermFields
+          { responseId = d.responseId
+          , submittedPath = d.submittedPath
+          , expectedSaveCount = d.expectedSaveCount
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto ResponseSubmittedState
+      B.onCmd inCtorSubmitResponse $ \d -> B.do
+        B.requireGuard $
+          d.expectedSaveCount ./= B.reg @"saveCount"
+        B.noEmit
+        B.goto ResponseInProgress
+      B.onCmd inCtorExpireResponse $ \d -> B.do
+        B.emit wireResponseExpired (ResponseExpiredTermFields
+          { responseId = d.responseId
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto ResponseExpiredState
+    B.from ResponseSubmittedState do
+      B.onCmd inCtorOpenResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseSubmittedState
+      B.onCmd inCtorSaveAnswers $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseSubmittedState
+      B.onCmd inCtorSubmitResponse $ \d -> B.do
+        B.requireGuard $
+          d.expectedSaveCount .== B.reg @"saveCount"
+        B.noEmit
+        B.goto ResponseSubmittedState
+      B.onCmd inCtorSubmitResponse $ \d -> B.do
+        B.requireGuard $
+          d.expectedSaveCount ./= B.reg @"saveCount"
+        B.noEmit
+        B.goto ResponseSubmittedState
+      B.onCmd inCtorExpireResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseSubmittedState
+    B.from ResponseExpiredState do
+      B.onCmd inCtorOpenResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseExpiredState
+      B.onCmd inCtorSaveAnswers $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseExpiredState
+      B.onCmd inCtorSubmitResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseExpiredState
+      B.onCmd inCtorExpireResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseExpiredState
  where
   isTerminal = \case
 
     _ -> False
 
 responseFoldFingerprint :: Text
-responseFoldFingerprint = "7b03fa805a05845dba5582b5140fdc2d"
+responseFoldFingerprint = "09f7f846a6e2c4e64ad84bbbf40cca6b"
 
 data BehaviorOwnership = GeneratedOwned | HoleOwned
   deriving stock (Eq, Show)
@@ -90,9 +152,23 @@ responsePredicateVerifications = sequence
   [ verifyTransition "transition1MissingOpenResponse" GeneratedOwned ResponseMissing 0
   , verifyTransition "transition2MissingOpenResponse" GeneratedOwned ResponseMissing 1
   , verifyTransition "transition4MissingSaveAnswers" GeneratedOwned ResponseMissing 2
+  , verifyTransition "transition7MissingSubmitResponse" GeneratedOwned ResponseMissing 3
+  , verifyTransition "transition10MissingExpireResponse" GeneratedOwned ResponseMissing 4
   , verifyTransition "transition3InProgressOpenResponse" GeneratedOwned ResponseInProgress 0
   , verifyTransition "transition5InProgressSaveAnswers" GeneratedOwned ResponseInProgress 1
   , verifyTransition "transition6InProgressSaveAnswers" GeneratedOwned ResponseInProgress 2
+  , verifyTransition "transition8InProgressSubmitResponse" GeneratedOwned ResponseInProgress 3
+  , verifyTransition "transition9InProgressSubmitResponse" GeneratedOwned ResponseInProgress 4
+  , verifyTransition "transition11InProgressExpireResponse" GeneratedOwned ResponseInProgress 5
+  , verifyTransition "transition12SubmittedStateOpenResponse" GeneratedOwned ResponseSubmittedState 0
+  , verifyTransition "transition13SubmittedStateSaveAnswers" GeneratedOwned ResponseSubmittedState 1
+  , verifyTransition "transition14SubmittedStateSubmitResponse" GeneratedOwned ResponseSubmittedState 2
+  , verifyTransition "transition15SubmittedStateSubmitResponse" GeneratedOwned ResponseSubmittedState 3
+  , verifyTransition "transition16SubmittedStateExpireResponse" GeneratedOwned ResponseSubmittedState 4
+  , verifyTransition "transition17ExpiredStateOpenResponse" GeneratedOwned ResponseExpiredState 0
+  , verifyTransition "transition18ExpiredStateSaveAnswers" GeneratedOwned ResponseExpiredState 1
+  , verifyTransition "transition19ExpiredStateSubmitResponse" GeneratedOwned ResponseExpiredState 2
+  , verifyTransition "transition20ExpiredStateExpireResponse" GeneratedOwned ResponseExpiredState 3
   ]
  where
   verifyTransition label owner source edgeIndex =

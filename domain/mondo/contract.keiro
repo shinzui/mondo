@@ -57,4 +57,13 @@ contract mondo {
     deadline: Optional text
     subject: Optional text
   }
+
+  event ResponseSubmitted on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    revision: int
+    responseId: ResponseId
+    subject: Optional text
+  }
 }

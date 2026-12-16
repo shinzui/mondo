@@ -4,6 +4,7 @@ module Mondo.Integration.Producer
     enqueueInstrumentFact,
     prepareInvitationFact,
     enqueueInvitationFact,
+    prepareResponseSubmitted,
     publicFact,
     parsePublicFact,
     loadDelivery,
@@ -29,7 +30,7 @@ import Keiro.Integration.Event (IntegrationContentType (ApplicationJson), Integr
 import Keiro.Outbox (enqueueIntegrationEventTx)
 import Keiro.Outbox.Types (OutboxId (..))
 import Keiro.Telemetry (traceContextFromCurrentSpan)
-import Mondo.Generated.Nominals (DeliveryId, InvitationId, deliveryIdText, invitationIdText, parseDeliveryId)
+import Mondo.Generated.Nominals (DeliveryId, InvitationId, ResponseId, deliveryIdText, invitationIdText, parseDeliveryId, responseIdText)
 import Mondo.Instrument.Event
 import Mondo.Instrument.Identity (IdentityPolicy (Attributed), InstrumentId, instrumentIdText)
 import Mondo.Instrument.Persistence (InstrumentAuthority (..), loadAuthority)
@@ -37,7 +38,9 @@ import Mondo.Invitation.Generated.Domain qualified as Invitation
 import Mondo.Invitation.Persistence qualified as Invitation
 import Mondo.Invitation.Types (deadlineTime)
 import Mondo.Mondo.Generated.Contract qualified as Contract
-import Mondo.Subject (SubjectKind, SubjectRef, subjectKindText, subjectRefText)
+import Mondo.Response.Generated.Domain qualified as Response
+import Mondo.Response.Identity (RespondentKind (..), ResponseSubject (..))
+import Mondo.Subject (SubjectKind (..), SubjectRef, subjectKindText, subjectRefText)
 
 data DeliveryStamp = DeliveryStamp
   { delivery :: !DeliveryId,
@@ -50,7 +53,8 @@ data DeliveryOrigin = DeliveryOrigin
   { instrument :: !InstrumentId,
     actor :: !(Maybe SubjectRef),
     invitation :: !(Maybe InvitationId),
-    recipient :: !(Maybe (SubjectKind, SubjectRef))
+    recipient :: !(Maybe (SubjectKind, SubjectRef)),
+    response :: !(Maybe ResponseId)
   }
 
 data FactKind = Published !Int | Opened | Closed
@@ -94,7 +98,7 @@ enqueueInstrumentFact fact = do
             Published number -> Contract.RevisionPublished (Contract.RevisionPublishedData delivery occurredAt fact.instrument number actor)
             Opened -> Contract.InstrumentOpened (Contract.InstrumentOpenedData delivery occurredAt fact.instrument revision actor)
             Closed -> Contract.InstrumentClosed (Contract.InstrumentClosedData delivery occurredAt fact.instrument revision actor)
-      persistFact fact.stamp (DeliveryOrigin fact.instrument (Just fact.actor) Nothing Nothing) payload
+      persistFact fact.stamp (DeliveryOrigin fact.instrument (Just fact.actor) Nothing Nothing Nothing) payload
       pure True
 
 data InvitationFactKind = InvitationIssued | InvitationRevoked | InvitationExpired
@@ -172,7 +176,7 @@ enqueueInvitationFact (PendingInvitationFact stamp kind load) =
             Attributed -> subjectRefText . snd <$> source.recipient
             _ -> Nothing
           deadline = timeText <$> source.deadline
-          origin = DeliveryOrigin source.instrument source.issuer (Just source.invitation) source.recipient
+          origin = DeliveryOrigin source.instrument source.issuer (Just source.invitation) source.recipient Nothing
           instrument = source.instrument
           revision = source.revision
           invitation = source.invitation
@@ -191,13 +195,37 @@ enqueueInvitationFact (PendingInvitationFact stamp kind load) =
               (identifier, deadlineField, subjectField) = info
            in persistFact stamp origin (Contract.InvitationExpired (Contract.InvitationExpiredData delivery occurredAt instrument revision identifier deadlineField subjectField))
 
+prepareResponseSubmitted :: Response.ResponseOpenedData -> Response.SubmitResponseData -> IO (Either Text (Tx.Transaction ()))
+prepareResponseSubmitted opening submitted = do
+  prepared <- prepareStamp submitted.changedAt True
+  let subject = opening.subject.reference
+      recipient = case opening.respondentKind of
+        PersonRespondent -> (Person,) <$> subject
+        AgentRespondent -> (Agent,) <$> subject
+        LinkRespondent -> Nothing
+      publicSubject = case opening.identityPolicy of
+        Attributed -> subjectRefText <$> subject
+        _ -> Nothing
+      origin = DeliveryOrigin opening.instrumentId Nothing Nothing recipient (Just opening.responseId)
+      payload stamp =
+        Contract.ResponseSubmitted
+          ( Contract.ResponseSubmittedData
+              stamp.delivery
+              (timeText stamp.at)
+              opening.instrumentId
+              (fromIntegral opening.revisionNumber)
+              opening.responseId
+              publicSubject
+          )
+  pure $ fmap (\stamp -> persistFact stamp origin (payload stamp)) prepared
+
 persistFact :: DeliveryStamp -> DeliveryOrigin -> Contract.MondoPayload -> Tx.Transaction ()
 persistFact stamp origin payload = do
   let body = Lazy.toStrict (encode (publicFact payload))
       delivery = deliveryIdText stamp.delivery
   Tx.statement (stamp, origin, body) $
     preparable
-      "INSERT INTO mondo.fact_deliveries (outbox_id, delivery_id, instrument_id, actor_subject, body, created_at, invitation_id, recipient_kind, recipient_subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)"
+      "INSERT INTO mondo.fact_deliveries (outbox_id, delivery_id, instrument_id, actor_subject, body, created_at, invitation_id, recipient_kind, recipient_subject, response_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"
       ( ((\(value, _, _) -> unOutboxId value.outboxId) >$< Encode.param (Encode.nonNullable Encode.uuid))
           <> ((\(value, _, _) -> deliveryIdText value.delivery) >$< textParam)
           <> ((\(_, value, _) -> instrumentIdText value.instrument) >$< textParam)
@@ -207,6 +235,7 @@ persistFact stamp origin payload = do
           <> ((\(_, value, _) -> invitationIdText <$> value.invitation) >$< optionalTextParam)
           <> ((\(_, value, _) -> subjectKindText . fst <$> value.recipient) >$< optionalTextParam)
           <> ((\(_, value, _) -> subjectRefText . snd <$> value.recipient) >$< optionalTextParam)
+          <> ((\(_, value, _) -> responseIdText <$> value.response) >$< optionalTextParam)
       )
       Decode.noResult
   enqueueIntegrationEventTx stamp.outboxId $
@@ -252,6 +281,7 @@ parsePublicFact (Object fields) =
         "invitation.issued" -> Right "InvitationIssued"
         "invitation.revoked" -> Right "InvitationRevoked"
         "invitation.expired" -> Right "InvitationExpired"
+        "response.submitted" -> Right "ResponseSubmitted"
         _ -> Left "Unknown Mondo fact type."
       Contract.parseMondoPayload (Object (Keys.insert "eventKind" (String generated) fields))
     _ -> Left "Invalid Mondo fact envelope."
@@ -265,6 +295,7 @@ wireKind = \case
   Contract.InvitationIssued {} -> "invitation.issued"
   Contract.InvitationRevoked {} -> "invitation.revoked"
   Contract.InvitationExpired {} -> "invitation.expired"
+  Contract.ResponseSubmitted {} -> "response.submitted"
 
 loadDelivery :: OutboxId -> Tx.Transaction (Maybe (Text, ByteString))
 loadDelivery outboxId =

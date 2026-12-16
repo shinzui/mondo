@@ -52,7 +52,16 @@ expectedServiceConformanceFacts =
     ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/RunReference/Response event ResponseOpened .runReference : RunReference", responseConsequences <> responseAuthorityTarget),
     ("mapped-surface/aggregate-command/Response/AnswerPatch/Response command SaveAnswers .answerPatch : AnswerPatch", responseConsequences),
     ("mapped-surface/private-event-payload/Response/AnswerPatch/Response event AnswersSaved .answerPatch : AnswerPatch", responseConsequences),
-    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/AnswerPatch/Response event AnswersSaved .answerPatch : AnswerPatch", responseConsequences <> responseAuthorityTarget)
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/AnswerPatch/Response event AnswersSaved .answerPatch : AnswerPatch", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/aggregate-command/Response/ResponsePathReason/Response command SubmitResponse .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/ResponsePathReason/Response event ResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponsePathReason/Response event ResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/aggregate-command/Response/ResponsePathStep/Response command SubmitResponse .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/ResponsePathStep/Response event ResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponsePathStep/Response event ResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/aggregate-command/Response/StoredResponsePath/Response command SubmitResponse .submittedPath : StoredResponsePath", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/StoredResponsePath/Response event ResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/StoredResponsePath/Response event ResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences <> responseAuthorityTarget)
   ]
 
 mappedConsequences :: String

@@ -34,6 +34,7 @@ import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Admission qualified as Response
 import Mondo.Response.Answer qualified as Response
 import Mondo.Response.Authoring qualified as Response
+import Mondo.Response.Expiration qualified as Response
 import Mondo.Response.Fold qualified as Response
 import Mondo.Response.Identity qualified as Response
 import Mondo.Response.Opening qualified as Response
@@ -183,6 +184,8 @@ verifyResponseReservation config owner instrument = do
   recovered <- open direct
   unless (recovered == Right (Response.AlreadyOpen response)) (fail "Replay lost the existing reservation.")
   verifyResponseSaves config direct
+  verifyResponseSubmission config direct response
+  verifyUnfinishedExpiry config respondent owner instrument
   where
     matches identifier = \case
       Right (Response.Opened actual) -> actual == identifier
@@ -207,6 +210,63 @@ verifyResponseSaves config direct = do
   unless (loaded == Right (1, Map.singleton question (Response.BooleanAnswer True))) (fail "The persisted answer did not fold correctly.")
   stale <- save 0 (Response.BooleanAnswer False)
   unless (stale == Left Response.ReviewedResponseChanged) (fail "A stale save count accepted a replacement answer.")
+
+verifyResponseSubmission :: AppConfig -> Response.RespondentAccess -> Response.ResponseId -> IO ()
+verifyResponseSubmission config recipient response = do
+  let submit count = Response.submitRespondentResponse config recipient count (const (pure (Right ())))
+  first <- submit 1
+  replay <- submit 1
+  stale <- submit 0
+  unless (first == Right () && replay == first && stale == Left Response.ReviewedResponseChanged) $
+    fail ("Submission did not preserve the reviewed save count. Outcomes were " <> show (first, replay, stale))
+  document <- Response.readRespondentDocument config recipient
+  case document of
+    Right accepted
+      | Just path <- accepted.history.submittedPath,
+        [step] <- path.steps,
+        step.asked ->
+          pure ()
+    _ -> fail "Submitted response did not preserve its asked path."
+  constancy <- Response.expireResponseForInvitation config (Response.accessInvitation recipient)
+  unless (constancy == Right False) (fail "Expiry changed a submitted response.")
+  fact <-
+    runStore config.store $
+      runTransaction $
+        Tx.statement (Response.responseIdText response) $
+          preparable
+            "SELECT count(*), bool_and(NOT (convert_from(body, 'UTF8')::jsonb ?| array['answer','answers','path'])) FROM mondo.fact_deliveries WHERE response_id=$1"
+            (Encode.param (Encode.nonNullable Encode.text))
+            (Decode.singleRow ((,) <$> Decode.column (Decode.nonNullable Decode.int8) <*> Decode.column (Decode.nullable Decode.bool)))
+  unless (fact == Right (1, Just True)) (fail "Submission failed to create one answer-free fact.")
+
+verifyUnfinishedExpiry :: AppConfig -> SubjectRef -> SubjectRef -> InstrumentId -> IO ()
+verifyUnfinishedExpiry config respondent owner instrument = do
+  other <- maybe (fail "Invalid expiry fixture subject.") pure (parseSubjectRef "person:expiry-recipient")
+  invitation <- mintInvitationId >>= either (fail . Text.unpack) pure
+  command <- mintCommandId >>= either (fail . Text.unpack) pure
+  ending <- mintCommandId >>= either (fail . Text.unpack) pure
+  now <- getCurrentTime
+  let payload = InviteSubjectData invitation instrument 1 Attributed False other Person (invitationDeadline Nothing) owner command now
+      direct = Response.SubjectAccess (Caller other Person Nothing False) invitation
+      claim = const (pure (Right ()))
+      open = Response.openResponse config direct Response.ViaApi (Response.RunReference Nothing) claim
+  unless (other /= respondent) (fail "Expiry needs a separate subject.")
+  _ <- runInvitationCommand config (InviteSubject payload) (pure (Right () :: Either () ()))
+  open >>= \case
+    Right (Response.Opened _) -> pure ()
+    _ -> fail "Expiry fixture response did not open."
+  incomplete <- Response.submitRespondentResponse config direct 0 (const (pure (Right ())))
+  case incomplete of
+    Left (Response.SubmissionIncomplete _) -> pure ()
+    _ -> fail "A required-answer omission submitted."
+  let revoke = RevokeInvitation (RevokeInvitationData invitation owner ending now)
+  ended <- runInvitationCommand config revoke (pure (Right () :: Either () ()))
+  unless (ended == InvitationAccepted) (fail "Fixture revocation failed.")
+  expired <- Response.expireResponseForInvitation config invitation
+  retried <- Response.expireResponseForInvitation config invitation
+  readResult <- Response.readRespondentDocument config direct
+  unless (expired == Right True && retried == Right False && readResult == Left (Response.AdmissionFailed Response.ResponseEnded)) $
+    fail "Revocation did not expire the unfinished response exactly once."
 
 countResponseStreams :: Tx.Transaction Int
 countResponseStreams =

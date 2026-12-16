@@ -7,3 +7,4 @@
 0007-index-invitation-fact-deliveries.sql
 0008-store-invitation-query-view.sql
 0009-reserve-responses-and-store-state.sql
+0010-index-response-fact-deliveries.sql

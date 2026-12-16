@@ -6,6 +6,8 @@ module Mondo.Invitation.Command
     InvitationRejection (..),
     invitationIdText,
     parseInvitationId,
+    invitationCategory,
+    invitationEventCodec,
     mintInvitationId,
     invitationCommandIdentity,
     InvitationDecision (..),
@@ -17,6 +19,7 @@ import Data.Foldable (traverse_)
 import Data.KindID.V7 qualified as KindId
 import Data.Text (Text)
 import Hasql.Transaction qualified as Tx
+import Keiro.Codec (Codec)
 import Keiro.Command (DomainCommandOutcome (..), DomainDecision (..))
 import Keiro.Command qualified as Command
 import Keiro.Projection
@@ -30,6 +33,7 @@ import Mondo.App.Config (AppConfig (..))
 import Mondo.Generated.Nominals
 import Mondo.Generated.ProjectionCatalog (invitationAuthorityWriterProjectionSet)
 import Mondo.Integration.Producer (enqueueInvitationFact, prepareInvitationFact)
+import Mondo.Invitation.Generated.Codec (invitationCodec)
 import Mondo.Invitation.Generated.Domain
 import Mondo.Invitation.Generated.EventStream (invitationCategory, invitationDomainCommandHandler)
 import Mondo.Invitation.Timer (prepareDeadlineTimer, scheduleDeadline)
@@ -47,6 +51,9 @@ data InvitationDecision refusal
 
 mintInvitationId :: IO (Either Text InvitationId)
 mintInvitationId = parseInvitationId . KindId.toText <$> KindId.genKindID @"invitation"
+
+invitationEventCodec :: Codec InvitationEvent
+invitationEventCodec = invitationCodec
 
 invitationCommandIdentity :: InvitationCommand -> (InvitationId, CommandId)
 invitationCommandIdentity = \case

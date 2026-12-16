@@ -6,6 +6,7 @@ import Effectful (Limit (Unlimited), Persistence (Persistent), UnliftStrategy (C
 import Mondo.App.Config (AppConfig (..))
 import Mondo.Instrument.Worker (instrumentProcessor)
 import Mondo.Invitation.Worker (invitationCloseProcessor, invitationViewProcessor)
+import Mondo.Response.Worker (responseExpiryProcessor)
 import Shibuya.App (ProcessorId (..), defaultAppConfig, runApp, stopApp, waitApp)
 import Shibuya.Telemetry.Effect (runTracing)
 
@@ -14,12 +15,14 @@ runSubscription config waitForStop = runEff . runTracing config.tracer $ do
   processor <- instrumentProcessor config
   closeProcessor <- invitationCloseProcessor config
   viewProcessor <- invitationViewProcessor config
+  responseExpiry <- responseExpiryProcessor config
   handle <-
     runApp
       defaultAppConfig
       [ (ProcessorId "instrument-projection", processor),
         (ProcessorId "invitation-close", closeProcessor),
-        (ProcessorId "invitation-view", viewProcessor)
+        (ProcessorId "invitation-view", viewProcessor),
+        (ProcessorId "response-expiry", responseExpiry)
       ]
       >>= either (liftIO . fail . show) pure
   withEffToIO (ConcUnlift Persistent Unlimited) $ \unlift -> do

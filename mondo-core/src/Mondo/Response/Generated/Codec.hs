@@ -3,19 +3,26 @@ module Mondo.Response.Generated.Codec (
     responseCodec,
     parseResponseEvent,
     encodeResponseEvent,
+    encodeResponsePathReasonMapped,
+    decodeResponsePathReasonMapped,
+    encodeResponsePathStepMapped,
+    decodeResponsePathStepMapped,
     encodeResponseSubjectMapped,
     decodeResponseSubjectMapped,
     encodeRunReferenceMapped,
     decodeRunReferenceMapped,
+    encodeStoredResponsePathMapped,
+    decodeStoredResponsePathMapped,
 ) where
 
 import Mondo.Response.Generated.Domain
 import Mondo.Generated.Nominals (CollectionMode (..), collectionModeText, commandIdText, IdentityPolicy (..), identityPolicyText, instrumentIdText, RespondentKind (..), respondentKindText, responseIdText)
 import Mondo.Generated.Nominals.Internal (unsafeCommandIdFromLegacyText, unsafeInstrumentIdFromLegacyText, unsafeResponseIdFromLegacyText)
+import Control.Monad (unless)
 import Data.Aeson (Value (..), object, parseJSON, toJSON, withObject, withText, (.:), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, explicitParseField, parseEither)
+import Data.Aeson.Types (Parser, JSONPathElement (..), (<?>), explicitParseField, parseEither)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -24,11 +31,15 @@ import Keiro.Codec.Structural (bindingFromShape, bindingToShape)
 import Keiro.Codec (Codec (..), EventType (..))
 
 import Mondo.Response.Path ()
-import Mondo.Generated.Structural.NominalLeaves (encodeSubjectRefLeaf, parseSubjectRefLeaf)
+import Mondo.Generated.Structural.NominalLeaves (encodeQuestionIdLeaf, parseQuestionIdLeaf, encodeSubjectRefLeaf, parseSubjectRefLeaf)
 import Mondo.Bindings qualified as Bindings
+import Mondo.Generated.Structural.Shape.ResponsePathReason qualified as ResponsePathReason
+import Mondo.Generated.Structural.Shape.ResponsePathStep qualified as ResponsePathStep
 import Mondo.Generated.Structural.Shape.ResponseSubject qualified as ShapeResponseSubject
 import Mondo.Generated.Structural.Shape.RunReference qualified as ShapeRunReference
+import Mondo.Generated.Structural.Shape.StoredResponsePath qualified as StoredResponsePath
 import Mondo.Response.Identity (ResponseSubject, RunReference)
+import Mondo.Response.Path (Path, PathReason, PathStep)
 
 parseCollectionMode :: Text -> Parser CollectionMode
 parseCollectionMode = \case
@@ -50,6 +61,53 @@ parseRespondentKind = \case
   "agent" -> pure AgentRespondent
   "link-holder" -> pure LinkRespondent
   tag -> fail ("unknown RespondentKind " <> show tag <> "; expected one of: person, agent, link-holder")
+
+encodeResponsePathReasonMapped :: PathReason -> Value
+encodeResponsePathReasonMapped = encodeResponsePathReasonShape . bindingToShape Bindings.responsePathReasonBinding
+
+parseResponsePathReasonMapped :: Value -> Parser PathReason
+parseResponsePathReasonMapped value = bindingFromShape Bindings.responsePathReasonBinding <$> parseResponsePathReasonShape value
+
+decodeResponsePathReasonMapped :: Value -> Either Text PathReason
+decodeResponsePathReasonMapped = mapLeftText . parseEither parseResponsePathReasonMapped
+
+encodeResponsePathReasonShape :: ResponsePathReason.ResponsePathReasonShape -> Value
+encodeResponsePathReasonShape = \case
+  ResponsePathReason.Unconditional -> String "unconditional"
+  ResponsePathReason.ConditionMet -> String "condition_met"
+  ResponsePathReason.ConditionNotMet -> String "condition_not_met"
+
+parseResponsePathReasonShape :: Value -> Parser ResponsePathReason.ResponsePathReasonShape
+parseResponsePathReasonShape = withText "ResponsePathReasonShape" $ \tag -> case tag of
+  "unconditional" -> pure ResponsePathReason.Unconditional
+  "condition_met" -> pure ResponsePathReason.ConditionMet
+  "condition_not_met" -> pure ResponsePathReason.ConditionNotMet
+  unknownTag -> fail ("unknown ResponsePathReason wire value " <> show unknownTag <> "; expected one of: unconditional, condition_met, condition_not_met")
+
+encodeResponsePathStepMapped :: PathStep -> Value
+encodeResponsePathStepMapped = encodeResponsePathStepShape . bindingToShape Bindings.responsePathStepBinding
+
+parseResponsePathStepMapped :: Value -> Parser PathStep
+parseResponsePathStepMapped value = bindingFromShape Bindings.responsePathStepBinding <$> parseResponsePathStepShape value
+
+decodeResponsePathStepMapped :: Value -> Either Text PathStep
+decodeResponsePathStepMapped = mapLeftText . parseEither parseResponsePathStepMapped
+
+encodeResponsePathStepShape :: ResponsePathStep.ResponsePathStepShape -> Value
+encodeResponsePathStepShape shape =
+  object
+      [ "question" .= encodeQuestionIdLeaf shape.questionId
+      , "asked" .= toJSON (shape.asked)
+      , "reason" .= encodeResponsePathReasonShape (shape.reason)
+      ]
+
+parseResponsePathStepShape :: Value -> Parser ResponsePathStep.ResponsePathStepShape
+parseResponsePathStepShape = withObject "ResponsePathStepShape" $ \objectValue -> do
+  rejectUnknownFields "ResponsePathStep" ["question", "asked", "reason"] objectValue
+  ResponsePathStep.ResponsePathStep
+    <$> explicitParseField (parseQuestionIdLeaf) objectValue "question"
+    <*> explicitParseField (parseJSON) objectValue "asked"
+    <*> explicitParseField (parseResponsePathReasonShape) objectValue "reason"
 
 encodeResponseSubjectMapped :: ResponseSubject -> Value
 encodeResponseSubjectMapped = encodeResponseSubjectShape . bindingToShape Bindings.responseSubjectBinding
@@ -81,8 +139,23 @@ encodeRunReferenceShape value = maybe Null (\item0 -> toJSON (item0)) (value)
 parseRunReferenceShape :: Value -> Parser ShapeRunReference.RunReferenceShape
 parseRunReferenceShape = \value0 -> case value0 of Null -> pure Nothing; other0 -> Just <$> (parseJSON) other0
 
+encodeStoredResponsePathMapped :: Path -> Value
+encodeStoredResponsePathMapped = encodeStoredResponsePathShape . bindingToShape Bindings.responsePathBinding
+
+parseStoredResponsePathMapped :: Value -> Parser Path
+parseStoredResponsePathMapped value = bindingFromShape Bindings.responsePathBinding <$> parseStoredResponsePathShape value
+
+decodeStoredResponsePathMapped :: Value -> Either Text Path
+decodeStoredResponsePathMapped = mapLeftText . parseEither parseStoredResponsePathMapped
+
+encodeStoredResponsePathShape :: StoredResponsePath.StoredResponsePathShape -> Value
+encodeStoredResponsePathShape value = toJSON (map (\item0 -> encodeResponsePathStepShape (item0)) (value))
+
+parseStoredResponsePathShape :: Value -> Parser StoredResponsePath.StoredResponsePathShape
+parseStoredResponsePathShape = \value0 -> do items0 <- (parseJSON value0 :: Parser [Value]); traverse (\(index0, item0) -> (parseResponsePathStepShape) item0 <?> Index index0) (zip [0..] items0)
+
 responseEventTypes :: NonEmpty EventType
-responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved"]
+responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved", EventType "ResponseSubmitted", EventType "ResponseExpired"]
 
 responseCodec :: Codec ResponseEvent
 responseCodec =
@@ -91,6 +164,8 @@ responseCodec =
     , eventType = \case
         ResponseOpened{} -> EventType "ResponseOpened"
         AnswersSaved{} -> EventType "AnswersSaved"
+        ResponseSubmitted{} -> EventType "ResponseSubmitted"
+        ResponseExpired{} -> EventType "ResponseExpired"
     , schemaVersion = 1
     , encode = encodeResponseEvent
     , decode = parseResponseEvent
@@ -119,6 +194,22 @@ encodeResponseEvent = \case
       , "responseId" .= responseIdText payload.responseId
       , "patch" .= toJSON payload.answerPatch
       , "expectedSaveCount" .= payload.expectedSaveCount
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  ResponseSubmitted payload ->
+    object
+      [ "kind" .= ("ResponseSubmitted" :: Text)
+      , "responseId" .= responseIdText payload.responseId
+      , "path" .= encodeStoredResponsePathMapped payload.submittedPath
+      , "expectedSaveCount" .= payload.expectedSaveCount
+      , "commandId" .= commandIdText payload.commandId
+      , "changedAt" .= payload.changedAt
+      ]
+  ResponseExpired payload ->
+    object
+      [ "kind" .= ("ResponseExpired" :: Text)
+      , "responseId" .= responseIdText payload.responseId
       , "commandId" .= commandIdText payload.commandId
       , "changedAt" .= payload.changedAt
       ]
@@ -151,6 +242,22 @@ parseResponseEvent (EventType tag) = mapLeftText . parseEither (withObject "Resp
                     <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
                     <*> o .: "changedAt"
                 )
+        "ResponseSubmitted" ->
+          ResponseSubmitted
+            <$> ( ResponseSubmittedData
+                    <$> (unsafeResponseIdFromLegacyText <$> o .: "responseId")
+                    <*> explicitParseField parseStoredResponsePathMapped o "path"
+                    <*> o .: "expectedSaveCount"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
+        "ResponseExpired" ->
+          ResponseExpired
+            <$> ( ResponseExpiredData
+                    <$> (unsafeResponseIdFromLegacyText <$> o .: "responseId")
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "changedAt"
+                )
         _ -> fail ("unknown event type " <> show tag <> "; expected one of: " <> renderExpectedEventTypes responseEventTypes)
 
 mapLeftText :: Either String b -> Either Text b
@@ -168,3 +275,9 @@ parseOptionalField onMissing parseItem objectValue key =
   case KeyMap.lookup key objectValue of
     Nothing -> onMissing
     Just _ -> explicitParseField parseItem objectValue key
+
+rejectUnknownFields :: String -> [Text] -> KeyMap.KeyMap Value -> Parser ()
+rejectUnknownFields label allowed objectValue =
+  unless (null extras) (fail (label <> " contains unknown fields: " <> show extras))
+  where
+    extras = filter (`notElem` allowed) (map Key.toText (KeyMap.keys objectValue))

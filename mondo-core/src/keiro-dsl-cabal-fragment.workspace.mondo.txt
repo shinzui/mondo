@@ -27,8 +27,11 @@ other-modules:
     Mondo.Generated.Structural.Shape.InvitationDeadline
     Mondo.Generated.Structural.Shape.LinkDigest
     Mondo.Generated.Structural.Shape.RecipientReference
+    Mondo.Generated.Structural.Shape.ResponsePathReason
+    Mondo.Generated.Structural.Shape.ResponsePathStep
     Mondo.Generated.Structural.Shape.ResponseSubject
     Mondo.Generated.Structural.Shape.RunReference
+    Mondo.Generated.Structural.Shape.StoredResponsePath
     Mondo.Generated.StructuralConformance
     Mondo.Generated.StructuralProjections
     Mondo.Instrument.BehaviorHoles
@@ -62,6 +65,7 @@ other-modules:
     Mondo.Mondo.Generated.Contract
     Mondo.ProjectionCatalog.ProjectionCatalogHoles
     Mondo.Response.BehaviorHoles
+    Mondo.Response.Fixtures
     Mondo.Response.Generated.BehaviorContract
     Mondo.Response.Generated.Codec
     Mondo.Response.Generated.Domain

@@ -3,7 +3,7 @@
 module Mondo.Response.Generated.Harness (harnessAssertions) where
 
 import Mondo.Response.Generated.Domain
-import Mondo.Response.Generated.Codec (encodeResponseEvent, parseResponseEvent, responseCodec)
+import Mondo.Response.Generated.Codec (encodeResponseEvent, parseResponseEvent, responseCodec, encodeResponsePathReasonMapped, decodeResponsePathReasonMapped, encodeResponsePathStepMapped, decodeResponsePathStepMapped)
 import Mondo.Response.Generated.Transducer (responseTransducer)
 import Keiki.Core (applyEventsEither, defaultValidationOptions, step, validateTransducer, (!))
 import Keiro.Codec (eventType)
@@ -11,6 +11,7 @@ import Mondo.Generated.Nominals (CollectionMode (..), CommandId, parseCommandId,
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as AesonKey
 import Data.Aeson.KeyMap qualified as AesonKeyMap
+import Data.Either (isLeft)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text qualified as T
 import Keiro.Codec.Structural (FixtureCases (..))
@@ -28,8 +29,12 @@ harnessAssertions =
   -- clock-free: spec samples no wall clock (verified at scaffold time)
   , ("golden round-trip: ResponseOpened", roundTrips sampleEventResponseOpened)
   , ("golden round-trip: AnswersSaved", roundTrips sampleEventAnswersSaved)
+  , ("golden round-trip: ResponseSubmitted", roundTrips sampleEventResponseSubmitted)
+  , ("golden round-trip: ResponseExpired", roundTrips sampleEventResponseExpired)
   , ("accepts OpenResponse from ResponseMissing", acceptOpenResponse)
   , ("accepts SaveAnswers from ResponseMissing", acceptSaveAnswers)
+  , ("accepts SubmitResponse from ResponseMissing", acceptSubmitResponse)
+  , ("accepts ExpireResponse from ResponseMissing", acceptExpireResponse)
   ]
   ++ mappedConformanceAssertions
   ++ forwardReplayOpenResponse
@@ -64,6 +69,12 @@ sampleEventResponseOpened = ResponseOpened (ResponseOpenedData sampleResponseId 
 sampleEventAnswersSaved :: ResponseEvent
 sampleEventAnswersSaved = AnswersSaved (AnswersSavedData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) 0 sampleCommandId sampleTime)
 
+sampleEventResponseSubmitted :: ResponseEvent
+sampleEventResponseSubmitted = ResponseSubmitted (ResponseSubmittedData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) 0 sampleCommandId sampleTime)
+
+sampleEventResponseExpired :: ResponseEvent
+sampleEventResponseExpired = ResponseExpired (ResponseExpiredData sampleResponseId sampleCommandId sampleTime)
+
 -- Several guarded transitions leave ResponseMissing for this command; the probe
 -- passes when one of them fires on its own sample and reaches its target.
 acceptOpenResponse :: Bool
@@ -81,6 +92,18 @@ acceptOpenResponse =
 acceptSaveAnswers :: Bool
 acceptSaveAnswers =
   case step responseTransducer (ResponseMissing, initialResponseRegs) (SaveAnswers (SaveAnswersData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) 0 sampleCommandId sampleTime)) of
+    Just (v, _, _) -> v == ResponseMissing
+    Nothing -> False
+
+acceptSubmitResponse :: Bool
+acceptSubmitResponse =
+  case step responseTransducer (ResponseMissing, initialResponseRegs) (SubmitResponse (SubmitResponseData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) 0 sampleCommandId sampleTime)) of
+    Just (v, _, _) -> v == ResponseMissing
+    Nothing -> False
+
+acceptExpireResponse :: Bool
+acceptExpireResponse =
+  case step responseTransducer (ResponseMissing, initialResponseRegs) (ExpireResponse (ExpireResponseData sampleResponseId sampleCommandId sampleTime)) of
     Just (v, _, _) -> v == ResponseMissing
     Nothing -> False
 
@@ -110,6 +133,7 @@ mappedConformanceAssertions =
     [ responseOpenedSubjectAssertions
     , responseOpenedRunReferenceAssertions
     , answersSavedAnswerPatchAssertions
+    , responseSubmittedSubmittedPathAssertions
     , structuralWirePolicyAssertions
     ]
 
@@ -131,9 +155,19 @@ answersSavedAnswerPatchAssertions =
   | (label, mappedValue) <- NonEmpty.toList (fixtureCases Fixtures.answerPatchFixtures)
   ]
 
+responseSubmittedSubmittedPathAssertions :: [(String, Bool)]
+responseSubmittedSubmittedPathAssertions =
+  [ ("mapped codec round-trip: ResponseSubmitted/submittedPath/" <> T.unpack label, roundTrips (ResponseSubmitted (ResponseSubmittedData sampleResponseId mappedValue 0 sampleCommandId sampleTime)))
+  | (label, mappedValue) <- NonEmpty.toList (fixtureCases Fixtures.pathFixtures)
+  ]
+
 structuralWirePolicyAssertions :: [(String, Bool)]
 structuralWirePolicyAssertions =
-  [ 
+  [ ("wire enum arm: mondo.ResponsePathReason.v1/unconditional", any (\(_, value) -> encodeResponsePathReasonMapped value == Aeson.String "unconditional" && decodeResponsePathReasonMapped (Aeson.String "unconditional") == Right value) (NonEmpty.toList (fixtureCases Fixtures.pathReasonFixtures)))
+  , ("wire enum arm: mondo.ResponsePathReason.v1/condition_met", any (\(_, value) -> encodeResponsePathReasonMapped value == Aeson.String "condition_met" && decodeResponsePathReasonMapped (Aeson.String "condition_met") == Right value) (NonEmpty.toList (fixtureCases Fixtures.pathReasonFixtures)))
+  , ("wire enum arm: mondo.ResponsePathReason.v1/condition_not_met", any (\(_, value) -> encodeResponsePathReasonMapped value == Aeson.String "condition_not_met" && decodeResponsePathReasonMapped (Aeson.String "condition_not_met") == Right value) (NonEmpty.toList (fixtureCases Fixtures.pathReasonFixtures)))
+  , ("wire enum unknown tag: mondo.ResponsePathReason.v1", isLeft (decodeResponsePathReasonMapped (Aeson.String "__keiro_unknown")))
+  , ("wire policy unknown fields: mondo.ResponsePathStep.v1", all (\(_, value) -> isLeft (decodeResponsePathStepMapped (insertObjectField "__keiro_unknown" (Aeson.Bool True) (encodeResponsePathStepMapped value)))) (NonEmpty.toList (fixtureCases Fixtures.pathStepFixtures)))
   ]
 
 insertObjectField :: T.Text -> Aeson.Value -> Aeson.Value -> Aeson.Value

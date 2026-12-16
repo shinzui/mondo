@@ -21,18 +21,20 @@ import Numeric.Natural (Natural)
 data ResponseHistory = ResponseHistory
   { opening :: !ResponseOpenedData,
     answers :: !AnswerBook,
-    saveCount :: !Natural
+    saveCount :: !Natural,
+    recordedState :: !ResponseState,
+    submittedPath :: !(Maybe Path)
   }
   deriving stock (Eq)
 
--- The inline state captures the number of committed saves. Each open and save
--- appends one event. Read only that prefix and check all event versions.
+-- The inline state captures the number of committed saves and whether a
+-- terminal event followed them. Read only that prefix and check all versions.
 loadResponseHistory :: AppConfig -> ResponseRecord -> IO (Maybe ResponseHistory)
 loadResponseHistory config response = do
   outcome <- runStore config.store (page (StreamVersion 0) Nothing)
   pure (either (const Nothing) id outcome)
   where
-    StreamVersion end = StreamVersion (1 + fromIntegral response.saveCount)
+    end = 1 + fromIntegral response.saveCount + if response.state == InProgress then 0 else 1
     stream = streamName (responseStreamFor response.responseId)
 
     page cursor@(StreamVersion seen) folded
@@ -50,7 +52,7 @@ loadResponseHistory config response = do
           && history.opening.instrumentId == response.instrumentId
           && history.opening.revisionNumber == response.revision
           && history.saveCount == response.saveCount
-          && response.state == InProgress =
+          && history.recordedState == response.state =
           Just history
       | otherwise = Nothing
 
@@ -59,8 +61,13 @@ loadResponseHistory config response = do
        in if previous + 1 /= version
             then Left ()
             else case (folded, responseEventCodec.decode recorded.eventType recorded.payload) of
-              (Nothing, Right (ResponseOpened opened)) -> Right (version, Just (ResponseHistory opened Map.empty 0))
+              (Nothing, Right (ResponseOpened opened)) -> Right (version, Just (ResponseHistory opened Map.empty 0 InProgress Nothing))
               (Just history, Right (AnswersSaved saved))
-                | saved.expectedSaveCount == history.saveCount ->
+                | history.recordedState == InProgress && saved.expectedSaveCount == history.saveCount ->
                     Right (version, Just history {answers = applyPatch history.answers saved.answerPatch, saveCount = history.saveCount + 1})
+              (Just history, Right (ResponseSubmitted submitted))
+                | history.recordedState == InProgress && submitted.expectedSaveCount == history.saveCount ->
+                    Right (version, Just history {recordedState = Submitted, submittedPath = Just submitted.submittedPath})
+              (Just history, Right (ResponseExpired _))
+                | history.recordedState == InProgress -> Right (version, Just history {recordedState = Expired})
               _ -> Left ()

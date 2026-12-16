@@ -3,10 +3,11 @@ module Mondo.Response.Authoring
     RespondentDocument (..),
     readRespondentDocument,
     saveRespondentAnswers,
+    submitRespondentResponse,
   )
 where
 
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Time (getCurrentTime)
 import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Transaction (runTransaction)
@@ -15,11 +16,12 @@ import Mondo.App.Settings (Limits (..), Settings (..))
 import Mondo.Instrument.Command (mintCommandId)
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Persistence (RevisionRow (..), loadRevision)
+import Mondo.Integration.Producer (prepareResponseSubmitted)
 import Mondo.Invitation.Persistence qualified as Invitation
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Response.Admission
 import Mondo.Response.Answer (AnswerProblem)
-import Mondo.Response.Command
+import Mondo.Response.Command hiding (ResponseEnded)
 import Mondo.Response.Fold
 import Mondo.Response.Identity (ResponseId)
 import Mondo.Response.Path
@@ -29,6 +31,7 @@ import Numeric.Natural (Natural)
 data ResponseProblem
   = AdmissionFailed !ResponseAdmission
   | AnswerValidationFailed !(NonEmpty AnswerProblem)
+  | SubmissionIncomplete !(NonEmpty AnswerProblem)
   | ReviewedResponseChanged
   | ResponseDependencyUnavailable
   deriving stock (Eq, Show)
@@ -111,3 +114,56 @@ saveRespondentAnswers config access expected patch claim = do
             ResponseRefused ResponseChanged -> Left ReviewedResponseChanged
             ResponseGuardRefused problem -> Left problem
             _ -> Left ResponseDependencyUnavailable
+
+submitRespondentResponse ::
+  AppConfig ->
+  RespondentAccess ->
+  Natural ->
+  (ResponseId -> Tx.Transaction (Either ResponseProblem ())) ->
+  IO (Either ResponseProblem ())
+submitRespondentResponse config access expected claim =
+  readRespondentDocument config access >>= \case
+    Left problem -> pure (Left problem)
+    Right document
+      | document.record.saveCount /= expected -> pure (Left ReviewedResponseChanged)
+      | document.record.state == Response.Submitted -> pure (Right ())
+      | otherwise -> case submissionProblems config.settings.limits document.definition document.history.answers of
+          first : rest -> pure (Left (SubmissionIncomplete (first :| rest)))
+          [] -> submit document
+  where
+    submit document = do
+      minted <- mintCommandId
+      at <- getCurrentTime
+      case minted of
+        Left _ -> pure (Left ResponseDependencyUnavailable)
+        Right identifier -> do
+          let response = document.record.responseId
+              path = computePath document.definition (visibleAnswers document.history.answers)
+              request = SubmitResponseData response path expected identifier at
+          pending <- prepareResponseSubmitted document.history.opening request
+          case pending of
+            Left _ -> pure (Left ResponseDependencyUnavailable)
+            Right enqueue -> do
+              let guard = do
+                    live <- writeReservation access
+                    case live of
+                      Left refusal -> pure (Left (AdmissionFailed refusal))
+                      Right (_, Response.Reserved current)
+                        | current.responseId == response && current.saveCount == expected ->
+                            claim response >>= either (pure . Left) (\() -> enqueue >> pure (Right ()))
+                        | otherwise -> pure (Left ReviewedResponseChanged)
+                      _ -> pure (Left ResponseDependencyUnavailable)
+              decision <- runResponseCommand config (SubmitResponse request) guard
+              case decision of
+                ResponseAccepted -> pure (Right ())
+                ResponseSilent _ -> confirmSubmitted
+                ResponseRefused ResponseChanged -> pure (Left ReviewedResponseChanged)
+                ResponseGuardRefused (AdmissionFailed _) -> confirmSubmitted
+                ResponseGuardRefused problem -> pure (Left problem)
+                _ -> pure (Left ResponseDependencyUnavailable)
+
+    confirmSubmitted =
+      readRespondentDocument config access >>= \case
+        Right current | current.record.state == Response.Submitted && current.record.saveCount == expected -> pure (Right ())
+        Left problem -> pure (Left problem)
+        _ -> pure (Left ReviewedResponseChanged)

@@ -7,6 +7,7 @@ module Mondo.Mondo.Generated.Contract
   , InvitationIssuedData (..)
   , InvitationRevokedData (..)
   , InvitationExpiredData (..)
+  , ResponseSubmittedData (..)
   , mondoEventsTopic
   , messageTypeOf
   , encodeMondoPayload
@@ -43,6 +44,9 @@ data InvitationRevokedData = InvitationRevokedData {eventId :: !Nominals.Deliver
 data InvitationExpiredData = InvitationExpiredData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, invitationId :: !(Maybe Nominals.InvitationId), deadline :: !(Maybe Text), subject :: !(Maybe Text)}
   deriving stock (Eq, Show)
 
+data ResponseSubmittedData = ResponseSubmittedData {eventId :: !Nominals.DeliveryId, occurredAt :: !Text, instrumentId :: !Nominals.InstrumentId, revision :: !Int, responseId :: !Nominals.ResponseId, subject :: !(Maybe Text)}
+  deriving stock (Eq, Show)
+
 data MondoPayload
   = RevisionPublished !RevisionPublishedData
   | InstrumentOpened !InstrumentOpenedData
@@ -50,6 +54,7 @@ data MondoPayload
   | InvitationIssued !InvitationIssuedData
   | InvitationRevoked !InvitationRevokedData
   | InvitationExpired !InvitationExpiredData
+  | ResponseSubmitted !ResponseSubmittedData
   deriving stock (Eq, Show)
 
 messageTypeOf :: MondoPayload -> Text
@@ -60,6 +65,7 @@ messageTypeOf = \case
   InvitationIssued {} -> "InvitationIssued"
   InvitationRevoked {} -> "InvitationRevoked"
   InvitationExpired {} -> "InvitationExpired"
+  ResponseSubmitted {} -> "ResponseSubmitted"
 
 encodeMondoPayload :: MondoPayload -> Value
 encodeMondoPayload = \case
@@ -124,6 +130,17 @@ encodeMondoPayload = \case
         ]
           <> ["invitationId" .= NominalLeaves.encodeInvitationIdLeaf value | Just value <- [payload.invitationId]]
           <> ["deadline" .= value | Just value <- [payload.deadline]]
+          <> ["subject" .= value | Just value <- [payload.subject]]
+      )
+  ResponseSubmitted payload ->
+    object
+      ( [ "eventKind" .= ("ResponseSubmitted" :: Text),
+          "eventId" .= NominalLeaves.encodeDeliveryIdLeaf payload.eventId,
+          "occurredAt" .= payload.occurredAt,
+          "instrumentId" .= NominalLeaves.encodeInstrumentIdLeaf payload.instrumentId,
+          "revision" .= payload.revision,
+          "responseId" .= NominalLeaves.encodeResponseIdLeaf payload.responseId
+        ]
           <> ["subject" .= value | Just value <- [payload.subject]]
       )
 
@@ -193,6 +210,16 @@ parseMondoPayload = mapLeftText . parseEither (withObject "MondoPayload" go)
                     <*> o .:? "deadline"
                     <*> o .:? "subject"
                 )
+        "ResponseSubmitted" ->
+          ResponseSubmitted
+            <$> ( ResponseSubmittedData
+                    <$> explicitParseField NominalLeaves.parseDeliveryIdLeaf o "eventId"
+                    <*> o .: "occurredAt"
+                    <*> explicitParseField NominalLeaves.parseInstrumentIdLeaf o "instrumentId"
+                    <*> o .: "revision"
+                    <*> explicitParseField NominalLeaves.parseResponseIdLeaf o "responseId"
+                    <*> o .:? "subject"
+                )
         _ -> fail "validated message type was not handled"
 
 mapLeftText :: Either String b -> Either Text b
@@ -200,5 +227,5 @@ mapLeftText = either (Left . T.pack) Right
 
 validateMessageType :: Text -> Parser Text
 validateMessageType kind
-  | kind `elem` ["RevisionPublished", "InstrumentOpened", "InstrumentClosed", "InvitationIssued", "InvitationRevoked", "InvitationExpired"] = pure kind
-  | otherwise = fail ("unknown message type " <> show kind <> "; expected one of: RevisionPublished, InstrumentOpened, InstrumentClosed, InvitationIssued, InvitationRevoked, InvitationExpired")
+  | kind `elem` ["RevisionPublished", "InstrumentOpened", "InstrumentClosed", "InvitationIssued", "InvitationRevoked", "InvitationExpired", "ResponseSubmitted"] = pure kind
+  | otherwise = fail ("unknown message type " <> show kind <> "; expected one of: RevisionPublished, InstrumentOpened, InstrumentClosed, InvitationIssued, InvitationRevoked, InvitationExpired, ResponseSubmitted")

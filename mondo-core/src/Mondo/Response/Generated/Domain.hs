@@ -9,10 +9,10 @@ import Mondo.Generated.Nominals (CollectionMode (..), CommandId, IdentityPolicy 
 import Data.Time.Clock (UTCTime)
 import Numeric.Natural (Natural)
 import Mondo.Response.Identity (ResponseSubject, RunReference)
-import Mondo.Response.Path (AnswerPatch)
+import Mondo.Response.Path (AnswerPatch, Path)
 import Keiki.Generics.TH (deriveAggregateCtorsAll, deriveWireCtorsAll)
 
-data ResponseVertex = ResponseMissing | ResponseInProgress
+data ResponseVertex = ResponseMissing | ResponseInProgress | ResponseSubmittedState | ResponseExpiredState
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
 
 data OpenResponseData = OpenResponseData
@@ -38,8 +38,26 @@ data SaveAnswersData = SaveAnswersData
   }
   deriving stock (Generic, Eq, Show)
 
+data SubmitResponseData = SubmitResponseData
+  { responseId :: !ResponseId
+  , submittedPath :: !Path
+  , expectedSaveCount :: !Natural
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
+data ExpireResponseData = ExpireResponseData
+  { responseId :: !ResponseId
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseCommand = OpenResponse !OpenResponseData
   | SaveAnswers !SaveAnswersData
+  | SubmitResponse !SubmitResponseData
+  | ExpireResponse !ExpireResponseData
   deriving stock (Generic, Eq, Show)
 
 data ResponseOpenedData = ResponseOpenedData
@@ -65,8 +83,26 @@ data AnswersSavedData = AnswersSavedData
   }
   deriving stock (Generic, Eq, Show)
 
+data ResponseSubmittedData = ResponseSubmittedData
+  { responseId :: !ResponseId
+  , submittedPath :: !Path
+  , expectedSaveCount :: !Natural
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
+data ResponseExpiredData = ResponseExpiredData
+  { responseId :: !ResponseId
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseEvent = ResponseOpened !ResponseOpenedData
   | AnswersSaved !AnswersSavedData
+  | ResponseSubmitted !ResponseSubmittedData
+  | ResponseExpired !ResponseExpiredData
   deriving stock (Generic, Eq, Show)
 
 type ResponseRegs =

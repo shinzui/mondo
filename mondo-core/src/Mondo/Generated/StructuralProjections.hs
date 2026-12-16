@@ -8,14 +8,32 @@ module Mondo.Generated.StructuralProjections
   , invitationDeadlineEnabledGet
   , invitationDeadlineInstantWitness
   , invitationDeadlineInstantGet
+  , responsePathReasonWitness
+  , responsePathReasonGet
+  , responsePathStepAskedWitness
+  , responsePathStepAskedGet
+  , responsePathStepQuestionWitness
+  , responsePathStepQuestionGet
+  , responsePathStepQuestionRawGet
   ) where
 
+import Data.Text (Text)
 import Data.Time (UTCTime)
-import Keiro.Codec.Structural (bindingToShape)
-import Keiki.Core (FieldProjection (..), FieldWitness, fieldWitness)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Keiro.Codec.IdDomain (idDomainTextPattern, typeIdV7Domain)
+import Keiro.Codec.Structural (bindingToShape, bindingFromShape, fixtureCases)
+import Keiki.Core (FieldProjection (..), FieldWitness, ExactFieldProjection (..), exactFieldWitness, fieldWitness)
+import Keiki.ProjectionDomain (finiteProjectionDomain, TextPattern, textProjectionDomain)
 import Mondo.Generated.Structural.Shape.InvitationDeadline (InvitationDeadlineShape(enabled, instant))
+import Mondo.Generated.Structural.Shape.ResponsePathStep (ResponsePathStepShape(asked, questionId))
 import Mondo.Bindings qualified as Bindings
+import Mondo.Generated.Nominals qualified as Nominals
+import Mondo.Generated.Structural.Shape.ResponsePathReason qualified as ResponsePathReason
+import Mondo.Generated.Structural.Shape.ResponsePathStep qualified as ResponsePathStep
 import Mondo.Invitation.Types (InvitationDeadline)
+import Mondo.Response.Fixtures qualified as Fixtures
+import Mondo.Response.Path (PathReason, PathStep)
 
 data InvitationDeadlineEnabledProjection
 
@@ -46,3 +64,69 @@ instance FieldProjection InvitationDeadlineInstantProjection where
 
 invitationDeadlineInstantWitness :: FieldWitness InvitationDeadlineInstantProjection
 invitationDeadlineInstantWitness = fieldWitness @InvitationDeadlineInstantProjection
+
+data ResponsePathReasonProjection
+
+responsePathReasonGet :: PathReason -> Text
+responsePathReasonGet owner = case bindingToShape Bindings.responsePathReasonBinding owner of ResponsePathReason.Unconditional -> "unconditional"; ResponsePathReason.ConditionMet -> "condition_met"; ResponsePathReason.ConditionNotMet -> "condition_not_met"
+
+instance FieldProjection ResponsePathReasonProjection where
+  type FieldName ResponsePathReasonProjection = ""
+  type FieldOwner ResponsePathReasonProjection = PathReason
+  type FieldResult ResponsePathReasonProjection = Text
+  fieldShapeId _ = "mondo.ResponsePathReason.v1"
+  projectFieldValue _ = responsePathReasonGet
+
+instance ExactFieldProjection ResponsePathReasonProjection where
+  fieldProjectionDomain _ = finiteProjectionDomain ("unconditional" :| ["condition_met", "condition_not_met"])
+  reconstructFieldOwner _ value = case value of
+    "unconditional" -> Just (bindingFromShape Bindings.responsePathReasonBinding ResponsePathReason.Unconditional)
+    "condition_met" -> Just (bindingFromShape Bindings.responsePathReasonBinding ResponsePathReason.ConditionMet)
+    "condition_not_met" -> Just (bindingFromShape Bindings.responsePathReasonBinding ResponsePathReason.ConditionNotMet)
+    _ -> Nothing
+
+responsePathReasonWitness :: FieldWitness ResponsePathReasonProjection
+responsePathReasonWitness = exactFieldWitness @ResponsePathReasonProjection
+
+data ResponsePathStepAskedProjection
+
+responsePathStepAskedGet :: PathStep -> Bool
+responsePathStepAskedGet owner = (bindingToShape Bindings.responsePathStepBinding owner).asked
+
+instance FieldProjection ResponsePathStepAskedProjection where
+  type FieldName ResponsePathStepAskedProjection = "/asked"
+  type FieldOwner ResponsePathStepAskedProjection = PathStep
+  type FieldResult ResponsePathStepAskedProjection = Bool
+  fieldShapeId _ = "mondo.ResponsePathStep.v1"
+  projectFieldValue _ = responsePathStepAskedGet
+
+responsePathStepAskedWitness :: FieldWitness ResponsePathStepAskedProjection
+responsePathStepAskedWitness = fieldWitness @ResponsePathStepAskedProjection
+
+responsePathStepQuestionProjectionDomainPattern :: TextPattern
+responsePathStepQuestionProjectionDomainPattern = either (error . show) id (idDomainTextPattern (typeIdV7Domain "question"))
+
+data ResponsePathStepQuestionProjection
+
+responsePathStepQuestionRawGet :: PathStep -> Nominals.QuestionId
+responsePathStepQuestionRawGet owner = (bindingToShape Bindings.responsePathStepBinding owner).questionId
+
+responsePathStepQuestionGet :: PathStep -> Text
+responsePathStepQuestionGet owner = Nominals.questionIdText (responsePathStepQuestionRawGet owner)
+
+instance FieldProjection ResponsePathStepQuestionProjection where
+  type FieldName ResponsePathStepQuestionProjection = "/question"
+  type FieldOwner ResponsePathStepQuestionProjection = PathStep
+  type FieldResult ResponsePathStepQuestionProjection = Text
+  fieldShapeId _ = "mondo.ResponsePathStep.v1"
+  projectFieldValue _ = responsePathStepQuestionGet
+
+instance ExactFieldProjection ResponsePathStepQuestionProjection where
+  fieldProjectionDomain _ = textProjectionDomain responsePathStepQuestionProjectionDomainPattern
+  reconstructFieldOwner _ value = do
+    fieldValue <- either (const Nothing) Just (Nominals.parseQuestionId value)
+    let baseShape = bindingToShape Bindings.responsePathStepBinding (snd (NonEmpty.head (fixtureCases Fixtures.pathStepFixtures)))
+    pure (bindingFromShape Bindings.responsePathStepBinding (case baseShape of ResponsePathStep.ResponsePathStep _ projectionField0_1 projectionField0_2 -> ResponsePathStep.ResponsePathStep fieldValue projectionField0_1 projectionField0_2))
+
+responsePathStepQuestionWitness :: FieldWitness ResponsePathStepQuestionProjection
+responsePathStepQuestionWitness = exactFieldWitness @ResponsePathStepQuestionProjection

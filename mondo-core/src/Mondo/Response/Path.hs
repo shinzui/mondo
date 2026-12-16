@@ -23,12 +23,16 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Keiki.Shape (CanonicalTypeName (..))
 import Mondo.App.Settings (Limits)
 import Mondo.Instrument.Definition
 import Mondo.Response.Answer
 
 data PathReason = Unconditional | ConditionMet | ConditionNotMet
   deriving stock (Eq, Show)
+
+instance CanonicalTypeName PathReason where
+  canonicalTypeName _ = "mondo.ResponsePathReason.v1"
 
 pathReasonText :: PathReason -> Text
 pathReasonText Unconditional = "unconditional"
@@ -52,6 +56,9 @@ data PathStep = PathStep
   }
   deriving stock (Eq, Show)
 
+instance CanonicalTypeName PathStep where
+  canonicalTypeName _ = "mondo.ResponsePathStep.v1"
+
 instance ToJSON PathStep where
   toJSON step = object ["question" .= questionIdText step.questionId, "asked" .= step.asked, "reason" .= step.reason]
 
@@ -63,6 +70,9 @@ instance FromJSON PathStep where
 newtype Path = Path {steps :: [PathStep]}
   deriving stock (Eq, Show)
   deriving newtype (FromJSON, ToJSON)
+
+instance CanonicalTypeName Path where
+  canonicalTypeName _ = "mondo.StoredResponsePath.v1"
 
 data AnswerMark = Given !Answer | Blank
   deriving stock (Eq, Show)

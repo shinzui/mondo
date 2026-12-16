@@ -137,7 +137,55 @@ instance ToJSON BehaviorConformanceReport where
 
 behaviorRequirements :: [BehaviorRequirement]
 behaviorRequirements =
-  [ -- ResponseInProgress x OpenResponse: live transition
+  [ -- ResponseExpiredState x OpenResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-1583e6534fc157a9"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseExpiredState
+      , commandName = "OpenResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseExpiredState 0))
+      , target = Just ResponseExpiredState
+      , eventKinds = []
+      }
+  , -- ResponseMissing x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-25c42ca9b6be3a1a"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseMissing
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseMissing 3))
+      , target = Just ResponseMissing
+      , eventKinds = []
+      }
+  , -- ResponseMissing x ExpireResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-2b1ba04763f52eab"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseMissing
+      , commandName = "ExpireResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseMissing 4))
+      , target = Just ResponseMissing
+      , eventKinds = []
+      }
+  , -- ResponseInProgress x ExpireResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-2ddb5b7ae24e69ea"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseInProgress
+      , commandName = "ExpireResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseInProgress 5))
+      , target = Just ResponseExpiredState
+      , eventKinds = ["ResponseExpired"]
+      }
+  , -- ResponseInProgress x OpenResponse: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-2f963b331f57f8c8"
       , kind = LiveTransition
@@ -161,6 +209,30 @@ behaviorRequirements =
       , target = Just ResponseInProgress
       , eventKinds = ["ResponseOpened"]
       }
+  , -- ResponseExpiredState x ExpireResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-3cfd1a5145bd76a7"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseExpiredState
+      , commandName = "ExpireResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseExpiredState 3))
+      , target = Just ResponseExpiredState
+      , eventKinds = []
+      }
+  , -- ResponseSubmittedState x OpenResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-5c0eca43c63f2f18"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseSubmittedState
+      , commandName = "OpenResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 0))
+      , target = Just ResponseSubmittedState
+      , eventKinds = []
+      }
   , -- ResponseInProgress x SaveAnswers: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-6a5bcb05dbf26afa"
@@ -171,6 +243,54 @@ behaviorRequirements =
       , commandName = "SaveAnswers"
       , expectedEdge = (Just (K.EdgeRef ResponseInProgress 2))
       , target = Just ResponseInProgress
+      , eventKinds = []
+      }
+  , -- ResponseSubmittedState x SaveAnswers: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-6d025c2009fff2de"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseSubmittedState
+      , commandName = "SaveAnswers"
+      , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 1))
+      , target = Just ResponseSubmittedState
+      , eventKinds = []
+      }
+  , -- ResponseExpiredState x SaveAnswers: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-8c247d5e186aa286"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseExpiredState
+      , commandName = "SaveAnswers"
+      , expectedEdge = (Just (K.EdgeRef ResponseExpiredState 1))
+      , target = Just ResponseExpiredState
+      , eventKinds = []
+      }
+  , -- ResponseInProgress x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-accec04051b6105d"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseInProgress
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseInProgress 4))
+      , target = Just ResponseInProgress
+      , eventKinds = []
+      }
+  , -- ResponseSubmittedState x ExpireResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-ad4e36e456fdd93f"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseSubmittedState
+      , commandName = "ExpireResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 4))
+      , target = Just ResponseSubmittedState
       , eventKinds = []
       }
   , -- ResponseMissing x SaveAnswers: live transition
@@ -197,6 +317,30 @@ behaviorRequirements =
       , target = Just ResponseInProgress
       , eventKinds = ["AnswersSaved"]
       }
+  , -- ResponseSubmittedState x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-bd5eda7fd8f51055"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseSubmittedState
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 3))
+      , target = Just ResponseSubmittedState
+      , eventKinds = []
+      }
+  , -- ResponseSubmittedState x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-d99160658eba3cb4"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseSubmittedState
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseSubmittedState 2))
+      , target = Just ResponseSubmittedState
+      , eventKinds = []
+      }
   , -- ResponseMissing x OpenResponse: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-df91390d1afe7fed"
@@ -207,6 +351,30 @@ behaviorRequirements =
       , commandName = "OpenResponse"
       , expectedEdge = (Just (K.EdgeRef ResponseMissing 1))
       , target = Just ResponseMissing
+      , eventKinds = []
+      }
+  , -- ResponseInProgress x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-f4c984653c437ab8"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseInProgress
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseInProgress 3))
+      , target = Just ResponseSubmittedState
+      , eventKinds = ["ResponseSubmitted"]
+      }
+  , -- ResponseExpiredState x SubmitResponse: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-f81a886ad9704cb9"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = ResponseExpiredState
+      , commandName = "SubmitResponse"
+      , expectedEdge = (Just (K.EdgeRef ResponseExpiredState 2))
+      , target = Just ResponseExpiredState
       , eventKinds = []
       }
   ]
@@ -417,6 +585,8 @@ commandKind :: ResponseCommand -> Text
 commandKind command = case command of
   OpenResponse _ -> "OpenResponse"
   SaveAnswers _ -> "SaveAnswers"
+  SubmitResponse _ -> "SubmitResponse"
+  ExpireResponse _ -> "ExpireResponse"
 
 eventKind :: ResponseEvent -> Text
 eventKind event = case Codec.eventType responseCodec event of Codec.EventType tag -> tag

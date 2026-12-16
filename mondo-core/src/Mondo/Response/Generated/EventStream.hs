@@ -75,11 +75,29 @@ responseSilentDecision (SilentCommandContext _ registers command (EdgeRef edgeSo
       case edgeIndex of
         1 -> SilentRejected (K.evalTerm (K.lit InvalidResponseRevision) registers command)
         2 -> SilentRejected (K.evalTerm (K.lit ResponseNotFound) registers command)
+        3 -> SilentRejected (K.evalTerm (K.lit ResponseNotFound) registers command)
+        4 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
     ResponseInProgress ->
       case edgeIndex of
         0 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
         2 -> SilentRejected (K.evalTerm (K.lit ResponseChanged) registers command)
+        4 -> SilentRejected (K.evalTerm (K.lit ResponseChanged) registers command)
+        _ -> outcomeInvariant edgeSource edgeIndex
+    ResponseSubmittedState ->
+      case edgeIndex of
+        0 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
+        1 -> SilentRejected (K.evalTerm (K.lit ResponseEnded) registers command)
+        2 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
+        3 -> SilentRejected (K.evalTerm (K.lit ResponseChanged) registers command)
+        4 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
+        _ -> outcomeInvariant edgeSource edgeIndex
+    ResponseExpiredState ->
+      case edgeIndex of
+        0 -> SilentRejected (K.evalTerm (K.lit ResponseEnded) registers command)
+        1 -> SilentRejected (K.evalTerm (K.lit ResponseEnded) registers command)
+        2 -> SilentRejected (K.evalTerm (K.lit ResponseEnded) registers command)
+        3 -> SilentNoOp (K.evalTerm (K.lit ResponseUnchanged) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
  where
   outcomeInvariant source index =

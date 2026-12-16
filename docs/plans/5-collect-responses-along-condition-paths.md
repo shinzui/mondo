@@ -69,8 +69,10 @@ one response and nothing else.
       answer book. The PostgreSQL test verified an invalid save left it unchanged
       and a stale save count could not overwrite it. Generated conformance
       passed all six opening and saving witnesses.
-- [ ] M4: A response is submitted once with its path, an ended invitation expires its
-      response, and one fact is published per submission.
+- [x] M4 (2026-12-16): The guarded submission retained the path and refused a stale
+      save count. PostgreSQL verification found one fact with neither answers nor
+      path and confirmed an ended invitation expired an unfinished response once.
+      Generated conformance passed all 20 Response witnesses.
 - [ ] M5: The routes for subjects and link holders, the `mondo.responses` read model, and the
       `responses` Hurl suite are complete.
 

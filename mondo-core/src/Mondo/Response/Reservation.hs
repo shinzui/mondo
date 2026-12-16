@@ -8,7 +8,9 @@ module Mondo.Response.Reservation
   )
 where
 
+import Control.Monad (unless)
 import Data.Functor.Contravariant ((>$<))
+import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Hasql.Decoders qualified as Decode
@@ -17,7 +19,7 @@ import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Mondo.Generated.Nominals (InvitationId, invitationIdText)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
-import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseOpenedData (..))
+import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseExpiredData (..), ResponseOpenedData (..), ResponseSubmittedData (..))
 import Mondo.Response.Identity
 import Numeric.Natural (Natural)
 
@@ -100,12 +102,33 @@ applyResponseState (AnswersSaved event) = do
         "UPDATE mondo.response_state SET save_count=save_count+1 WHERE response_id=$1 AND state='in_progress' AND save_count=$2"
         (((responseIdText . (.responseId)) >$< textParam) <> ((fromIntegral . (.expectedSaveCount)) >$< Encode.param (Encode.nonNullable Encode.int8)))
         Decode.rowsAffected
-  if rows == 1
-    then pure ()
-    else Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Response authority did not apply a save'; END $$"
+  requireSingleUpdate rows
+applyResponseState (ResponseSubmitted event) = do
+  rows <-
+    Tx.statement event $
+      preparable
+        "UPDATE mondo.response_state SET state='submitted', submitted_at=$3 WHERE response_id=$1 AND state='in_progress' AND save_count=$2"
+        ( ((responseIdText . (.responseId)) >$< textParam)
+            <> ((fromIntegral . (.expectedSaveCount)) >$< Encode.param (Encode.nonNullable Encode.int8))
+            <> ((.changedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
+        )
+        Decode.rowsAffected
+  requireSingleUpdate rows
+applyResponseState (ResponseExpired event) = do
+  rows <-
+    Tx.statement event.responseId $
+      preparable
+        "UPDATE mondo.response_state SET state='expired' WHERE response_id=$1 AND state='in_progress'"
+        (responseIdText >$< textParam)
+        Decode.rowsAffected
+  requireSingleUpdate rows
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)
 
 column :: Decode.Value a -> Decode.Row a
 column = Decode.column . Decode.nonNullable
+
+requireSingleUpdate :: Int64 -> Tx.Transaction ()
+requireSingleUpdate rows =
+  unless (rows == 1) (Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Response authority did not apply an event'; END $$")

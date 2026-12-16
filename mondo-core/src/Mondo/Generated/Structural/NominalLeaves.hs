@@ -33,6 +33,22 @@ parseInvitationIdLeaf :: Value -> Parser Nominals.InvitationId
 parseInvitationIdLeaf = withText "InvitationId" (either (fail . T.unpack) pure . Nominals.parseInvitationId)
 {-# NOINLINE parseInvitationIdLeaf #-}
 
+encodeQuestionIdLeaf :: Nominals.QuestionId -> Value
+encodeQuestionIdLeaf = String . Nominals.questionIdText
+{-# NOINLINE encodeQuestionIdLeaf #-}
+
+parseQuestionIdLeaf :: Value -> Parser Nominals.QuestionId
+parseQuestionIdLeaf = withText "QuestionId" (either (fail . T.unpack) pure . Nominals.parseQuestionId)
+{-# NOINLINE parseQuestionIdLeaf #-}
+
+encodeResponseIdLeaf :: Nominals.ResponseId -> Value
+encodeResponseIdLeaf = String . Nominals.responseIdText
+{-# NOINLINE encodeResponseIdLeaf #-}
+
+parseResponseIdLeaf :: Value -> Parser Nominals.ResponseId
+parseResponseIdLeaf = withText "ResponseId" (either (fail . T.unpack) pure . Nominals.parseResponseId)
+{-# NOINLINE parseResponseIdLeaf #-}
+
 encodeSubjectRefLeaf :: SubjectRef -> Value
 encodeSubjectRefLeaf = toJSON . nominalToRepresentation Bindings.subjectRefBinding
 {-# NOINLINE encodeSubjectRefLeaf #-}

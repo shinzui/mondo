@@ -26,10 +26,46 @@ mapped opaque AnswerPatch {
   fixtures = "Mondo.Response.Fixtures.answerPatchFixtures"
 }
 
+mapped structural enum ResponsePathReason {
+  haskell package=mondo-core module=Mondo.Response.Path type=PathReason
+  binding = "Mondo.Bindings.responsePathReasonBinding"
+  binding-version = "1"
+  canonical-type = "mondo.ResponsePathReason.v1"
+  fixtures = "Mondo.Response.Fixtures.pathReasonFixtures"
+  wire string {
+    Unconditional as "unconditional"
+    ConditionMet as "condition_met"
+    ConditionNotMet as "condition_not_met"
+  }
+}
+
+mapped structural record ResponsePathStep {
+  haskell package=mondo-core module=Mondo.Response.Path type=PathStep
+  binding = "Mondo.Bindings.responsePathStepBinding"
+  binding-version = "1"
+  canonical-type = "mondo.ResponsePathStep.v1"
+  fixtures = "Mondo.Response.Fixtures.pathStepFixtures"
+  wire object constructor=ResponsePathStep unknown-fields=reject {
+    questionId as "question" : QuestionId required
+    asked as "asked" : Bool required
+    reason as "reason" : ResponsePathReason required
+  }
+}
+
+mapped structural value StoredResponsePath {
+  haskell package=mondo-core module=Mondo.Response.Path type=Path
+  binding = "Mondo.Bindings.responsePathBinding"
+  binding-version = "1"
+  canonical-type = "mondo.StoredResponsePath.v1"
+  fixtures = "Mondo.Response.Fixtures.pathFixtures"
+  wire List ResponsePathStep
+}
+
 enum ResponseRejection {
   InvalidResponseRevision=invalid-response-revision
   ResponseNotFound=response-not-found
   ResponseChanged=response-changed
+  ResponseEnded=response-ended
 }
 
 enum ResponseNoOp {
@@ -40,7 +76,7 @@ aggregate Response
   domain-outcomes rejection=ResponseRejection no-op=ResponseNoOp
   regs
     saveCount Natural = 0
-  states Missing InProgress
+  states Missing InProgress SubmittedState ExpiredState
 
   command OpenResponse {
     responseId:ResponseId instrumentId:InstrumentId revisionNumber:Natural identityPolicy:IdentityPolicy
@@ -53,6 +89,16 @@ aggregate Response
     responseId:ResponseId answerPatch as "patch":AnswerPatch expectedSaveCount:Natural commandId:CommandId changedAt:Time
   }
   event AnswersSaved = fields(SaveAnswers)
+
+  command SubmitResponse {
+    responseId:ResponseId submittedPath as "path":StoredResponsePath expectedSaveCount:Natural commandId:CommandId changedAt:Time
+  }
+  event ResponseSubmitted = fields(SubmitResponse)
+
+  command ExpireResponse {
+    responseId:ResponseId commandId:CommandId changedAt:Time
+  }
+  event ResponseExpired = fields(ExpireResponse)
 
   Missing -- OpenResponse -->
     guard cmd.revisionNumber > 0
@@ -85,6 +131,68 @@ aggregate Response
     outcome rejected ResponseRejection.ResponseChanged
     goto InProgress
 
+  Missing -- SubmitResponse -->
+    outcome rejected ResponseRejection.ResponseNotFound
+    goto Missing
+
+  InProgress -- SubmitResponse -->
+    guard cmd.expectedSaveCount == reg.saveCount
+    outcome accepted
+    emit ResponseSubmitted
+    goto SubmittedState
+
+  InProgress -- SubmitResponse -->
+    guard cmd.expectedSaveCount != reg.saveCount
+    outcome rejected ResponseRejection.ResponseChanged
+    goto InProgress
+
+  Missing -- ExpireResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto Missing
+
+  InProgress -- ExpireResponse -->
+    outcome accepted
+    emit ResponseExpired
+    goto ExpiredState
+
+  SubmittedState -- OpenResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto SubmittedState
+
+  SubmittedState -- SaveAnswers -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto SubmittedState
+
+  SubmittedState -- SubmitResponse -->
+    guard cmd.expectedSaveCount == reg.saveCount
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto SubmittedState
+
+  SubmittedState -- SubmitResponse -->
+    guard cmd.expectedSaveCount != reg.saveCount
+    outcome rejected ResponseRejection.ResponseChanged
+    goto SubmittedState
+
+  SubmittedState -- ExpireResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto SubmittedState
+
+  ExpiredState -- OpenResponse -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto ExpiredState
+
+  ExpiredState -- SaveAnswers -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto ExpiredState
+
+  ExpiredState -- SubmitResponse -->
+    outcome rejected ResponseRejection.ResponseEnded
+    goto ExpiredState
+
+  ExpiredState -- ExpireResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto ExpiredState
+
   wire kind=ctorName fields=camelCase schemaVersion=1
 
 operation OpenResponse
@@ -93,5 +201,14 @@ operation OpenResponse
 
 
 operation SaveAnswers
+  command on Response
+    stream from responseId via responseStream
+
+
+operation SubmitResponse
+  command on Response
+    stream from responseId via responseStream
+
+operation ExpireResponse
   command on Response
     stream from responseId via responseStream
