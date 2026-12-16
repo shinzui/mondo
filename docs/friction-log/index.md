@@ -9,3 +9,6 @@ okf_version: "0.2"
 # Friction Entry
 
 - [OKF profile initialization stalled on the unpinned registry URL](1-okf-profile-initialization-stalled-on-the-unpinned-registry-url.md) - OKF could not evaluate the unpinned profile registry URL, so bootstrap used the release’s published Dhall hash.
+- [The seeded module directive duplicates the Haskell namespace at first scaffold](2-the-seeded-module-directive-duplicates-the-haskell-namespace-at-first-scaffold.md) - The base Keiro seed combines an explicit module root with the same context name, producing Mondo.Mondo.* when a real aggregate is added.
+- [Keiro 0.28 selects an Effectful release it cannot build against](3-keiro-0-28-selects-an-effectful-release-it-cannot-build-against.md) - The cohort solved with effectful-core 2.6.1.0 under Keiro’s published bounds, then the Keiro runtime failed to compile its workflow recorder.
+- [The generated behavior module requires containers outside the Cabal fragment](4-the-generated-behavior-module-requires-containers-outside-the-cabal-fragment.md) - The Keiro DSL 0.28 scaffold imports Data.Map.Strict for behavioral conformance while its Cabal fragment omits containers.

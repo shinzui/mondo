@@ -1,0 +1,49 @@
+-- keiro-dsl build manifest for mondo.keiro-workspace
+-- Paste the complete fragment below into the consuming Cabal stanza.
+-- The generated layer is overwritten on every scaffold; hole modules are
+-- create-if-absent (filled by hand).
+
+default-language: GHC2024
+default-extensions:
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+exposed-modules:
+    Mondo.Generated.Conformance
+
+other-modules:
+    Mondo.Bindings
+    Mondo.Generated.BehaviorSourceMap
+    Mondo.Generated.Inspection
+    Mondo.Generated.NominalProjections
+    Mondo.Generated.Nominals
+    Mondo.Generated.Nominals.Internal
+    Mondo.Generated.ReplayAudit
+    Mondo.Instrument.BehaviorHoles
+    Mondo.Instrument.Generated.BehaviorContract
+    Mondo.Instrument.Generated.Codec
+    Mondo.Instrument.Generated.Domain
+    Mondo.Instrument.Generated.EventStream
+    Mondo.Instrument.Generated.Harness
+    Mondo.Instrument.Generated.Projection
+    Mondo.Instrument.Generated.Transducer
+
+build-depends:
+    , aeson
+    , base
+    , effectful-core
+    , keiki
+    , keiro
+    , mondo-core
+    , text
+    , time
+
+consumer-packages:
+    mondo-core
+
+consumer-modules:
+    Mondo.Bindings
+    Mondo.Instrument.Title
+    Mondo.Subject

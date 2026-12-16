@@ -1,0 +1,8 @@
+migration: adopting pre-workspace scaffold output into workspace mondo
+  legacy record: (none for this context)
+  claimed: nothing was attributable to this workspace
+  unclaimed: 2 file(s) this workspace does not own; left untouched:
+    Mondo/Bootstrap.hs
+    Mondo/Prelude.hs
+note: keiro-dsl never deletes files. The legacy record was marked superseded, not removed.
+note: the full report is kept at keiro-dsl-migration-report.workspace.mondo.txt

@@ -219,7 +219,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
 | 1 | Bootstrap the Mondo repository on the Keiro six-package seed | docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md | None | None | Complete |
-| 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Not Started |
+| 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | In Progress |
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Not Started |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Not Started |
 | 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Not Started |
@@ -445,7 +445,7 @@ below.
 
 ## Progress
 
-EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 is eligible.
+EP-1 passed its full check from a fresh clone on 2026-12-16. EP-2 verified the Instrument aggregate and is implementing the runtime walking skeleton.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 
@@ -467,6 +467,14 @@ Three gates span the initiative.
 ## Surprises & Discoveries
 
 These findings from research on 2026-12-16 affect more than one child plan.
+
+- The first aggregate exposed a duplicated namespace from the module root and
+  context. EP-2 derives the Haskell namespace from the context in collocated
+  layout. The Keiro diff reported no replay impact. See FRIC-2 in `docs/friction-log/`.
+- The first real Keiro build required Effectful 2.7 within the original snapshot.
+  [ADR-5](../adr/5-pin-the-effectful-2-7-runtime-cohort.md) records the compatible releases.
+  The generated behavior contract also needs a direct `containers` dependency.
+  See FRIC-3 and FRIC-4 in `docs/friction-log/`.
 
 - Keiro 0.28.0.0 reached Hackage on 2026-12-12. The structural example the Seihou brief
   names, `mori://shinzui/jinmyaku`, is on 0.26, and Shiori is on 0.27. From 0.28 the

@@ -1,0 +1,48 @@
+language keiro-dsl 6
+context mondo
+
+mapped nominal InstrumentTitle : Text {
+  haskell package=mondo-core module=Mondo.Instrument.Title type=InstrumentTitle
+  binding = "Mondo.Bindings.instrumentTitleBinding"
+  binding-version = "1"
+  canonical-type = "mondo.InstrumentTitle.v1"
+  fixtures = "Mondo.Bindings.instrumentTitleFixtures"
+}
+
+enum InstrumentRejection {
+  InstrumentAlreadyExists=instrument-already-exists IdentityPolicyNotSupported=identity-policy-not-supported
+}
+
+enum InstrumentNoOp { InstrumentUnchanged=instrument-unchanged }
+
+aggregate Instrument
+  domain-outcomes rejection=InstrumentRejection no-op=InstrumentNoOp
+  regs
+  states Missing Draft
+
+  command CreateInstrument {
+    instrumentId:InstrumentId owner:SubjectRef drafter:SubjectRef drafterKind:SubjectKind
+    title:InstrumentTitle identityPolicy:IdentityPolicy commandId:CommandId createdAt:Time
+  }
+  event InstrumentCreated = fields(CreateInstrument)
+
+  Missing -- CreateInstrument -->
+    guard cmd.identityPolicy == IdentityPolicy.Attributed
+    outcome accepted
+    emit InstrumentCreated
+    goto Draft
+
+  Missing -- CreateInstrument -->
+    guard cmd.identityPolicy != IdentityPolicy.Attributed
+    outcome rejected InstrumentRejection.IdentityPolicyNotSupported
+    goto Missing
+
+  Draft -- CreateInstrument -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyExists
+    goto Draft
+
+  wire kind=ctorName fields=camelCase schemaVersion=1
+
+operation CreateInstrument
+  command on Instrument
+    stream from instrumentId via instrumentStream

@@ -1,5 +1,16 @@
 language keiro-dsl 6
 context mondo
 
-# Add shared declarations here. Each aggregate belongs in its own complete
-# member, registered once in the workspace. No sample business domain is assumed.
+id InstrumentId prefix=instrument
+id CommandId prefix=command
+
+enum IdentityPolicy { Attributed=attributed Confidential=confidential Anonymous=anonymous }
+enum SubjectKind { Person=person Agent=agent }
+
+mapped nominal SubjectRef : Text {
+  haskell package=mondo-core module=Mondo.Subject type=SubjectRef
+  binding = "Mondo.Bindings.subjectRefBinding"
+  binding-version = "1"
+  canonical-type = "mondo.SubjectRef.v1"
+  fixtures = "Mondo.Bindings.subjectRefFixtures"
+}

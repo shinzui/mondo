@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Add inline command authority, complete behavior witnesses, atomic retry recovery and runtime assembly checks."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T12:48:21Z
+      mode: "implement"
+      note: "Implement and verify the standalone instrument command and runtime seam."
 ---
 
 # Stand up the runtime walking skeleton with one instrument command end to end
@@ -51,8 +56,10 @@ how a write becomes a row that a query returns.
 
 ## Progress
 
-- [ ] M1: The `Instrument` aggregate with one command is declared in the domain workspace,
-      generated, and proven by the domain harness and the generated conformance package.
+- [x] M1 (2026-12-16): The domain and diagram suites passed. The generated
+      conformance gate verified all three witnesses, and a disposable copy with the
+      duplicate-create witness removed failed with one missing key. Two scaffolds
+      were byte-identical. Keiro reported the workspace namespace change as replay-neutral.
 - [ ] M2: `mondo-migrate` composes Kiroku, Keiro, and Mondo migrations into one plan, and the
       migrations test proves a fresh apply and a second apply that does nothing.
 - [ ] M3: Configuration resolves through Settei with working diagnostics, and both
@@ -68,7 +75,20 @@ how a write becomes a row that a query returns.
 
 ## Surprises & Discoveries
 
-(None yet.)
+- The seeded explicit module root doubled the context namespace. The workspace now
+  derives `Mondo` from its context. Keiro reports a consumer-build advisory and
+  no replay impact. See FRIC-2 in `docs/friction-log/`.
+- Keiro 0.28 requires a binding module separate from the nominal types when
+  scaffolded binding code imports those types. The consumer bindings are
+  composed in `Mondo.Bindings`.
+- Hackage allowed Keiro 0.28 with Effectful 2.6.1.0, but `Keiro.Workflow.Recording`
+  requires the Effectful 2.7 `LocalEnv` shape. [ADR-5](../adr/5-pin-the-effectful-2-7-runtime-cohort.md)
+  keeps the original snapshot and pins the compatible releases. See FRIC-3.
+- The released Cabal fragment omits `containers` even though the generated behavior
+  contract imports it. The core library declares that direct dependency. See FRIC-4.
+- The generated history codec accepts legacy ID text by design. Mondo's new streams
+  have no such history. The hand-owned Instrument stream validates generated ID
+  values at event admission while preserving the generated wire format.
 
 
 ## Decision Log
@@ -79,7 +99,7 @@ how a write becomes a row that a query returns.
   a duplicate unless receipts work.
   Date: 2026-12-16
 
-- Decision (provisional, open decision 7 of `docs/initial-spec.md`): Alone, a caller presents
+- Decision (owner-approved for the invited service, open decision 7 of `docs/initial-spec.md`): Alone, a caller presents
   a bearer API token. The operator configures tokens as a mounted secret that lists, for each
   token, its SHA-256 digest, a subject reference, whether the subject is a person or an
   agent, the person an agent acts for, and whether it is an operator.
@@ -87,11 +107,11 @@ how a write becomes a row that a query returns.
   port is what later plans depend on; the adapter can be replaced.
   Date: 2026-12-16
 
-- Decision (provisional, open decision 8): One deployment serves one organization. No stream
+- Decision (owner-approved for the invited service, open decision 8): One deployment serves one organization. No stream
   name, table, or route carries a tenant key.
   Rationale: The specification describes a standalone deployment as Mondo and its database.
-  Adding a tenant key later would touch every stream and table, so confirm this with the
-  owner before Milestone 1.
+  A tenant key would affect every stream and table. The owner approved this deployment
+  model before Milestone 1.
   Date: 2026-12-16
 
 - Decision (provisional, open decision 1): `IdentityPolicy` has the values attributed,

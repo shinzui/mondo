@@ -53,8 +53,9 @@ install or assume the tool already on PATH matches the selected release.
 
 ## Author one workspace before domain Haskell
 
-Use `domain/mondo.keiro-workspace` as the single command target. Preserve the explicit
-`module Mondo`, `layout collocated`, and `runtime-package mondo-core`.
+Use `domain/mondo.keiro-workspace` as the single command target. Keep `layout collocated` and
+`runtime-package mondo-core`. The `mondo` context supplies the `Mondo` module
+namespace. An explicit `module Mondo` would prepend a second namespace segment.
 Keep shared declarations in `domain/mondo/shared.keiro`; each aggregate has one complete
 member in the same directory, registered once by a manifest-relative `spec` clause. All members
 share the same context and explicit Language 6 contract. Preserve the Language 6 preamble

@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+* **Decision**: Record ADR-5 and supersede ADR-2 with the compatible Effectful releases.
+
+
+* **Decision**: Record ADR-4 for the Instrument stream and generated identifiers.
+
+
 * **Decision**: Record ADR-3 and the dependency check for the six packages.
 
 

@@ -37,4 +37,6 @@ constraints:
   relay-pagination-servant ==0.2.0.0,
   relay-pagination-hasql ==0.2.0.0,
   relay-pagination-conformance ==0.2.0.0,
-  ephemeral-pg ==0.3.1.0
+  ephemeral-pg ==0.3.1.0,
+  effectful ==2.7.1.0,
+  effectful-core ==2.7.1.2

@@ -3,12 +3,13 @@ type: Architecture Decision Record
 title: Pin the runtime cohort to published releases
 description: Mondo resolves its runtime and the Keiro DSL on GHC 9.12.4 against one verified Hackage snapshot.
 docId: ADR-2
-status: Accepted
+status: Superseded
+supersededBy: ADR-5
 date: 2026-12-16
 generated:
   by: codex-cli/gpt-6.2-sol
   at: 2026-12-16T12:41:07Z
-timestamp: 2026-12-16T12:41:07Z
+timestamp: 2026-12-16T13:00:12Z
 originatingPlan: docs/plans/1-bootstrap-the-mondo-repository-on-the-keiro-six-package-seed.md
 ---
 

@@ -59,7 +59,17 @@ in  Schema.Project::{
       ]
     , packages =
       [ package "mondo-core" Schema.PackageType.Library
-          [ released "ekmett/lens:lens" ">=5.3 && <5.4" ]
+          [ released "haskell/aeson:aeson" ">=2.2 && <2.4"
+          , released "containers" ">=0.7 && <0.8"
+          , released "directory" ">=1.3 && <1.4"
+          , released "effectful/effectful:effectful-core" ">=2.7.1.1 && <2.8"
+          , released "filepath" ">=1.5 && <1.6"
+          , released "shinzui/keiki:keiki" "^>=0.9.1.0"
+          , released "shinzui/keiro:keiro" "^>=0.28.0.0"
+          , released "ekmett/lens:lens" ">=5.3 && <5.4"
+          , released "text" ">=2.1 && <2.2"
+          , released "time" ">=1.14 && <1.15"
+          ]
       , package "mondo-api" Schema.PackageType.Library
           [ local "mondo-core"
           , released "ekmett/lens:lens" ">=5.3 && <5.4"

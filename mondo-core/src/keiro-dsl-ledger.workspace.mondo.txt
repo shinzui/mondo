@@ -1,0 +1,46 @@
+keiro-dsl workspace scaffold record v1
+service: mondo
+manifest: mondo.keiro-workspace
+context: mondo
+module-root: (none)
+layout: collocated
+naming-edition idiomatic-v2
+member mondo/instrument.keiro
+member mondo/shared.keiro
+source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/instrument.keiro","sourceForm":"declared"}
+source-language {"declaredLanguageVersion":6,"effectiveLanguageVersion":6,"path":"mondo/shared.keiro","sourceForm":"declared"}
+semantic-contract {"languageSupport":"stable","languageVersion":6,"runtimeSemantics":"keiro-dsl/runtime-semantics/5"}
+module {"kind":"generated","path":"Mondo/Generated/BehaviorSourceMap.hs","roleFamily":"BehaviorSourceMap","roleOwnerKind":"context","roleOwnerName":"context mondo behavior source map"}
+module {"kind":"generated","path":"Mondo/Generated/Nominals.hs","roleFamily":"Nominals","roleOwnerKind":"context","roleOwnerName":"context mondo generated nominal declarations"}
+module {"kind":"generated","path":"Mondo/Generated/Nominals/Internal.hs","roleFamily":"Internal","roleOwnerKind":"context","roleOwnerName":"context mondo generated nominal ID internals"}
+module {"kind":"generated","path":"Mondo/Generated/NominalProjections.hs","roleFamily":"NominalProjections","roleOwnerKind":"context","roleOwnerName":"context mondo nominal scalar projection facade"}
+module {"kind":"hole","path":"Mondo/Bindings.hs","roleFamily":"Bindings","roleOwnerKind":"consumer","roleOwnerName":"consumer binding skeleton Mondo.Bindings"}
+module {"kind":"generated","path":"Mondo/Generated/ReplayAudit.hs","roleFamily":"ReplayAudit","roleOwnerKind":"context","roleOwnerName":"context mondo replay-audit assembly"}
+module {"kind":"generated","path":"Mondo/Generated/Inspection.hs","roleFamily":"Inspection","roleOwnerKind":"context","roleOwnerName":"context mondo inspection catalog"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Domain.hs","roleFamily":"Domain","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Codec.hs","roleFamily":"Codec","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Transducer.hs","roleFamily":"Transducer","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/BehaviorContract.hs","roleFamily":"BehaviorContract","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"hole","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/BehaviorHoles.hs","roleFamily":"BehaviorHoles","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate behavior witnesses Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/EventStream.hs","roleFamily":"EventStream","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Projection.hs","roleFamily":"Projection","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","owner":"mondo/instrument.keiro","path":"Mondo/Instrument/Generated/Harness.hs","roleFamily":"Harness","roleOwnerKind":"mondo/instrument.keiro:","roleOwnerName":"mondo/instrument.keiro: aggregate Instrument (line 18)"}
+module {"kind":"generated","path":"Mondo/Generated/Conformance.hs","roleFamily":"Conformance","roleOwnerKind":"context","roleOwnerName":"context mondo service conformance facade"}
+nominal-mapping {"bindingSymbol":"Mondo.Bindings.instrumentTitleBinding","bindingVersion":"1","canonicalType":"mondo.InstrumentTitle.v1","category":"scalar","fixtureSymbol":"Mondo.Bindings.instrumentTitleFixtures","initialSymbol":null,"mode":"nominal","module":"Mondo.Instrument.Title","package":"mondo-core","representation":"Text","schema":1,"specName":"InstrumentTitle","type":"InstrumentTitle"}
+nominal-mapping {"bindingSymbol":"Mondo.Bindings.subjectRefBinding","bindingVersion":"1","canonicalType":"mondo.SubjectRef.v1","category":"scalar","fixtureSymbol":"Mondo.Bindings.subjectRefFixtures","initialSymbol":null,"mode":"nominal","module":"Mondo.Subject","package":"mondo-core","representation":"Text","schema":1,"specName":"SubjectRef","type":"SubjectRef"}
+id-domain id-domain|name=InstrumentId|contract=keiro-dsl/id-domain/typeid-v7/1|prefix=instrument|separator=_|json=canonical-json-text
+id-domain id-domain|name=CommandId|contract=keiro-dsl/id-domain/typeid-v7/1|prefix=command|separator=_|json=canonical-json-text
+nominal-equality nominal-equality|name=CommandId|contract=keiro-dsl/nominal-equality/2|key=Text|domain=typeid-v7-text:command:keiro-dsl/id-domain/typeid-v7/1|owner=generated
+nominal-equality nominal-equality|name=IdentityPolicy|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:attributed,confidential,anonymous|owner=generated
+nominal-equality nominal-equality|name=InstrumentId|contract=keiro-dsl/nominal-equality/2|key=Text|domain=typeid-v7-text:instrument:keiro-dsl/id-domain/typeid-v7/1|owner=generated
+nominal-equality nominal-equality|name=InstrumentNoOp|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:instrument-unchanged|owner=generated
+nominal-equality nominal-equality|name=InstrumentRejection|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:instrument-already-exists,identity-policy-not-supported|owner=generated
+nominal-equality nominal-equality|name=SubjectKind|contract=keiro-dsl/nominal-equality/1|key=Text|domain=finite-text:person,agent|owner=generated
+binding {"kind":"binding","mappedName":"InstrumentTitle","module":"Mondo.Bindings","path":null,"schema":1,"signature":"instrumentTitleBinding :: NominalBinding Mondo.Instrument.Title.InstrumentTitle Text","symbol":"instrumentTitleBinding"}
+binding {"kind":"fixtures","mappedName":"InstrumentTitle","module":"Mondo.Bindings","path":null,"schema":1,"signature":"instrumentTitleFixtures :: NominalFixtureCases Mondo.Instrument.Title.InstrumentTitle","symbol":"instrumentTitleFixtures"}
+binding {"kind":"binding","mappedName":"SubjectRef","module":"Mondo.Bindings","path":null,"schema":1,"signature":"subjectRefBinding :: NominalBinding Mondo.Subject.SubjectRef Text","symbol":"subjectRefBinding"}
+binding {"kind":"fixtures","mappedName":"SubjectRef","module":"Mondo.Bindings","path":null,"schema":1,"signature":"subjectRefFixtures :: NominalFixtureCases Mondo.Subject.SubjectRef","symbol":"subjectRefFixtures"}
+behavior {"aggregate":"Instrument","command":"CreateInstrument","evidence":"generated-authoritative","key":"behavior-v1-34f95b08d6c69f1d","kind":"live-transition","outputs":[],"owner":"mondo/instrument.keiro","source":"Missing"}
+behavior {"aggregate":"Instrument","command":"CreateInstrument","evidence":"generated-authoritative","key":"behavior-v1-84a053b566bea44a","kind":"live-transition","outputs":[{"command":"CreateInstrument","ownership":"generated-command-identity"}],"owner":"mondo/instrument.keiro","source":"Missing"}
+behavior {"aggregate":"Instrument","command":"CreateInstrument","evidence":"generated-authoritative","key":"behavior-v1-e84c5172efff895d","kind":"live-transition","outputs":[],"owner":"mondo/instrument.keiro","source":"Draft"}
+semantic-impact {"declarations":[],"mappedSurfaceEvidenceVersion":1,"serviceInventory":[]}

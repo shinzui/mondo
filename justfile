@@ -36,7 +36,7 @@ keiro-diff:
     .bin/keiro-dsl diff domain/mondo.keiro-workspace --since HEAD --explain --emit-goldens golden-payloads --report-out .artifacts/keiro-diff.json --replay-impact-out .artifacts/replay-impact.json
 
 keiro-conformance:
-    cabal test keiro-mondo-conformance:conformance
+    cabal test keiro-mondo-conformance:conformance --test-options=--behavior-complete --test-show-details=direct
 
 # Build first: stdout from the executable is schema JSON only.
 openapi:
@@ -88,4 +88,11 @@ okf-check:
 fmt-check:
     nix build ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).treefmt" --no-link --no-write-lock-file
 
-check: ports-boundary-check keiro-check build test openapi-check test-tools api-validate api-render fixture-plan fmt-check okf-check
+diagrams:
+    mkdir -p docs/diagrams
+    cabal run -v0 mondo-diagrams -- --write
+
+diagrams-check:
+    cabal run -v0 mondo-diagrams -- --check
+
+check: ports-boundary-check keiro-check build keiro-conformance test diagrams-check openapi-check test-tools api-validate api-render fixture-plan fmt-check okf-check

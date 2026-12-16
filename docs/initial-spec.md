@@ -481,9 +481,11 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    or a separate service. The proposal is one service with an isolated endpoint.
 6. **Evaluation.** Who supplies labelled example answers, and what result is enough to
    publish.
-7. **Authentication alone.** Whether a deployment with no Kikan service uses its own API
-   tokens or embeds `mori://shinzui/shomei`.
-8. **Tenancy.** Whether one deployment serves one organization or many.
+7. **Authentication alone.** The invited standalone service uses operator-configured bearer
+   API tokens. A token identifies a person or an agent, and an agent token may name the
+   owner it acts for. Approved on 2026-12-16.
+8. **Tenancy.** The invited standalone service uses one deployment per organization. Its
+   streams, tables and routes have no tenant key. Approved on 2026-12-16.
 9. **Recurring instruments.** Whether a weekly retrospective is one instrument opened many
    times or a new instrument each time.
 10. **Amendment.** Whether a submitted response can be amended before the deadline.
