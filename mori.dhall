@@ -79,6 +79,7 @@ in  Schema.Project::{
           , released "shinzui/kiroku:kiroku-store" "^>=0.13.0.2"
           , released "ekmett/lens:lens" ">=5.3 && <5.4"
           , released "MMZK1526/mmzk-typeid:mmzk-typeid" ">=0.6 && <0.8"
+          , released "network-uri" ">=2.6.4.2 && <2.7"
           , released "optparse-applicative" ">=0.18 && <0.20"
           , released "shinzui/pg-migrate:pg-migrate" "^>=1.2.0.0"
           , released "jappeace/ram:ram" ">=0.22 && <0.23"

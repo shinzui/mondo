@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-16T09:56:45Z
       mode: "update"
       note: "Require consent and reviewed versions, preserve the durable reservation and cover branch changes and races."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-16T16:56:57Z
+      mode: "implement"
+      note: "Implement pure answer validation and response path computation."
 ---
 
 # Collect responses along condition paths
@@ -51,8 +56,10 @@ one response and nothing else.
 
 ## Progress
 
-- [ ] M1: Answers, their validation against a question, and path computation exist as pure
-      functions with property tests.
+- [x] M1 (2026-12-16): Typed answer validation and deterministic path computation passed
+      the definition suite, including 100 cases checking that skipped answers cannot
+      affect later path steps. The suite also checked clearing on branch changes,
+      deliberate blanks, required questions and atomic patch rejection.
 - [ ] M2: A response is opened under an invitation, once, only while the invitation and the
       instrument allow it, and opening alone establishes participation.
 - [ ] M3: Answers are saved in part and read back from the response's own stream.

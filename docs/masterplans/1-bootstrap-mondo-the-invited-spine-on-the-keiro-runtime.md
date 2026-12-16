@@ -227,7 +227,7 @@ The initiative should produce ADRs for the decisions listed at the end of Integr
 | 2 | Stand up the runtime walking skeleton with one instrument command end to end | docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md | EP-1 | None | Complete |
 | 3 | Model instruments, questions, and immutable revisions | docs/plans/3-model-instruments-questions-and-immutable-revisions.md | EP-2 | None | Complete |
 | 4 | Issue invitations and links to a fixed audience | docs/plans/4-issue-invitations-and-links-to-a-fixed-audience.md | EP-3 | None | Complete |
-| 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | Not Started |
+| 5 | Collect responses along condition paths | docs/plans/5-collect-responses-along-condition-paths.md | EP-4 | None | In Progress |
 | 6 | Serve results and progress under the identity policy | docs/plans/6-serve-results-and-progress-under-the-identity-policy.md | EP-5 | None | Not Started |
 | 7 | Remove responses by retention, withdrawal, and erasure | docs/plans/7-remove-responses-by-retention-withdrawal-and-erasure.md | EP-6 | None | Not Started |
 
@@ -460,6 +460,7 @@ EP-4 passed `just check` on 2026-12-16. Its evidence includes resumable
 audiences, one-time link delivery, generation checks, opaque durable timers,
 close expiry and signed facts. The Invitation authority rebuild preserved the
 credential and published no second fact.
+EP-5 is in progress. Its pure answer and branching checks passed.
 The owner approved single-organization deployments and operator-configured API
 tokens with optional agent delegation.
 

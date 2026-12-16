@@ -8,6 +8,7 @@ import Data.Text qualified as Text
 import Mondo.App.Settings (Limits (..))
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Identity (IdentityPolicy (..))
+import ResponsePath (responseTests)
 import Test.QuickCheck (arbitrary, chooseInt, elements, forAll, isSuccess, quickCheckResult, shuffle, (===))
 import Test.Tasty (defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -20,7 +21,8 @@ main = do
   defaultMain $
     testGroup
       "Instrument definitions"
-      [ testCase "golden binds every answer domain and condition form" $ do
+      [ responseTests,
+        testCase "golden binds every answer domain and condition form" $ do
           expected <- eitherDecodeFileStrict' @Value goldenFile
           Right (toJSON definition) @?= expected
           fmap validatedDefinition (validateDefinition limits Attributed definition) @?= Right definition,
