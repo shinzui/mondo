@@ -60,7 +60,7 @@ library
     keiro ^>=0.28.0.0,
     kiroku-store ^>=0.13.0.2,
     mondo-core ==0.1.0.0,
-    pg-migrate ^>=1.2.0.0,
+    pg-migrate ^>=1.3.0.0,
     shibuya-core ^>=0.13.0.1,
     shibuya-kiroku-adapter ^>=0.8.0.0,
     text >=2.1 && <2.2,

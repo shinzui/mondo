@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Decision**: Record ADR-27 and supersede ADR-5: pin pg-migrate 1.3.0.0 at index-state 2026-12-17T14:20:14Z and admit it for the capped Keiro and Kiroku migration packages through allow-newer.
+
+
 * **Decision**: ADR-26: let the owner discard visitor responses as a removal cause
 
 

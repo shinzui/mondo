@@ -184,7 +184,7 @@ library
     mmzk-typeid >=0.6 && <0.8,
     network-uri >=2.6.4.2 && <2.7,
     optparse-applicative >=0.18 && <0.20,
-    pg-migrate ^>=1.2.0.0,
+    pg-migrate ^>=1.3.0.0,
     ram >=0.22 && <0.23,
     relay-pagination ^>=0.2.0.0,
     relay-pagination-hasql ^>=0.2.0.0,

@@ -3,7 +3,8 @@ type: Architecture Decision Record
 title: Pin the Effectful 2.7 runtime cohort
 description: Keiro 0.28.0.0 builds with Effectful 2.7 within the verified Hackage snapshot.
 docId: ADR-5
-status: Accepted
+status: Superseded
+supersededBy: ADR-27
 date: 2026-12-16
 generated:
   by: codex-cli/gpt-6.2-sol
@@ -11,6 +12,10 @@ generated:
 timestamp: 2026-12-16T13:00:12Z
 supersedes: ADR-2
 originatingPlan: docs/plans/2-stand-up-the-runtime-walking-skeleton-with-one-instrument-command-end-to-end.md
+amended:
+  - by: claude-code/claude-opus-5-5
+    at: "2026-12-17T14:50:34Z"
+    change: "Superseded by ADR-27, which moves the cohort to pg-migrate 1.3.0.0 at a later snapshot."
 ---
 
 # Pin the Effectful 2.7 runtime cohort

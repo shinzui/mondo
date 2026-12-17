@@ -32,16 +32,9 @@ migration-status:
 migration-verify:
     DATABASE_URL="${DATABASE_URL:-${PG_CONNECTION_STRING:?Set DATABASE_URL or enter nix develop}}" cabal run -v0 mondo-migrate -- verify
 
-# Creates NNNN-<slug>.sql from the description; write its SQL before the next migrate command.
+# pg-migrate infers NNNN-<slug>.sql from the description.
 new-migration $description:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    manifest=mondo-migrations/migrations/application/manifest
-    last=$(grep -E '^[0-9]{4}-' "$manifest" | tail -n 1 | cut -c1-4)
-    next=$(printf '%04d' $((10#$last + 1)))
-    slug=$(printf '%s' "$description" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
-    if [ -z "$slug" ]; then echo "The description needs at least one letter or digit." >&2; exit 1; fi
-    cabal run -v0 mondo-migrate -- new --manifest "$manifest" --name "$next-$slug" --description "$description"
+    cabal run -v0 mondo-migrate -- new --manifest mondo-migrations/migrations/application/manifest --description "$description"
 
 keiro-tool:
     bash scripts/install-keiro-dsl

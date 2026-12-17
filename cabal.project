@@ -1,5 +1,5 @@
 -- See the published runtime cohort ADR in docs/adr/.
-index-state: 2026-12-12T22:08:53Z
+index-state: 2026-12-17T14:20:14Z
 with-compiler: ghc-9.12.4
 packages:
   mondo-core
@@ -26,8 +26,10 @@ constraints:
   kiroku-store-migrations ==0.7.3.0,
   keiki ==0.9.1.0,
   keiki-codec-json ==0.9.1.0,
-  pg-migrate ==1.2.0.0,
-  pg-migrate-cli ==1.2.0.0,
+  pg-migrate ==1.3.0.0,
+  pg-migrate-cli ==1.3.0.0,
+  pg-migrate-embed ==1.3.0.0,
+  pg-migrate-import-codd ==1.3.0.0,
   shibuya-core ==0.13.0.1,
   settei ==0.3.0.0,
   servant-health ==0.1.0.0,
@@ -40,3 +42,18 @@ constraints:
   ephemeral-pg ==0.3.1.0,
   effectful ==2.7.1.0,
   effectful-core ==2.7.1.2
+
+-- ADR-27: Keiro 0.28.0.0 and Kiroku 0.7.3.0 cap pg-migrate at 1.2 but build
+-- unchanged against 1.3.0.0. Remove once their releases admit pg-migrate 1.3.
+allow-newer:
+  keiro-migrations:pg-migrate,
+  keiro-migrations:pg-migrate-cli,
+  keiro-migrations:pg-migrate-embed,
+  keiro-migrations:pg-migrate-import-codd,
+  keiro-migrations:pg-migrate-test-support,
+  keiro-test-support:pg-migrate,
+  kiroku-store-migrations:pg-migrate,
+  kiroku-store-migrations:pg-migrate-cli,
+  kiroku-store-migrations:pg-migrate-embed,
+  kiroku-store-migrations:pg-migrate-import-codd,
+  kiroku-store-migrations:pg-migrate-test-support

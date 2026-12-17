@@ -8,21 +8,27 @@ import Data.Text.IO qualified as Text
 import Database.PostgreSQL.Migrate (defaultRunOptions)
 import Database.PostgreSQL.Migrate.CLI
 import Hasql.Connection.Settings qualified as Settings
-import Mondo.Migrations (resolveFrameworkPlan, resolveMondoPlan)
+import Mondo.Migrations (resolveMondoPlan)
 import Options.Applicative (execParser, fullDesc, helper, info, progDesc, (<**>))
 import System.Environment (lookupEnv)
 import System.Exit (die, exitFailure)
 
+-- | Parse first and build the plan only for commands that read it, so `--help`,
+-- `check`, and `new` keep working while a migration's SQL is unfinished.
 main :: IO ()
 main = do
-  -- Parse before reading Mondo's own SQL: `new` only edits files and the parser
-  -- ignores its plan, so an unfinished migration must not break either of them
-  -- or `--help`.
-  frameworkPlan <- resolveFrameworkPlan
-  command <- execParser (info (migrationCommandParser frameworkPlan <**> helper) (fullDesc <> progDesc "Manage Mondo database migrations"))
-  plan <- case command of
-    New {} -> pure frameworkPlan
-    _ -> resolveMondoPlan
+  command <- execParser (info (migrationCommandParserWithoutPlan <**> helper) (fullDesc <> progDesc "Manage Mondo database migrations"))
+  outcome <- runMigrationCommandWith (mondoEnvironment command) command
+  case formatForCommand command of
+    TextOutput -> Text.putStrLn (renderMigrationCommandText outcome)
+    JsonOutput -> LazyBytes.putStrLn (Aeson.encode (renderMigrationCommandJson outcome))
+  case exitClass outcome of
+    ExitSucceeded -> pure ()
+    _ -> exitFailure
+
+mondoEnvironment :: MigrationCommand -> IO CliEnvironment
+mondoEnvironment command = do
+  plan <- resolveMondoPlan
   settings <- case commandConnection command of
     Just options | not (isJust options.databaseSettings) -> do
       configured <- maybe "" Text.pack <$> lookupEnv "DATABASE_URL"
@@ -30,14 +36,7 @@ main = do
         then die "Set DATABASE_URL or pass --database-url for this command."
         else pure (Settings.connectionString configured)
     _ -> pure (Settings.connectionString "")
-  let environment = cliEnvironment settings plan defaultRunOptions
-  outcome <- runMigrationCommand environment command
-  case formatForCommand command of
-    TextOutput -> Text.putStrLn (renderMigrationCommandText outcome)
-    JsonOutput -> LazyBytes.putStrLn (Aeson.encode (renderMigrationCommandJson outcome))
-  case exitClass outcome of
-    ExitSucceeded -> pure ()
-    _ -> exitFailure
+  pure (cliEnvironment settings plan defaultRunOptions)
 
 formatForCommand :: MigrationCommand -> OutputFormat
 formatForCommand command = case command of
