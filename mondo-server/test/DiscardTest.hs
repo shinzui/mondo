@@ -71,10 +71,11 @@ sentence, address :: Text
 sentence = "The discarded visitor counted lanterns 5c21e."
 address = "discarded-visitor-5c21e@example.org"
 
-ownerToken, agentToken, otherToken, operatorToken :: ByteString
+ownerToken, agentToken, otherToken, otherAgentToken, operatorToken :: ByteString
 ownerToken = "mondo-discard-owner-token"
 agentToken = "mondo-discard-agent-token"
 otherToken = "mondo-discard-other-token"
+otherAgentToken = "mondo-discard-other-agent-token"
 operatorToken = "mondo-discard-operator-token"
 
 tokenEntries :: String
@@ -83,6 +84,7 @@ tokenEntries =
     [ entry ownerToken "person:discard-owner" "person" Nothing False,
       entry agentToken "agent:discard-agent" "agent" (Just "person:discard-owner") False,
       entry otherToken "person:discard-other" "person" Nothing False,
+      entry otherAgentToken "agent:discard-other-agent" "agent" (Just "person:discard-other") False,
       entry operatorToken "person:discard-operator" "person" Nothing True
     ]
   where
@@ -172,24 +174,29 @@ verifyDiscards config app limited = do
   counts config ownerCaller main' (5, 4)
   as ownerToken methodPost (one main' o1) (Just "discard-crossed-key-0001") Nothing >>= expectProblem 404 "response_not_found"
 
-  -- An agent for the owner is refused every route; another owner finds no
-  -- instrument.
+  -- Another owner, as a person or through an agent, finds no instrument.
   now <- getCurrentTime
-  forM_ [(agentToken, 403, "discard_requires_person"), (otherToken, 404, "instrument_not_found")] $ \(token, code, problem) -> do
+  forM_ [(otherToken, 404, "instrument_not_found"), (otherAgentToken, 404, "instrument_not_found")] $ \(token, code, problem) -> do
     sendJsonAs token app methodGet (preview main' beforeV2 now) Nothing Nothing >>= expectProblem code problem
     sendJsonAs token app methodPost (windowPath main') (Just "discard-refused-key-0001") (windowBody beforeV2 now 1) >>= expectProblem code problem
     sendJsonAs token app methodPost (one main' v2) (Just "discard-refused-key-0002") Nothing >>= expectProblem code problem
     sendJsonAs token app methodGet (status main' r1) Nothing Nothing >>= expectProblem code problem
 
-  -- A window of three: a stale count is refused, the right one discards.
-  previewed <- as ownerToken methodGet (preview main' beforeV2 beforeV5) Nothing Nothing
+  -- An agent acting for the owner reads the owner's discard, and discards a
+  -- window of three: a stale count is refused, the right one discards.
+  agentStatus <- as agentToken methodGet (status main' r1) Nothing Nothing
+  unless (statusCode agentStatus.simpleStatus == 200) (fail ("The owner's agent could not read a discard: " <> show agentStatus.simpleBody))
+  previewed <- as agentToken methodGet (preview main' beforeV2 beforeV5) Nothing Nothing
   unless (jsonField "count" previewed == Just (Number 3)) (fail ("The preview did not count three: " <> show previewed.simpleBody))
-  as ownerToken methodPost (windowPath main') (Just "discard-window-key-0001") (windowBody beforeV2 beforeV5 2) >>= expectProblem 409 "discard_count_changed"
+  as agentToken methodPost (windowPath main') (Just "discard-window-key-0001") (windowBody beforeV2 beforeV5 2) >>= expectProblem 409 "discard_count_changed"
   counts config ownerCaller main' (5, 4)
-  window <- as ownerToken methodPost (windowPath main') (Just "discard-window-key-0002") (windowBody beforeV2 beforeV5 3)
+  window <- as agentToken methodPost (windowPath main') (Just "discard-window-key-0002") (windowBody beforeV2 beforeV5 3)
   (r3, count3) <- started 202 window
   unless (count3 == 3) (fail "The window discard did not count three responses.")
   counts config ownerCaller main' (2, 1)
+  -- The audit records the agent's role and nothing of who it is.
+  agentAudit <- run config (scalar Decode.text ("SELECT cause||'/'||authorized_by FROM mondo.removal_audit WHERE removal_id=" <> Sql.param r3))
+  unless (agentAudit == "discard/owner-agent") (fail ("The agent's discard was recorded as " <> show agentAudit))
   future <- addUTCTime 3600 <$> getCurrentTime
   as ownerToken methodPost (windowPath main') (Just "discard-future-key-0001") (windowBody beforeV2 future 1) >>= expectProblem 400 "invalid_request"
   as ownerToken methodGet (preview main' beforeV2 future) Nothing Nothing >>= expectProblem 400 "invalid_request"

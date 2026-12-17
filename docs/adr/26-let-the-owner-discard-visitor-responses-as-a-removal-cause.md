@@ -1,14 +1,14 @@
 ---
 type: Architecture Decision Record
 title: Let the owner discard visitor responses as a removal cause
-description: The owner as a person, or the operator, discards one visitor response or every visitor response in a submission window with a previewed count, through the removal worklist under its own cause, with no fact and no change to the day's intake count.
+description: The owner, an agent acting for the owner, or the operator discards one visitor response or every visitor response in a submission window with a previewed count, through the removal worklist under its own cause, with no fact and no change to the day's intake count.
 docId: ADR-26
 status: Accepted
 date: 2026-12-17
 generated:
   by: claude-code/claude-opus-5-5
   at: 2026-12-17T04:08:27Z
-timestamp: 2026-12-17T04:08:27Z
+timestamp: 2026-12-17T15:28:51Z
 originatingPlan: docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md
 ---
 
@@ -27,14 +27,15 @@ background. A visitor's key must not recreate a removed response
 
 ## Decision
 
-- A discard is a removal with the cause `discard` and the authority `owner`
-  or `operator`. Its audit row names the instrument, and a constraint
+- A discard is a removal with the cause `discard` and the authority `owner`,
+  `owner-agent` or `operator`. The authority is a role; the audit names no
+  caller. Its audit row names the instrument, and a constraint
   requires the instrument for a discard and forbids it for every other cause.
-- The owner of the instrument, acting as a person, may discard. An agent
-  acting for the owner is refused with `403 discard_requires_person`,
-  because a hard delete cannot be undone. Another owner, and a missing
-  instrument, get `404 instrument_not_found`. The operator may discard on
-  any instrument.
+- The owner of the instrument may discard, and so may an agent acting for
+  the owner, with the same rights: one response, or a window up to the same
+  limit. Another owner, an agent acting for another owner, and a missing
+  instrument get `404 instrument_not_found`. The operator may discard on any
+  instrument.
 - Only a visitor response can be discarded. An invited respondent is
   identified and can withdraw; an owner who could delete an invited response
   could remove an attributed answer they disliked.
@@ -60,6 +61,17 @@ background. A visitor's key must not recreate a removed response
 - The operator's erasure takes a visitor response identifier as a target,
   recorded as `erasure` by `operator`, for a visitor who asks for their
   submission to be removed.
+
+## Amendment
+
+On 2026-12-17 the owner replaced the provisional rule that only a person
+could discard, which refused an agent with `403 discard_requires_person`.
+A triage agent should be able to clear a flood. The previewed count still
+guards a window, only visitor responses can be removed, and the agent's
+discards are recorded as `owner-agent`, so the audit stays free of
+identities as [ADR-17](17-suppress-and-hard-delete-responses-from-a-worklist.md)
+requires. The code `discard_requires_person` was retired. Built under
+[the agent discard plan](../plans/13-let-an-agent-acting-for-the-owner-discard-visitor-responses.md).
 
 ## Consequences
 

@@ -154,8 +154,8 @@ visitorDiscardHandlers runtime caller raw = case parseInstrumentId raw of
     permitted :: InstrumentId -> IO (Problem.Result a) -> IO (Problem.Result a)
     permitted = permittedWith Problem.resultFor
 
-    -- An unknown instrument and another owner's are the same 404; an agent
-    -- acting for the owner is refused unless it is the operator.
+    -- An unknown instrument and another owner's are the same 404. The owner
+    -- and an agent acting for the owner may discard; so may the operator.
     permittedWith :: (Problem.ProblemCode -> b) -> InstrumentId -> IO b -> IO b
     permittedWith refuse instrument action = do
       authority <- runStore runtime.config.store (runTransaction (loadAuthority instrument))
@@ -165,7 +165,6 @@ visitorDiscardHandlers runtime caller raw = case parseInstrumentId raw of
         Right (Just row)
           | authorizeOperator caller == Permit -> action
           | callerOwner caller /= row.owner -> pure (refuse Problem.InstrumentNotFound)
-          | caller.kind /= Person -> pure (refuse Problem.DiscardRequiresPerson)
           | otherwise -> action
 
 refusedDiscards :: Problem.ProblemCode -> Discard.VisitorDiscardApi (AsServerT Handler)

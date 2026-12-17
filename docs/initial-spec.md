@@ -380,8 +380,8 @@ and never echoed. An accepted form goes to the owner's success page, which no re
 choose, or to a confirmation
 ([ADR-25](adr/25-render-the-public-form-as-html-and-let-only-allowed-origins-frame-it.md)).
 
-What gets through can be taken back. The owner, as a person, discards one visitor response
-or a previewed window of them, and the removal leaves results at once
+What gets through can be taken back. The owner, or an agent acting for the owner, discards
+one visitor response or a previewed window of them, and the removal leaves results at once
 ([ADR-26](adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md), section
 13). A discard does not reopen room under the day's cap.
 
@@ -480,13 +480,14 @@ response through the invitation or link response route. The operator can also er
 visitor response by its identifier, for a visitor who asks. Erasure through a Kikan binding
 remains open (section 16).
 
-The owner of a public instrument, as a person, can discard visitor responses
-([ADR-26](adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md)): one by
+The owner of a public instrument, or an agent acting for the owner, can discard visitor
+responses ([ADR-26](adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md)): one by
 its identifier, or every visitor response submitted in a window that ends no later than
 now, under `/instruments/{instrumentId}/visitor-responses`. A preview counts the window,
 and the discard states that count and is refused when it changed. One request removes at
-most `limits.discard-responses`. An agent cannot discard, a response from an invitation
-cannot be discarded, and the operator can discard on any instrument. A discard is recorded
+most `limits.discard-responses`. The audit records the role `owner`, `owner-agent` or
+`operator` and no identity. A response from an invitation cannot be discarded, and the
+operator can discard on any instrument. A discard is recorded
 with the cause `discard`, leaves results at once, is hard-deleted like any removal,
 publishes no fact, withholds any fact not yet delivered, and leaves the day's intake count
 unchanged.
@@ -571,7 +572,8 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    instrument runs. Whether a visitor's submission may ever cause a model call remains
    open. The answers below were built under
    `docs/masterplans/2-serve-landing-pages-public-instruments-behind-an-abuse-resistant-endpoint.md`
-   as provisional and await the owner's approval:
+   and approved on 2026-12-17. The defaults are approved as starting values, to be revisited
+   once the first public instrument has run:
    - Marking an instrument public needs the publish permission, which an agent never
      holds. Public access can change while the instrument is open.
    - A visitor's form is checked in one step, and an answer to a question the path skips
@@ -587,9 +589,10 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
      answers in one hour (ADR-25).
    - The public endpoint never shows an instrument's title.
    - Progress reports visitor submissions as a fourth, separate total.
-   - Discarding needs the owner as a person or the operator. It applies only to visitor
-     responses, states the previewed count, publishes no fact, and leaves the day's
-     intake count unchanged (ADR-26).
+   - Discarding needs the owner, an agent acting for the owner, or the operator. The
+     provisional rule that an agent cannot discard was replaced on 2026-12-17. A discard
+     applies only to visitor responses, states the previewed count, publishes no fact,
+     and leaves the day's intake count unchanged (ADR-26).
 3. **Erasure and withdrawal.** The standalone operator route, retention clocks and
    bounded withdrawal delivery in section 13 were approved on 2026-12-16. The binding
    that carries an erasure request from Kikan remains open. Kikan's request is
@@ -599,7 +602,7 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
 5. **One service or two.** Whether the public endpoint is a second deployable of one service
    or a separate service. Built provisionally as one service with two deployables: the
    executable `mondo-public`, from an internal library of the server package under its own
-   database role (section 17.5, ADR-22). It awaits the owner's approval.
+   database role (section 17.5, ADR-22). Approved on 2026-12-17.
 6. **Evaluation.** Who supplies labelled example answers, and what result is enough to
    publish.
 7. **Authentication alone.** The invited standalone service uses operator-configured bearer

@@ -31,6 +31,11 @@ provenance:
       at: 2026-12-17T02:25:48Z
       mode: "implement"
       note: "EP-1 to EP-3 complete; registry, progress and cross-plan surprises updated"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T15:35:36Z
+      mode: "update"
+      note: "Owner ratified section 16; added and completed EP-6; spec gate closed"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -302,6 +307,7 @@ Points.
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Complete |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Complete |
 | 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Complete |
+| 6 | Let an agent acting for the owner discard visitor responses | docs/plans/13-let-an-agent-acting-for-the-owner-discard-visitor-responses.md | EP-5 | None | Complete |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
 Hard Deps and Soft Deps reference other rows by their # prefix (e.g., EP-1, EP-3).
@@ -342,6 +348,9 @@ window from the submission times in the results.
 The last of EP-3 and EP-5 to finish owns the combined flood and discard check in
 Progress. Neither waits for the other to pass its own acceptance. EP-4 reruns the
 drill with HTML enabled if it lands later.
+
+EP-6 was added on 2026-12-17, when the owner replaced the provisional person-only discard
+rule. It needs EP-5 complete and nothing else.
 
 No interleaving of milestones is required. With one contributor the registry order is the
 execution order.
@@ -444,7 +453,8 @@ authenticated routes added by EP-1, EP-3 and EP-5 go into `Mondo.Api.ServiceApi`
 `public_access_invalid`. EP-2 adds `form_not_found`, `form_changed` and
 `origin_not_allowed` and uses the existing `request_too_large` for 413. EP-3 adds `rate_limited`, `form_expired` and `form_token_required`.
 EP-5 adds `discard_requires_person`, `response_not_discardable`, `discard_count_changed` and
-`discard_too_large`. A refusal for a visitor never carries an answer.
+`discard_too_large`. A refusal for a visitor never carries an answer. EP-6 retires
+`discard_requires_person`, since an agent acting for the owner may discard.
 
 **Database role.** `mondo-migrations/public-grants.sql`, defined by EP-2 beside
 `runtime-grants.sql` and `removal-grants.sql`. EP-3 adds the grant for its counter table.
@@ -527,9 +537,11 @@ and EP-2, [the isolated public endpoint](../plans/9-stand-up-the-isolated-public
 are complete, and so are EP-3,
 [bounded intake](../plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md),
 and EP-4, [the HTML form](../plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md),
-and EP-5, [discarding](../plans/12-discard-visitor-responses-singly-and-in-bulk.md). Every
-child is complete. The endpoint remains local until the boundary review passes. Both
-halves of the drill pass in conformance.
+and EP-5, [discarding](../plans/12-discard-visitor-responses-singly-and-in-bulk.md). EP-6,
+[agent discards](../plans/13-let-an-agent-acting-for-the-owner-discard-visitor-responses.md),
+was added on 2026-12-17 and is complete. Every child is complete. The endpoint remains
+local until the boundary review passes. Both halves of the drill pass in conformance.
+Only the boundary review gate remains open.
 
 Four gates span the initiative.
 
@@ -569,14 +581,18 @@ Four gates span the initiative.
       - The browser check reruns with `MONDO_BROWSER`.
       - The drill evidence is in `.artifacts/http-conformance/run.*`.
       - The README's Status says the process is not ready to expose.)
-- [ ] The specification is reconciled: sections 1.2, 10, 11, 12, 13, 16 and 17 of
+- [x] The specification is reconciled: sections 1.2, 10, 11, 12, 13, 16 and 17 of
       `docs/initial-spec.md` and `README.md` state what was built, and each provisional
       answer below is either ratified in section 16 or replaced.
       (2026-12-17: The text is reconciled. Sections 1.2, 10, 11, 12, 13, 16, 17.2 and 17.4
       of the specification and the README's Status, "Public forms" and "Discarding spam
       from a public form" state what was built. Section 16 lists every provisional answer,
       and open decision 5, as built and awaiting approval. Ratifying them is the owner's
-      decision, so the gate stays open until the owner approves or replaces each one.)
+      decision, so the gate stays open until the owner approves or replaces each one.
+      2026-12-17: The owner approved every answer and open decision 5, the defaults as
+      starting values to revisit after the first public instrument. The discard answer
+      was replaced: an agent acting for the owner may discard. EP-6 built it, and the
+      gate closed with EP-6's `just check` run `run.7qAueW`.)
 
 
 ## Surprises & Discoveries
@@ -803,6 +819,15 @@ Other constraints verified against MP-1 follow.
   a reference learns of the removal when it reads. Room freed by a discard could be filled
   by the same flood on the same day.
   Date: 2026-12-16
+
+- Decision: The owner approved the provisional answers in specification section 16 item 2
+  and open decision 5 on 2026-12-17. The defaults are approved as starting values, to be
+  revisited once the first public instrument has run. The discard answer is replaced: an
+  agent acting for the owner may discard a single response or a window, up to the same
+  limit, and the audit records the role `owner-agent` and no identity. EP-6 builds it.
+  Rationale: The owner's decision. A triage agent should be able to clear a flood. The
+  previewed count still guards a window. ADR-17 keeps audits free of identities.
+  Date: 2026-12-17
 
 - Decision: Abuse control is implemented before the HTML form, and the retention timer for
   a visitor response is set by the plan that creates the response.

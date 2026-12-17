@@ -42,12 +42,12 @@ import Kiroku.Store.Transaction (runTransaction)
 import Kiroku.Store.Types (StreamName (..))
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Settings (..))
-import Mondo.Authorization (Decision (Permit), Permission (Publish), authorize, authorizeOperator)
+import Mondo.Authorization (Decision (Permit), authorizeOperator)
 import Mondo.Generated.Nominals (InstrumentId, InvitationId, RemovalId, ResponseId, instrumentIdText, invitationIdText, parseInvitationId, parseRemovalId, removalIdText, responseIdText)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Removal.Fence (lockErasureSubject, lockRemovalTarget, lockRemovalTargets)
 import Mondo.Removal.Timer (scheduleRemovalResume)
-import Mondo.Subject (Caller (..), SubjectKind, SubjectRef, parseSubjectRef, subjectKindText, subjectRefText)
+import Mondo.Subject (Caller (..), SubjectKind (Agent), SubjectRef, callerOwner, parseSubjectRef, subjectKindText, subjectRefText)
 import Numeric.Natural (Natural)
 
 -- | What the operator erases: everything of a subject, a link holder's
@@ -62,8 +62,9 @@ data RemovalRequest
   | -- A visitor response has no invitation. Its eligibility is the visitor
     -- flag on its live authority row, never the absence of a reservation.
     VisitorRetention !ResponseId
-  | -- Visitor responses on one instrument that its owner, as a person, or
-    -- the operator does not want kept, with the most one request may remove.
+  | -- Visitor responses on one instrument that its owner, an agent acting
+    -- for the owner, or the operator does not want kept, with the most one
+    -- request may remove.
     VisitorDiscard !Caller !InstrumentId !DiscardTarget !Int
 
 -- | One visitor response, or every visitor response submitted at or after
@@ -71,7 +72,7 @@ data RemovalRequest
 data DiscardTarget = DiscardOne !ResponseId | DiscardWindow !UTCTime !UTCTime !Natural
   deriving stock (Eq, Show)
 
-data DiscardAuthority = ByOwner | ByOperator
+data DiscardAuthority = ByOwner | ByOwnerAgent | ByOperator
   deriving stock (Eq, Show)
 
 data RemovalCause = Erasure | Withdrawal | Retention | Discard !DiscardAuthority
@@ -316,13 +317,15 @@ beginRemoval job request claim = case request of
           scheduleRemovalResume job
           pure (Right (Just job))
 
--- | Who may discard: the operator, or the instrument's owner as a person.
+-- | Who may discard: the operator, the instrument's owner, or an agent
+-- acting for the owner. The audit records which role, never who.
 -- An agent acting for the owner may not.
 discardAuthority :: Caller -> SubjectRef -> Maybe DiscardAuthority
 discardAuthority caller owner
   | authorizeOperator caller == Permit = Just ByOperator
-  | authorize caller Publish owner == Permit = Just ByOwner
-  | otherwise = Nothing
+  | callerOwner caller /= owner = Nothing
+  | caller.kind == Agent = Just ByOwnerAgent
+  | otherwise = Just ByOwner
 
 -- | The instrument and response authority must be serving, not rebuilding,
 -- when targets are chosen from them.
@@ -736,6 +739,7 @@ causeDetails Erasure = ("erasure", "operator")
 causeDetails Withdrawal = ("withdrawal", "respondent")
 causeDetails Retention = ("retention", "retention-policy")
 causeDetails (Discard ByOwner) = ("discard", "owner")
+causeDetails (Discard ByOwnerAgent) = ("discard", "owner-agent")
 causeDetails (Discard ByOperator) = ("discard", "operator")
 
 targetRow :: Decode.Row Target

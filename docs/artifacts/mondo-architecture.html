@@ -1009,7 +1009,7 @@ POST /f/{instrumentId}
         <rect class="box" x="20" y="140" width="200" height="48" rx="6"/>
         <text class="t" x="36" y="161">Erasure</text><text class="s" x="36" y="178">the operator</text>
         <rect class="box" x="20" y="200" width="200" height="48" rx="6"/>
-        <text class="t" x="36" y="221">Discard</text><text class="s" x="36" y="238">the owner as a person</text>
+        <text class="t" x="36" y="221">Discard</text><text class="s" x="36" y="238">the owner or its agent</text>
 
         <rect class="ai" x="290" y="54" width="220" height="160" rx="6"/>
         <text class="t" x="306" y="80">One transaction</text>
@@ -1053,7 +1053,7 @@ POST /f/{instrumentId}
         <tr><td><code>retention</code></td><td>The instrument's retention period</td><td>A response past its due time: from opening while unfinished, then from submission or expiry</td><td>None</td></tr>
         <tr><td><code>withdrawal</code></td><td>The respondent</td><td>Their own unfinished or submitted response</td><td>One answer-free <code>response.withdrawn</code>, with up to 60 seconds to deliver</td></tr>
         <tr><td><code>erasure</code></td><td>The operator</td><td>A subject's invitations, responses and receipts, one link holder by invitation, or one visitor response</td><td>None. Ends any pending withdrawal delivery</td></tr>
-        <tr><td><code>discard</code></td><td>The owner as a person, or the operator</td><td>One visitor response, or every visitor response submitted in a window, up to 10,000</td><td>None. Withholds an undelivered submission fact</td></tr>
+        <tr><td><code>discard</code></td><td>The owner, an agent acting for the owner, or the operator</td><td>One visitor response, or every visitor response submitted in a window, up to 10,000</td><td>None. Withholds an undelivered submission fact</td></tr>
       </tbody>
     </table>
   </div>

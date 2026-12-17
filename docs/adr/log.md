@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Update**: Amend ADR-26: an agent acting for the owner may discard, recorded as owner-agent; retire discard_requires_person.
+
+
 * **Decision**: Record ADR-27 and supersede ADR-5: pin pg-migrate 1.3.0.0 at index-state 2026-12-17T14:20:14Z and admit it for the capped Keiro and Kiroku migration packages through allow-newer.
 
 

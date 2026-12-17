@@ -384,7 +384,8 @@ verifyDiscard config = do
         Right outcome | not outcome.replayed -> pure outcome.responseId
         other -> fail ("A discard fixture was not accepted: " <> show other)
       ownerCaller = Caller owner Person Nothing False
-      agent = Caller agentRef Agent (Just owner) False
+      -- An agent may discard only for the owner it acts for.
+      strangerAgent = Caller agentRef Agent (Just strangerRef) False
       stranger = Caller strangerRef Person Nothing False
       operator = Caller operatorRef Person Nothing True
       instrumentKey = Sql.param (instrumentIdText form.instrument)
@@ -423,7 +424,7 @@ verifyDiscard config = do
   let window expected = Removal.DiscardWindow from to expected
   refusals <-
     sequence
-      [ snd <$> attempt agent (window 1000) 10000 True,
+      [ snd <$> attempt strangerAgent (window 1000) 10000 True,
         snd <$> attempt stranger (window 1000) 10000 True,
         snd <$> attempt ownerCaller (Removal.DiscardWindow from future 1000) 10000 True,
         snd <$> attempt ownerCaller (Removal.DiscardWindow to from 1000) 10000 True,

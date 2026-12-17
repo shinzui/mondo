@@ -18,3 +18,4 @@
 0018-expose-public-startup-replay-readiness.sql
 0019-count-public-intake-by-hour.sql
 0020-allow-discard-as-a-removal-cause.sql
+0021-allow-an-owner-s-agent-to-discard.sql

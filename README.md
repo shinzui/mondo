@@ -299,9 +299,10 @@ lease delays hard deletion. A request with no remaining target returns
 #### Discarding spam from a public form
 
 The owner of a public instrument can discard visitor responses that got
-past the intake checks; the operator can do the same on any instrument. Use
-a person's token: an agent's gets `403 discard_requires_person`. Responses
-from invitations cannot be discarded.
+past the intake checks, with a person's token or the token of an agent that
+acts for the owner; the operator can do the same on any instrument. The
+removal audit records only the role: `owner`, `owner-agent` or `operator`.
+Responses from invitations cannot be discarded.
 
 1. Find the window. The intake report,
    `GET /instruments/{instrumentId}/intake?from=<time>&to=<time>`, shows
