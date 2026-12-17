@@ -7,6 +7,7 @@ module Mondo.Api.Problem
     ProblemCode (..),
     problemFor,
     ProblemResponses,
+    ProblemResponsesWith,
     Result (..),
     resultFor,
     resultWithProblems,
@@ -119,6 +120,9 @@ data ProblemCode
   | MethodNotAllowed
   | UnsupportedMediaType
   | NotAcceptable
+  | FormNotFound
+  | FormChanged
+  | OriginNotAllowed
   | ViewPending
   | DependencyUnavailable
   | InternalError
@@ -173,15 +177,22 @@ problemFor value =
       MethodNotAllowed -> ("method_not_allowed", 405, "Method not allowed", "The route does not accept this HTTP method.", False)
       UnsupportedMediaType -> ("unsupported_media_type", 415, "Unsupported media type", "Send JSON for this operation.", False)
       NotAcceptable -> ("not_acceptable", 406, "Not acceptable", "The requested media type is unavailable.", False)
+      FormNotFound -> ("form_not_found", 404, "Form unavailable", "No public form is available at this address.", False)
+      FormChanged -> ("form_changed", 409, "Form changed", "Read the form again and answer its current revision.", True)
+      OriginNotAllowed -> ("origin_not_allowed", 403, "Origin not allowed", "This form does not accept submissions from this page.", False)
       ViewPending -> ("view_pending", 503, "Instrument view pending", "Retry the request using the same idempotency key.", True)
       DependencyUnavailable -> ("dependency_unavailable", 503, "Dependency unavailable", "The operation is temporarily unavailable.", True)
       InternalError -> ("internal_error", 500, "Internal error", "The operation could not be completed.", False)
 
 type ProblemResponses (status :: Nat) (description :: Symbol) a =
+  ProblemResponsesWith status description "Instrument unavailable" a
+
+-- | The problem responses with the 404 described for what is missing.
+type ProblemResponsesWith (status :: Nat) (description :: Symbol) (missing :: Symbol) a =
   '[ RespondAs JSON status description a,
      RespondAs ProblemJSON 400 "Invalid request" Problem,
      RespondAs ProblemJSON 403 "Forbidden" Problem,
-     RespondAs ProblemJSON 404 "Instrument unavailable" Problem,
+     RespondAs ProblemJSON 404 missing Problem,
      RespondAs ProblemJSON 409 "Conflicting request" Problem,
      RespondAs ProblemJSON 422 "Unsupported domain value" Problem,
      RespondAs ProblemJSON 500 "Internal error" Problem,
@@ -214,7 +225,7 @@ resultWithProblems value errors =
         503 -> Unavailable problem
         _ -> Failed problem
 
-instance AsUnion (ProblemResponses status description a) (Result a) where
+instance AsUnion (ProblemResponsesWith status description missing a) (Result a) where
   toUnion = \case
     Success value -> Z (I value)
     Invalid problem -> S (Z (I problem))

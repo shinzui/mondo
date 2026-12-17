@@ -1,8 +1,8 @@
 {-# OPTIONS_GHC -Wno-orphans #-}
 
-module Mondo.Api.OpenApi (openApi) where
+module Mondo.Api.OpenApi (openApi, publicOpenApi) where
 
-import Control.Lens (at, ix, (%~), (&), (.~), (?~))
+import Control.Lens (at, ix, (%~), (&), (.~), (?~), (^.))
 import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.OpenApi
 import Data.OpenApi qualified as OpenApi
@@ -10,6 +10,7 @@ import Data.Proxy (Proxy (..))
 import Mondo.Api (ServiceApi)
 import Mondo.Api.Auth (Authenticated)
 import Mondo.Api.Problem (Problem)
+import Mondo.Public.Api (PublicApi)
 import Servant.API (NamedRoutes, (:>))
 import Servant.OpenApi (HasOpenApi (..))
 
@@ -79,9 +80,43 @@ openApi =
     & paths . ix "/operator/removals/{removalId}" . get . traverse . operationId ?~ "getRemovalStatus"
     & components . schemas . ix "OpenResponseRequest" . required .~ ["acknowledgedRevision"]
     & components . schemas . ix "ResultMetrics" . description ?~ "Counts include zero-valued buckets. For wide scales, zeroRanges gives the inclusive ranges of levels with zero answers."
-    -- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
-    -- derived property without copying the library contract or its schema.
-    -- mori://shinzui/openapi-hs/packages/openapi-hs
+    & nullableProbeTimestamp
+
+-- | The document of the public process, which shares no route with 'openApi'.
+publicOpenApi :: OpenApi
+publicOpenApi =
+  toOpenApi (Proxy @(NamedRoutes PublicApi))
+    & info . title .~ "mondo-public"
+    & info . version .~ "0.1.0.0"
+    & info . description ?~ "The public form endpoint. It takes no credential, and it answers a malformed identifier and an unavailable form with the same 404."
+    & paths . ix "/f/{instrumentId}" . get . traverse . operationId ?~ "readPublicForm"
+    & paths . ix "/f/{instrumentId}" . post . traverse . operationId ?~ "submitPublicForm"
+    & paths . ix "/f/{instrumentId}" . options . traverse . operationId ?~ "preflightPublicForm"
+    & paths . ix "/f/{instrumentId}" . post . traverse . description
+      ?~ "Submit a visitor's answers. Refusals come in this order: 413 for a body over the limit, 400 for too many answer entries, 404 when the form is unavailable, 403 for an origin the form does not allow, 400 for a malformed body or a missing key, then 409 or 422 from the submission itself. A replay with the same key and answers answers 200 again and creates nothing."
+    -- The form read and the preflight refuse only an unavailable form or
+    -- store; the lenient Origin header never fails to parse.
+    & paths . ix "/f/{instrumentId}" . get . traverse . responses . responses %~ withoutStatuses [400, 403, 409, 422]
+    & paths . ix "/f/{instrumentId}" . options . traverse . responses . responses %~ withoutStatuses [400]
+    & paths . ix "/f/{instrumentId}" . post . traverse . responses . responses . at 413
+      ?~ Inline
+        ( mempty
+            & description .~ "Request too large; checked before any lookup"
+            & content .~ InsOrd.singleton "application/problem+json" (mempty & schema ?~ Ref (Reference "Problem"))
+        )
+    & paths . ix "/f/{instrumentId}" . post . traverse . parameters . traverse . _Inline
+      %~ (\parameter -> if parameter ^. name == "Idempotency-Key" then parameter & required ?~ True else parameter)
+    & nullableProbeTimestamp
+
+withoutStatuses :: [HttpStatusCode] -> InsOrd.InsOrdHashMap HttpStatusCode a -> InsOrd.InsOrdHashMap HttpStatusCode a
+withoutStatuses statuses = InsOrd.filterWithKey (\status _ -> status `notElem` statuses)
+
+-- openapi-hs 5.0 generic Maybe record fields omit nullability. Correct the
+-- derived property without copying the library contract or its schema.
+-- mori://shinzui/openapi-hs/packages/openapi-hs
+nullableProbeTimestamp :: OpenApi -> OpenApi
+nullableProbeTimestamp document =
+  document
     & components . schemas . ix "ProbeStatus" . properties . ix "failingSince"
       %~ (\timestamp -> Inline (mempty & anyOf ?~ [timestamp, Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiNull)]))
     & components . schemas . ix "ProbeStatus" . required

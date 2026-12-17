@@ -208,6 +208,18 @@ in  Schema.Project::{
           , key = Some "mondo-api"
           }
         }
+      , Schema.Api::{
+        , name = "mondo-public-api"
+        , type = Schema.ApiType.OpenAPI
+        , specPath = "docs/openapi-public.json"
+        , owner = "mondo-api"
+        , ownerRef = Some Schema.MoriRef::{
+          , namespace = "shinzui"
+          , name = "mondo"
+          , kind = Some Schema.MoriArtifactKind.Package
+          , key = Some "mondo-api"
+          }
+        }
       ]
     , okfBundles =
       [ Schema.OkfBundle::{

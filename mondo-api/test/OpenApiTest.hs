@@ -5,7 +5,7 @@ import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KM
 import Data.List (sort)
 import Data.OpenApi (OpenApi)
-import Mondo.Api.OpenApi (openApi)
+import Mondo.Api.OpenApi (openApi, publicOpenApi)
 import Test.Tasty (defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
@@ -55,10 +55,30 @@ main =
               props = at "properties" schema
           (case props of Object fields -> sort (KM.keys fields); _ -> []) @?= ["check", "failingSince", "status"]
           assertBool "fixed key is required" (case at "required" schema of Array keys -> String "failingSince" `elem` keys; _ -> False)
-          assertBool "timestamp permits null" (containsNull (at "failingSince" props))
+          assertBool "timestamp permits null" (containsNull (at "failingSince" props)),
+        testCase "the public document has only the probes and the form, with no credential" $ do
+          let routes = case at "paths" public of Object fields -> sort (KM.keys fields); _ -> []
+              form = at "/f/{instrumentId}" (at "paths" public)
+              post = at "post" form
+              statuses operation = case at "responses" operation of Object fields -> sort (KM.keys fields); _ -> []
+          routes @?= ["/f/{instrumentId}", "/health/live", "/health/ready"]
+          at "securitySchemes" (at "components" public) @?= Null
+          statuses (at "get" form) @?= ["200", "404", "500", "503"]
+          statuses (at "options" form) @?= ["204", "404", "503"]
+          statuses post @?= ["200", "400", "403", "404", "409", "413", "422", "500", "503"]
+          at "operationId" post @?= String "submitPublicForm"
+          assertBool "required idempotency key" $
+            case at "parameters" post of
+              Array parameters -> any (\value -> at "name" value == String "Idempotency-Key" && at "required" value == Bool True) parameters
+              _ -> False
+          assertBool "the form document names no title, owner or deadline" $
+            case at "properties" (at "PublicFormDocument" (at "schemas" (at "components" public))) of
+              Object fields -> not (any (`KM.member` fields) ["title", "owner", "deadline"]) && KM.member "questions" fields
+              _ -> False
       ]
   where
     doc = toJSON openApi
+    public = toJSON publicOpenApi
 
 containsNull :: Value -> Bool
 containsNull (String "null") = True

@@ -55,11 +55,15 @@ keiro-conformance:
     cabal test keiro-mondo-conformance:conformance --test-options=--behavior-complete --test-show-details=direct
 
 # Build first: stdout from the executable is schema JSON only.
+# Writes docs/openapi.json (authenticated API) and docs/openapi-public.json
+# (public endpoint).
 openapi:
     cabal build mondo-openapi
     mkdir -p docs
     "$(cabal list-bin mondo-openapi)" > docs/openapi.json.tmp
     mv docs/openapi.json.tmp docs/openapi.json
+    "$(cabal list-bin mondo-openapi)" public > docs/openapi-public.json.tmp
+    mv docs/openapi-public.json.tmp docs/openapi-public.json
 
 openapi-check:
     #!/usr/bin/env bash
@@ -69,6 +73,8 @@ openapi-check:
     trap 'rm -f "$tmp"' EXIT
     "$(cabal list-bin mondo-openapi)" > "$tmp"
     diff -u docs/openapi.json "$tmp"
+    "$(cabal list-bin mondo-openapi)" public > "$tmp"
+    diff -u docs/openapi-public.json "$tmp"
 
 test-tools:
     hurl-workbench --version

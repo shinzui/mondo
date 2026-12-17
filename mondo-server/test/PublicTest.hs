@@ -1,0 +1,377 @@
+-- | The public application in process against an isolated store: the form
+-- read, a visitor's submission and its refusals in their contract order,
+-- the response headers, and the routes the process does not have.
+module Main (main) where
+
+import Control.Monad (forM_, unless, when)
+import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as Bytes
+import Data.ByteString.Lazy qualified as Lazy
+import Data.CaseInsensitive (CI)
+import Data.Maybe (isJust, isNothing)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
+import Data.Time (getCurrentTime)
+import Mondo.App.Config (AppConfig (..), withAppConfig)
+import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
+import Mondo.Instrument.Authoring
+import Mondo.Instrument.Command (CreateDecision (..), applyCreateInstrument, prepareCreate)
+import Mondo.Instrument.Definition
+import Mondo.Instrument.Event (CreateInstrumentData (..))
+import Mondo.Instrument.Identity (IdentityPolicy (..), InstrumentId, instrumentIdText)
+import Mondo.Instrument.Schedule (InstrumentDeadline (..))
+import Mondo.Instrument.Title (parseInstrumentTitle)
+import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
+import Mondo.Public.App (mkPublicApp)
+import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Results.Policy (ProgressTotals (..))
+import Mondo.Results.Progress (instrumentProgress)
+import Mondo.Subject (Caller (..), SubjectKind (..), parseSubjectRef)
+import Network.HTTP.Types (Method, methodGet, methodOptions, methodPost, methodPut, status200, statusCode)
+import Network.HTTP.Types.Header (HeaderName, hContentType)
+import Network.Wai (Application, RequestBodyLength (..), defaultRequest, requestBodyLength, requestHeaders, requestMethod)
+import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, srequest)
+import ResponseHttpFixture (fixtureSubject, sendJson, withFixtureApp)
+import Servant.Health.Check (boolCheck)
+import System.Environment (setEnv)
+import System.Exit (ExitCode (..))
+import System.Process (readProcessWithExitCode)
+
+allowed, other :: ByteString
+allowed = "https://www.example.com"
+other = "https://elsewhere.example.net"
+
+-- | An answer the suite looks for in every body it receives.
+secretSentence :: Text
+secretSentence = "A distinctive visitor sentence 51e0c7."
+
+main :: IO ()
+main =
+  withMondoMigratedDatabase $ \url -> do
+    setEnv "DATABASE_URL" (Text.unpack url)
+    setEnv "MONDO_RECEIPT_FINGERPRINT_KEY" "public-endpoint-fingerprint-key-32-chars"
+    setEnv "MONDO_VISITOR_LOOKUP_KEY" "public-endpoint-visitor-lookup-key-32"
+    setEnv "OTEL_TRACES_EXPORTER" "none"
+    setEnv "OTEL_METRICS_EXPORTER" "none"
+    settings <-
+      loadSettings "Exercise the public endpoint" settingsConfig (settingsValidators id) environmentKeys
+        >>= maybe (fail "The public test requires database settings.") pure
+    plan <- resolveMondoPlan
+    withAppConfig plan settings $ \config -> withFixtureApp config $ \owner -> do
+      let healthy = boolCheck "all" (pure True)
+          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200}
+      app <- mkPublicApp config public healthy healthy
+      ownerRef <- maybe (fail "Invalid fixture owner.") pure (parseSubjectRef fixtureSubject)
+      let caller = Caller ownerRef Person Nothing False
+
+      instrument <- openInstrument config owner caller "Public form"
+      let path = "/f/" <> Text.encodeUtf8 (instrumentIdText instrument)
+
+      verifyRead app path
+      verifySubmission config app caller instrument path
+      verifyIsolation app
+      verifyUniformMissing config owner caller app instrument
+      verifyBounds app path
+      verifyAccessOff owner app instrument path
+      verifyDisconnected url app path
+
+-- The form read --------------------------------------------------------------
+
+verifyRead :: Application -> ByteString -> IO ()
+verifyRead app path = do
+  withOrigin <- send app methodGet path [("Origin", allowed)] Nothing
+  expectStatus 200 withOrigin
+  expectSafeHeaders withOrigin
+  unless (header "Access-Control-Allow-Origin" withOrigin == Just allowed) (fail "An allowed origin was not named on the form read.")
+  case decode withOrigin.simpleBody of
+    Just (Object document)
+      | KeyMap.lookup "revision" document == Just (Number 1),
+        KeyMap.lookup "retentionDays" document == Just (Number 30),
+        KeyMap.lookup "consentText" document == Just (String "The team reads these answers."),
+        Just (Array questions) <- KeyMap.lookup "questions" document,
+        length questions == 3,
+        isJust (KeyMap.lookup "attribution" document),
+        not (any (`KeyMap.member` document) ["title", "owner", "deadline", "count"]) ->
+          pure ()
+    _ -> fail ("The form document is not as specified: " <> show withOrigin.simpleBody)
+  forM_ [[("Origin", other)], [], [("Origin", "null")]] $ \headers -> do
+    response <- send app methodGet path headers Nothing
+    expectStatus 200 response
+    when (isJust (header "Access-Control-Allow-Origin" response)) (fail "A form read named an origin it does not allow.")
+  preflight <- send app methodOptions path [("Origin", allowed), ("Access-Control-Request-Method", "POST")] Nothing
+  expectStatus 204 preflight
+  unless
+    ( header "Access-Control-Allow-Origin" preflight == Just allowed
+        && header "Access-Control-Allow-Methods" preflight == Just "GET, POST"
+        && header "Access-Control-Allow-Headers" preflight == Just "Content-Type, Idempotency-Key"
+        && header "Access-Control-Max-Age" preflight == Just "600"
+    )
+    (fail ("The preflight did not allow the origin: " <> show preflight.simpleHeaders))
+  refused <- send app methodOptions path [("Origin", other)] Nothing
+  expectStatus 204 refused
+  when (any ((`elem` corsHeaders) . fst) refused.simpleHeaders) (fail "A preflight from another origin carried CORS headers.")
+
+-- Submission -----------------------------------------------------------------
+
+verifySubmission :: AppConfig -> Application -> Caller -> InstrumentId -> ByteString -> IO ()
+verifySubmission config app caller instrument path = do
+  let body = submissionBody 1 [(q1, boolean True), (q2, text "ada@example.com"), (q3, text secretSentence)]
+      post key origin value = send app methodPost path ([("Idempotency-Key", key) | not (Bytes.null key)] <> origin <> json) (Just (encode value))
+  -- A disallowed origin is refused before anything is created.
+  refused <- post "public-submission-0001" [("Origin", other)] body
+  expectProblem 403 "origin_not_allowed" refused
+  when (isJust (header "Access-Control-Allow-Origin" refused)) (fail "A refused origin was named.")
+  first <- post "public-submission-0001" [("Origin", allowed)] body
+  expectStatus 200 first
+  unless (decode first.simpleBody == Just (object ["status" .= ("received" :: Text)])) (fail "The submission did not answer received.")
+  unless (header "Access-Control-Allow-Origin" first == Just allowed) (fail "The submission did not name the allowed origin.")
+  replay <- post "public-submission-0001" [("Origin", allowed)] body
+  unless (replay.simpleStatus == first.simpleStatus && replay.simpleBody == first.simpleBody) (fail "A replay answered differently.")
+  conflict <- post "public-submission-0001" [] (submissionBody 1 [(q1, boolean False), (q2, text "ada@example.com")])
+  expectProblem 409 "request_key_conflict" conflict
+  -- A caller with no origin, such as a server, may submit.
+  serverSide <- post "public-submission-0002" [] (submissionBody 1 [(q1, boolean False), (q2, text "bob@example.com")])
+  expectStatus 200 serverSide
+  progress <- instrumentProgress config caller instrument
+  unless (fmap (.visitorSubmissions) progress == Right (Just 2)) (fail ("The owner's progress did not count both visitors: " <> show progress))
+  -- Every problem in one answer, naming questions and never the answer.
+  invalid <- post "public-submission-0003" [("Origin", allowed)] (submissionBody 1 [(q2, text secretSentence)])
+  expectProblem 422 "answer_invalid" invalid
+  unless (header "Access-Control-Allow-Origin" invalid == Just allowed) (fail "A validation problem did not name the allowed origin.")
+  case decode invalid.simpleBody of
+    Just (Object problem)
+      | Just (Array items) <- KeyMap.lookup "errors" problem,
+        [Just (String one), Just (String two)] <- [itemQuestion item | item <- foldr (:) [] items],
+        (one, two) == (questionIdText q1, questionIdText q2) || (one, two) == (questionIdText q2, questionIdText q1) ->
+          pure ()
+    _ -> fail ("The answer problems did not name both questions once: " <> show invalid.simpleBody)
+  when (Text.encodeUtf8 secretSentence `Bytes.isInfixOf` Lazy.toStrict invalid.simpleBody) (fail "A problem repeated an answer.")
+  stale <- post "public-submission-0004" [] (submissionBody 2 [(q1, boolean True), (q2, text "ada@example.com")])
+  expectProblem 409 "form_changed" stale
+  -- Structure and key are checked after the form and the origin.
+  missingKey <- post "" [] body
+  expectProblem 400 "invalid_request" missingKey
+  shortKey <- post "short" [] body
+  expectProblem 400 "invalid_request" shortKey
+  blank <- post "public-submission-0005" [] (object ["revision" .= (1 :: Int), "answers" .= [object ["question" .= questionIdText q3, "blank" .= True]]])
+  expectProblem 400 "invalid_request" blank
+  malformedFromOther <- post "public-submission-0006" [("Origin", other)] (object ["answers" .= ("none" :: Text)])
+  expectProblem 403 "origin_not_allowed" malformedFromOther
+  where
+    itemQuestion = \case
+      Object item -> KeyMap.lookup "questionId" item
+      _ -> Nothing
+
+-- Isolation ------------------------------------------------------------------
+
+verifyIsolation :: Application -> IO ()
+verifyIsolation app = do
+  forM_ ["/instruments", "/my/invitations", "/results", "/responses/response_01h455vb4pex5vsknk084sn041", "/operator", "/operator/erasures"] $ \path ->
+    forM_ [[], [("Authorization", "Bearer mondo-test-response-bearer")]] $ \credential -> do
+      response <- send app methodGet path credential Nothing
+      expectProblem 404 "route_not_found" response
+  plain <- send app methodGet "/health/ready" [] Nothing
+  expectStatus 200 plain
+  expectSafeHeaders plain
+  withCredentials <- send app methodGet "/f/instrument_00000000000000000000000000" [("Cookie", "session=1"), ("Authorization", "Bearer mondo-test-response-bearer")] Nothing
+  without <- send app methodGet "/f/instrument_00000000000000000000000000" [] Nothing
+  unless
+    (withCredentials.simpleStatus == without.simpleStatus && withCredentials.simpleBody == without.simpleBody && withCredentials.simpleHeaders == without.simpleHeaders)
+    (fail "Credentials changed the public answer.")
+
+-- | An unknown identifier, a malformed one, a draft, a closed instrument and
+-- one with public access off are the same refusal on every method.
+verifyUniformMissing :: AppConfig -> Application -> Caller -> Application -> InstrumentId -> IO ()
+verifyUniformMissing config owner caller app _ = do
+  draft <- createInstrument config caller "Draft form"
+  closed <- openInstrument config owner caller "Closed form"
+  ended <- author config caller closed EndInstrument
+  unless (ended == AcceptedInstrument) (fail "Closing failed.")
+  off <- openInstrument config owner caller "Withdrawn form"
+  setAccess owner off "public-access-off-0001" (object ["enabled" .= False, "allowedOrigins" .= ([] :: [Text])])
+  let paths =
+        [ "/f/instrument_00000000000000000000000000",
+          "/f/not-an-identifier",
+          "/f/" <> Text.encodeUtf8 (instrumentIdText draft),
+          "/f/" <> Text.encodeUtf8 (instrumentIdText closed),
+          "/f/" <> Text.encodeUtf8 (instrumentIdText off)
+        ]
+  responses <- concat <$> traverse (\path -> traverse (\method -> send app method path ([("Origin", allowed), ("Idempotency-Key", "public-missing-0001")] <> json) (body method)) [methodGet, methodPost, methodOptions]) paths
+  forM_ responses (expectProblem 404 "form_not_found")
+  case responses of
+    first : rest | all (\response -> response.simpleBody == first.simpleBody && response.simpleHeaders == first.simpleHeaders) rest -> pure ()
+    _ -> fail "The refusals of unavailable forms differ."
+  where
+    body method = if method == methodPost then Just (encode (submissionBody 1 [(q1, boolean True)])) else Nothing
+
+-- | The size and entry bounds come before any lookup: they hold for an
+-- unknown form, and a chunked body is bounded too.
+verifyBounds :: Application -> ByteString -> IO ()
+verifyBounds app path = forM_ [path, "/f/instrument_00000000000000000000000000"] $ \target -> do
+  large <- send app methodPost target (("Idempotency-Key", "public-bounds-0001") : json) (Just (oversized 65537))
+  expectProblem 413 "request_too_large" large
+  chunked <- sendChunked app target (oversized 65537)
+  expectProblem 413 "request_too_large" chunked
+  many <- send app methodPost target (("Idempotency-Key", "public-bounds-0002") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
+  expectProblem 400 "invalid_request" many
+  notJson <- send app methodPost target (("Idempotency-Key", "public-bounds-0003") : json) (Just "{")
+  expectProblem 400 "invalid_request" notJson
+
+verifyAccessOff :: Application -> Application -> InstrumentId -> ByteString -> IO ()
+verifyAccessOff owner app instrument path = do
+  setAccess owner instrument "public-access-off-0002" (object ["enabled" .= False, "allowedOrigins" .= ([] :: [Text])])
+  readAfter <- send app methodGet path [] Nothing
+  expectProblem 404 "form_not_found" readAfter
+  postAfter <- send app methodPost path (("Idempotency-Key", "public-after-off-0001") : json) (Just (encode (submissionBody 1 [(q1, boolean True), (q2, text "ada@example.com")])))
+  expectProblem 404 "form_not_found" postAfter
+
+-- | With the database refusing connections, a lookup is unavailable, while
+-- the bounds still answer: they perform no lookup.
+verifyDisconnected :: Text -> Application -> ByteString -> IO ()
+verifyDisconnected url app path = do
+  database <- case [Text.drop 7 part | part <- Text.words url, "dbname=" `Text.isPrefixOf` part] of
+    name : _ -> pure name
+    [] -> fail "The test database URL names no database."
+  let maintenance = Text.unwords ([part | part <- Text.words url, not ("dbname=" `Text.isPrefixOf` part)] <> ["dbname=postgres"])
+      admin statement = do
+        (code, _, errors) <- readProcessWithExitCode "psql" ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", Text.unpack maintenance, "-c", statement] ""
+        unless (code == ExitSuccess) (fail ("Administering the test database failed: " <> errors))
+  admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS false")
+  admin ("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" <> Text.unpack database <> "' AND pid <> pg_backend_pid()")
+  lookup' <- send app methodGet path [] Nothing
+  large <- send app methodPost "/f/instrument_00000000000000000000000000" (("Idempotency-Key", "public-bounds-0004") : json) (Just (oversized 65537))
+  many <- send app methodPost "/f/instrument_00000000000000000000000000" (("Idempotency-Key", "public-bounds-0005") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
+  admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS true")
+  expectProblem 503 "dependency_unavailable" lookup'
+  expectProblem 413 "request_too_large" large
+  expectProblem 400 "invalid_request" many
+
+-- Fixtures -------------------------------------------------------------------
+
+q1, q2, q3 :: QuestionId
+q1 = question "question_01h455vb4pex5vsknk084sn051"
+q2 = question "question_01h455vb4pex5vsknk084sn052"
+q3 = question "question_01h455vb4pex5vsknk084sn053"
+
+question :: Text -> QuestionId
+question = either (error . Text.unpack) id . parseQuestionId
+
+createInstrument :: AppConfig -> Caller -> Text -> IO InstrumentId
+createInstrument config caller name = do
+  title <- maybe (fail "Invalid fixture title.") pure (parseInstrumentTitle name)
+  now <- getCurrentTime
+  created <- prepareCreate caller title Attributed now >>= either (fail . Text.unpack) pure
+  status <- applyCreateInstrument config created (pure (Right ()))
+  unless (status == Created) (fail "Creation failed.")
+  let instrument = created.instrumentId
+      questions =
+        [ Question q1 "Did you visit before?" YesNo True Nothing,
+          Question q2 "Your email" (FormattedText Email) True Nothing,
+          Question q3 "Anything else?" (FreeText 200) False Nothing
+        ]
+  draft <- author config caller instrument (SaveDraft (Definition questions "The team reads these answers."))
+  unless (draft == AcceptedDraft 1) (fail "Draft save failed.")
+  published <- author config caller instrument (PublishDraft 1 0)
+  unless (published == AcceptedRevision 1) (fail "Publication failed.")
+  configured <- author config caller instrument (ConfigureInstrument False 1 (Just 30))
+  unless (configured == AcceptedInstrument) (fail "Instrument settings failed.")
+  pure instrument
+
+openInstrument :: AppConfig -> Application -> Caller -> Text -> IO InstrumentId
+openInstrument config owner caller name = do
+  instrument <- createInstrument config caller name
+  opened <- author config caller instrument (BeginInstrument (InstrumentDeadline Nothing))
+  unless (opened == AcceptedInstrument) (fail "Opening failed.")
+  setAccess owner instrument ("public-access-on-" <> Text.encodeUtf8 (Text.takeEnd 12 (instrumentIdText instrument))) (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed]])
+  pure instrument
+
+author :: AppConfig -> Caller -> InstrumentId -> AuthoringRequest -> IO AcceptedResource
+author config caller instrument command =
+  runAuthoring config caller instrument command (\_ _ -> pure (Right ())) >>= either (fail . show) pure
+
+setAccess :: Application -> InstrumentId -> ByteString -> Value -> IO ()
+setAccess owner instrument key body = do
+  response <- sendJson owner methodPut ("/instruments/" <> Text.encodeUtf8 (instrumentIdText instrument) <> "/public-access") (Just key) (Just body)
+  unless (response.simpleStatus == status200) (fail ("Setting public access failed: " <> show response.simpleBody))
+
+submissionBody :: Int -> [(QuestionId, Value)] -> Value
+submissionBody revision answers =
+  object
+    [ "revision" .= revision,
+      "answers" .= [object ["question" .= questionIdText identifier, "answer" .= answer] | (identifier, answer) <- answers]
+    ]
+
+boolean :: Bool -> Value
+boolean value = object ["kind" .= ("boolean" :: Text), "value" .= value]
+
+text :: Text -> Value
+text value = object ["kind" .= ("text" :: Text), "value" .= value]
+
+oversized :: Int -> Lazy.ByteString
+oversized size = Lazy.take (fromIntegral size) ("{\"revision\":1,\"answers\":[],\"padding\":\"" <> Lazy.replicate (fromIntegral size) 120)
+
+-- HTTP helpers ---------------------------------------------------------------
+
+json :: [(HeaderName, ByteString)]
+json = [(hContentType, "application/json")]
+
+send :: Application -> Method -> ByteString -> [(HeaderName, ByteString)] -> Maybe Lazy.ByteString -> IO SResponse
+send app method path headers body =
+  runSession
+    ( srequest
+        ( SRequest
+            ( (setPath defaultRequest path)
+                { requestMethod = method,
+                  requestHeaders = headers,
+                  requestBodyLength = KnownLength (maybe 0 (fromIntegral . Lazy.length) body)
+                }
+            )
+            (maybe "" id body)
+        )
+    )
+    app
+
+sendChunked :: Application -> ByteString -> Lazy.ByteString -> IO SResponse
+sendChunked app path body =
+  runSession
+    ( srequest
+        ( SRequest
+            ((setPath defaultRequest path) {requestMethod = methodPost, requestHeaders = ("Idempotency-Key", "public-chunked-0001") : json, requestBodyLength = ChunkedBody})
+            (Lazy.fromChunks (map Bytes.singleton (Lazy.unpack (Lazy.take 1 body)) <> Lazy.toChunks (Lazy.drop 1 body)))
+        )
+    )
+    app
+
+header :: CI ByteString -> SResponse -> Maybe ByteString
+header name response = lookup name response.simpleHeaders
+
+corsHeaders :: [CI ByteString]
+corsHeaders = ["Access-Control-Allow-Origin", "Access-Control-Allow-Methods", "Access-Control-Allow-Headers", "Access-Control-Max-Age", "Access-Control-Allow-Credentials"]
+
+expectStatus :: Int -> SResponse -> IO ()
+expectStatus expected response =
+  unless (statusCode response.simpleStatus == expected) (fail ("Expected " <> show expected <> ", got " <> show response.simpleStatus <> " " <> show response.simpleBody))
+
+expectProblem :: Int -> Text -> SResponse -> IO ()
+expectProblem status code response = do
+  expectStatus status response
+  expectSafeHeaders response
+  case decode response.simpleBody of
+    Just (Object problem) | KeyMap.lookup "code" problem == Just (String code) -> pure ()
+    _ -> fail ("Expected the problem " <> Text.unpack code <> ", got " <> show response.simpleBody)
+
+expectSafeHeaders :: SResponse -> IO ()
+expectSafeHeaders response = do
+  unless
+    ( header "Cache-Control" response == Just "no-store"
+        && header "X-Content-Type-Options" response == Just "nosniff"
+        && header "Referrer-Policy" response == Just "no-referrer"
+        && header "Vary" response == Just "Origin"
+        && isNothing (header "Set-Cookie" response)
+        && isNothing (header "Access-Control-Allow-Credentials" response)
+        && header "Access-Control-Allow-Origin" response /= Just "*"
+    )
+    (fail ("A public response lacks its fixed headers: " <> show response.simpleHeaders))

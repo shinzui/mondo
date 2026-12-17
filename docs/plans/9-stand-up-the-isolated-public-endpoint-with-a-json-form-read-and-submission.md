@@ -79,8 +79,18 @@ public listener against an isolated database and runs the `public` suite against
       and passes on the real one. Run as `mondo_public` against an adopted database,
       `/health/ready` answers 200 with no `Server` header, and `/instruments` with a
       bearer token and a cookie answers `404 route_not_found`, logged as `<unmatched>`.)
-- [ ] M3: `GET` and `POST /f/{instrumentId}` behave as specified under Validation and
+- [x] M3: `GET` and `POST /f/{instrumentId}` behave as specified under Validation and
       Acceptance, and `docs/openapi-public.json` describes them.
+      (2026-12-17: `mondo-server-public` passes in process against a migrated store: the
+      form read with and without an allowed origin, the preflight, acceptance, replay,
+      key conflict, a 422 naming two questions without the answer, `form_changed`, the
+      403 before structure, five unavailable cases answering byte-identical 404s on
+      `GET`, `POST` and `OPTIONS`, 413 for 65,537 bytes declared and chunked, 400 for
+      201 entries, routes of the authenticated API answering `route_not_found` with and
+      without a bearer token, identical answers with and without credentials, and access
+      turned off. With the database refusing connections the form read is 503 while the
+      size and entry refusals are unchanged. Removing `Vary: Origin` fails the suite.
+      `just openapi-check` covers both documents.)
 - [ ] M4: `scripts/http-conformance` starts `mondo-public` under its own role, the `public`
       Hurl suite passes, and the final log and trace assertions cover the public process.
 
@@ -107,6 +117,24 @@ A public boot path that only replaces registration still needs access to a forbi
 
 
 ## Decision Log
+
+- Decision: The CORS grant travels from handler to middleware in a per-request vault
+  cell. `Mondo.Public.Headers` inserts an empty cell; a handler that has read the form
+  and matched the origin writes the request's own `Origin` value (and whether it answered
+  a preflight); the middleware names it on the response, errors included.
+  Rationale: Only the handler knows the form's allowed origins, and the plan forbids a
+  second lookup. Keeping the header in the middleware means no handler path, including a
+  later refusal, can forget it or send it unchecked.
+  Date: 2026-12-17
+
+- Decision: The submission route receives any JSON value (`SubmissionBody`, documented
+  with the schema of `PublicSubmission`) and reads `Idempotency-Key` leniently; the
+  handler checks the entry count before the lookup and the structure and key after the
+  origin. `docs/openapi-public.json` marks the key required, which is what the handler
+  enforces in this plan. The form read refuses no origin; it only omits the CORS header.
+  Rationale: Servant's eager decoding would answer a malformed body or a missing header
+  before the form lookup and the origin check, changing the contracted order.
+  Date: 2026-12-17
 
 - Decision: The public role is confined by row-level security where a grant alone would
   reach too far. Each affected table keeps one permissive policy, `mondo_unrestricted`,

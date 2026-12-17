@@ -190,6 +190,7 @@ library public-endpoint
     text >=2.1 && <2.2,
     time >=1.14 && <1.15,
     vault >=0.3 && <0.4,
+    vector >=0.13 && <0.14,
     wai >=3.2 && <3.3,
     warp >=3.4 && <3.5,
 
@@ -264,3 +265,34 @@ test-suite mondo-server-public-role
     process,
     text,
     time,
+
+test-suite mondo-server-public
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: PublicTest.hs
+  other-modules: ResponseHttpFixture
+  ghc-options: -threaded
+  build-depends:
+    aeson,
+    base,
+    bytestring,
+    case-insensitive,
+    containers,
+    directory,
+    hasql,
+    hasql-transaction,
+    http-types,
+    keiro,
+    kiroku-store,
+    mondo-core,
+    mondo-migrations:test-support,
+    mondo-server,
+    mondo-server:public-endpoint,
+    process,
+    relay-pagination,
+    servant-health,
+    text,
+    time,
+    wai,
+    wai-extra,
