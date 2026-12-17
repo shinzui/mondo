@@ -1,15 +1,18 @@
 module Main (main) where
 
 import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (concurrently)
 import Control.Monad (forM, forM_, unless, void, when)
 import Data.Foldable (toList)
 import Data.List (sort)
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, getCurrentTime)
 import Hasql.Decoders qualified as Decode
 import Hasql.DynamicStatements.Snippet (Snippet)
 import Hasql.DynamicStatements.Snippet qualified as Sql
+import Hasql.Encoders qualified as Encode
 import Hasql.Transaction qualified as Tx
 import Keiro.Connection (qualifyTable)
 import Keiro.Projection.Catalog (mkRebuildGroupId)
@@ -29,7 +32,7 @@ import Mondo.Instrument.Authoring
 import Mondo.Instrument.Command (CreateDecision (..), applyCreateInstrument, prepareCreate)
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Event (CreateInstrumentData (..))
-import Mondo.Instrument.Identity (IdentityPolicy (Attributed))
+import Mondo.Instrument.Identity (IdentityPolicy (Attributed), instrumentIdText)
 import Mondo.Instrument.PublicAccess (PublicAccessInput (..), validatePublicAccess)
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
@@ -58,7 +61,7 @@ import Mondo.Results.Policy (ProgressTotals (..))
 import Mondo.Results.Progress (instrumentProgress)
 import Mondo.Results.Reader (ResultsError (MissingResponse))
 import Mondo.Results.Responses (responseResult)
-import Mondo.Subject (Caller (..), SubjectKind (Person), SubjectRef, parseSubjectRef)
+import Mondo.Subject (Caller (..), SubjectKind (Agent, Person), SubjectRef, parseSubjectRef)
 import Mondo.Workers.Registry (runWorkers)
 import Network.HTTP.Types (status204)
 import Network.Wai (responseLBS)
@@ -87,6 +90,7 @@ main =
         verifyDeletion config
         verifyWorklist config
         verifyVisitorRemoval config
+        verifyDiscard config
 
 verifyRegistry :: AppConfig -> IO ()
 verifyRegistry config = do
@@ -327,9 +331,12 @@ verifyVisitorRemoval config = do
       unless (rebuilt.runStatus == RebuildRunPromoted) (fail ("A visitor removal rebuild did not promote: " <> show rebuilt))
 
 writeVisitorFixture :: AppConfig -> IO (SubjectRef, PublicForm, AnswerPatch)
-writeVisitorFixture config = do
+writeVisitorFixture config = writeVisitorFixtureWith config "Visitor removal fixture" Nothing visitorAnswer visitorEmail
+
+writeVisitorFixtureWith :: AppConfig -> Text -> Maybe Integer -> Text -> Text -> IO (SubjectRef, PublicForm, AnswerPatch)
+writeVisitorFixtureWith config name cap sentence address = do
   owner <- require "Visitor fixture owner" (parseSubjectRef "proof-visitor-owner")
-  title <- require "Visitor fixture title" (parseInstrumentTitle "Visitor removal fixture")
+  title <- require "Visitor fixture title" (parseInstrumentTitle name)
   comment <- checked (parseQuestionId "question_01h455vb4pex5vsknk084sn031")
   email <- checked (parseQuestionId "question_01h455vb4pex5vsknk084sn032")
   now <- getCurrentTime
@@ -344,7 +351,7 @@ writeVisitorFixture config = do
   prepared <- prepareCreate ownerCaller title Attributed now >>= checked
   created <- applyCreateInstrument config prepared (pure (Right ()))
   unless (created == Created) (fail "The visitor fixture instrument did not create.")
-  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing Nothing Nothing))
+  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing cap Nothing))
   let instrument = prepared.instrumentId
       author request expected = do
         decision <- runAuthoring config ownerCaller instrument request noReceipt >>= checked
@@ -355,7 +362,193 @@ writeVisitorFixture config = do
   author (BeginInstrument (InstrumentDeadline Nothing)) AcceptedInstrument
   author (ConfigurePublicAccess access) AcceptedPublicAccess
   form <- readPublicForm config instrument >>= either (fail . show) pure
-  pure (owner, form, AnswerPatch [PatchEntry comment (Enter (TextAnswer visitorAnswer)), PatchEntry email (Enter (TextAnswer visitorEmail))])
+  pure (owner, form, AnswerPatch [PatchEntry comment (Enter (TextAnswer sentence)), PatchEntry email (Enter (TextAnswer address))])
+
+discardAnswer, discardEmail :: Text
+discardAnswer = "The discarded flood answer must vanish 7a90c3."
+discardEmail = "discard-flood-3b8e@example.org"
+
+-- | A discard of a window of a thousand visitor responses: who may start
+-- it, the checks on the window, suppression in one transaction, deletion in
+-- batches of at most a hundred that survives an interruption, an audit that
+-- names the instrument and nothing removed, and no trace afterwards.
+verifyDiscard :: AppConfig -> IO ()
+verifyDiscard config = do
+  (owner, form, patch) <- writeVisitorFixtureWith config "Discard fixture" (Just 5000) discardAnswer discardEmail
+  agentRef <- require "Discard agent" (parseSubjectRef "proof-discard-agent")
+  strangerRef <- require "Discard stranger" (parseSubjectRef "proof-discard-stranger")
+  operatorRef <- require "Discard operator" (parseSubjectRef "proof-discard-operator")
+  let keys = makeReceiptKeyring "removal-test-fingerprint-key-32-chars" []
+      submitAs key = submitVisitorResponse config keys 3600 (VisitorSubmission form.instrument form.revision patch (VisitorKey ExplicitKey key) ViaForm form.access)
+      accepted = \case
+        Right outcome | not outcome.replayed -> pure outcome.responseId
+        other -> fail ("A discard fixture was not accepted: " <> show other)
+      ownerCaller = Caller owner Person Nothing False
+      agent = Caller agentRef Agent (Just owner) False
+      stranger = Caller strangerRef Person Nothing False
+      operator = Caller operatorRef Person Nothing True
+      instrumentKey = Sql.param (instrumentIdText form.instrument)
+      attempt caller target limit claimed = do
+        job <- Removal.mintRemovalId >>= checked
+        outcome <- run config (Removal.beginRemoval job (Removal.VisitorDiscard caller form.instrument target limit) (const (pure claimed)))
+        pure (job, outcome)
+      audits = run config (scalar Decode.int8 "SELECT count(*) FROM mondo.removal_audit WHERE cause='discard'")
+  from <- addUTCTime (-60) <$> getCurrentTime
+  flood <- forM [1 .. 1000 :: Int] $ \index -> submitAs ("discard-flood-key-" <> Text.pack (show index)) >>= accepted
+  threadDelay 20000
+  to <- getCurrentTime
+  firstResponse <- case flood of
+    response : _ -> pure response
+    [] -> fail "The flood is empty."
+  let floodIds = map responseIdText flood
+  -- Projected and every fact delivered, so no send is in flight when the
+  -- workers stop.
+  runWorkers config $
+    eventuallyWithin 1200 config $
+      scalar Decode.bool $
+        "SELECT (SELECT count(DISTINCT response_id)=1000 FROM mondo.response_path_steps WHERE response_id IN (SELECT response_id FROM mondo.response_state WHERE instrument_id="
+          <> instrumentKey
+          <> ")) AND NOT EXISTS (SELECT 1 FROM mondo.fact_deliveries WHERE instrument_id="
+          <> instrumentKey
+          <> ")"
+  admitted <- run config (scalar Decode.int8 ("SELECT coalesce(sum(count),0)::bigint FROM mondo.public_intake_counts WHERE outcome='accepted' AND instrument_id=" <> instrumentKey))
+  unless (admitted == 1000) (fail ("The flood was not counted as admitted: " <> show admitted))
+
+  -- Who may discard, and the checks on the window. None writes an audit.
+  previewed <- run config (Removal.countDiscardable form.instrument from to)
+  unless (previewed == Just 1000) (fail ("The preview did not count the flood: " <> show previewed))
+  future <- addUTCTime 3600 <$> getCurrentTime
+  invalid <- run config (Removal.countDiscardable form.instrument to from)
+  unless (invalid == Nothing) (fail "A window ending before it starts was previewed.")
+  let window expected = Removal.DiscardWindow from to expected
+  refusals <-
+    sequence
+      [ snd <$> attempt agent (window 1000) 10000 True,
+        snd <$> attempt stranger (window 1000) 10000 True,
+        snd <$> attempt ownerCaller (Removal.DiscardWindow from future 1000) 10000 True,
+        snd <$> attempt ownerCaller (Removal.DiscardWindow to from 1000) 10000 True,
+        snd <$> attempt ownerCaller (window 1000) 999 True,
+        snd <$> attempt ownerCaller (window 999) 10000 True,
+        snd <$> attempt ownerCaller (window 1000) 10000 False
+      ]
+  let expectedRefusals =
+        map Left [Removal.RemovalForbidden, Removal.RemovalForbidden, Removal.RemovalInvalidWindow, Removal.RemovalInvalidWindow, Removal.RemovalTooLarge, Removal.RemovalCountChanged, Removal.RemovalReceiptConflict]
+  unless (refusals == expectedRefusals) (fail ("The discard refusals are not as specified: " <> show refusals))
+  noAudit <- audits
+  unless (noAudit == 0) (fail "A refused discard wrote an audit.")
+  -- One response, on its own.
+  single <- snd <$> attempt ownerCaller (Removal.DiscardOne firstResponse) 10000 True
+  remaining <- case single of
+    Right (Just singleJob) -> do
+      report <- run config (Removal.readRemoval singleJob) >>= require "The single discard has no audit."
+      unless
+        (report.cause == "discard" && report.authorizedBy == "owner" && report.instrument == Just (instrumentIdText form.instrument) && report.streamCount == 1)
+        (fail ("The single discard's audit is wrong: " <> show report))
+      again <- snd <$> attempt ownerCaller (Removal.DiscardOne firstResponse) 10000 True
+      unless (again == Left Removal.RemovalTargetMissing) (fail ("A discarded response was found again: " <> show again))
+      done <- Removal.finishRemoval config config.store singleJob >>= checked
+      unless done (fail "The single discard did not finish in one step.")
+      pure 999
+    other -> fail ("Discarding one response failed: " <> show other)
+
+  -- The window, by the operator, in one transaction.
+  (job, started) <- attempt operator (window remaining) 10000 True
+  unless (started == Right (Just job)) (fail ("The window discard did not start: " <> show started))
+  suppressed <- run config (Removal.countDiscardable form.instrument from to)
+  unless (suppressed == Just 0) (fail "The discarded window is still previewed.")
+  progress <- instrumentProgress config ownerCaller form.instrument
+  unless (fmap (.visitorSubmissions) progress == Right (Just 0)) (fail ("Progress still counts discarded responses: " <> show progress))
+  report <- run config (Removal.readRemoval job) >>= require "The window discard has no audit."
+  unless
+    (report.cause == "discard" && report.authorizedBy == "operator" && report.streamCount == 999 && isNothing report.completedAt)
+    (fail ("The window discard's audit is wrong: " <> show report))
+  rescoped <- runStore config.store (runTransaction (execute ("UPDATE mondo.removal_audit SET instrument_id='instrument_other' WHERE removal_id=" <> Sql.param (Removal.removalIdText job))))
+  unless (either (const True) (const False) rescoped) (fail "A discard's scope could be changed.")
+  empty <- attempt ownerCaller (window 0) 10000 True
+  unless (snd empty == Right Nothing) (fail ("An empty window did not discard nothing: " <> show (snd empty)))
+  audited <- audits
+  unless (audited == 2) (fail ("The empty window wrote an audit: " <> show audited))
+
+  -- Deletion in batches. One step deletes a hundred; an interrupted job
+  -- finishes when the worker comes back, a hundred at a time.
+  let streamsLeft = run config (scalar Decode.int8 ("SELECT count(*) FROM kiroku.streams WHERE stream_name=ANY(" <> textArray (map ("response-" <>) floodIds) <> ")"))
+  before <- streamsLeft
+  first <- Removal.finishRemoval config config.store job >>= checked
+  afterFirst <- streamsLeft
+  when first (fail "The first step completed a thousand-response discard.")
+  unless (before == 999 && afterFirst == 899) (fail ("The first batch did not delete exactly a hundred streams: " <> show (before, afterFirst)))
+  steps <- resume job afterFirst (20 :: Int)
+  unless (all (\step -> step >= 0 && step <= 100) steps && sum steps == 899) (fail ("A batch exceeded a hundred streams: " <> show steps))
+  finished <- run config (Removal.readRemoval job) >>= require "The completed discard lost its audit."
+  unless
+    (isJust finished.completedAt && finished.streamCount == 999 && finished.instrument == Just (instrumentIdText form.instrument))
+    (fail ("The completed discard's audit is wrong: " <> show finished))
+  columns <-
+    run config $
+      Tx.statement () $
+        Sql.toStatement
+          "SELECT key FROM jsonb_object_keys((SELECT to_jsonb(audit) FROM mondo.removal_audit audit WHERE cause='discard' AND completed_at IS NOT NULL AND authorized_by='operator')) key ORDER BY key"
+          (Decode.rowList (column Decode.text))
+  unless (columns == ["authorized_by", "cause", "completed_at", "instrument_id", "removal_id", "started_at", "verified_count"]) (fail ("The audit holds more than the decision: " <> show columns))
+  stillAdmitted <- run config (scalar Decode.int8 ("SELECT coalesce(sum(count),0)::bigint FROM mondo.public_intake_counts WHERE outcome='accepted' AND instrument_id=" <> instrumentKey))
+  unless (stillAdmitted == 1000) (fail "A discard lowered the day's admitted count.")
+
+  -- A preview locks nothing: retention that removes a response in the
+  -- window changes the count, and a discard stating the old one is refused
+  -- until a fresh preview.
+  raceFrom <- addUTCTime (-1) <$> getCurrentTime
+  late <- forM [1 .. 3 :: Int] $ \index -> submitAs ("discard-race-key-" <> Text.pack (show index)) >>= accepted
+  threadDelay 20000
+  raceTo <- getCurrentTime
+  (lateFirst, lateSecond, lateThird) <- case late of
+    [a, b, c] -> pure (a, b, c)
+    _ -> fail "The race fixtures are missing."
+  stale <- run config (Removal.countDiscardable form.instrument raceFrom raceTo)
+  unless (stale == Just 3) (fail ("The race preview is wrong: " <> show stale))
+  run config (execute ("UPDATE mondo.response_state SET retention_due_at=statement_timestamp()-interval '1 second' WHERE response_id=" <> Sql.param (responseIdText lateFirst)))
+  retainedLate <- applyResponseRetention config lateFirst Nothing >>= checked
+  unless retainedLate (fail "Retention did not take the due response.")
+  outdated <- snd <$> attempt ownerCaller (Removal.DiscardWindow raceFrom raceTo 3) 10000 True
+  unless (outdated == Left Removal.RemovalCountChanged) (fail ("A discard with a stale count was not refused: " <> show outdated))
+  fresh <- run config (Removal.countDiscardable form.instrument raceFrom raceTo)
+  unless (fresh == Just 2) (fail ("The fresh preview is wrong: " <> show fresh))
+  -- Two discards of one response at once: one owns it, the other finds
+  -- nothing; and a window discard racing a discard of a response in it
+  -- either removes both or is refused, never shares a target.
+  (left, right) <- concurrently (snd <$> attempt ownerCaller (Removal.DiscardOne lateSecond) 10000 True) (snd <$> attempt operator (Removal.DiscardOne lateSecond) 10000 True)
+  let owned = length [() | Right (Just _) <- [left, right]]
+  unless (owned == 1 && Left Removal.RemovalTargetMissing `elem` [left, right]) (fail ("Two discards shared a target: " <> show (left, right)))
+  (windowed, alone) <- concurrently (snd <$> attempt ownerCaller (Removal.DiscardWindow raceFrom raceTo 1) 10000 True) (snd <$> attempt operator (Removal.DiscardOne lateThird) 10000 True)
+  unless (length [() | Right (Just _) <- [windowed, alone]] == 1) (fail ("A window and a single discard both or neither took the response: " <> show (windowed, alone)))
+  owners <- run config (scalar Decode.int8 ("SELECT count(*) FROM mondo.removal_streams WHERE target_id=" <> Sql.param (responseIdText lateThird)))
+  unless (owners == 1) (fail ("The raced response has " <> show owners <> " worklist owners."))
+
+  -- A retry under a flood key cannot bring one back.
+  replayed <- submitAs "discard-flood-key-7"
+  unless (replayed == Left VisitorKeyConflict) (fail ("A discarded visitor's key was accepted again: " <> show replayed))
+
+  -- The workers finish the raced removals; nothing of the flood or the
+  -- race survives, even after every projection replays.
+  runWorkers config (eventuallyWithin 600 config (scalar Decode.bool "SELECT NOT EXISTS (SELECT 1 FROM mondo.removal_audit WHERE completed_at IS NULL)"))
+  let needles = [discardAnswer, discardEmail] <> take 3 floodIds <> take 3 (reverse floodIds)
+  rebuildDiscardViews
+  retained <- scanSchemas config needles
+  unless (null retained) (fail ("The discard left flood data in " <> show retained))
+  where
+    resume _ 0 _ = fail "The discard did not complete."
+    resume job left retries = do
+      done <- Removal.finishRemoval config config.store job >>= checked
+      now <- run config (scalar Decode.int8 ("SELECT count(*) FROM mondo.removal_streams WHERE NOT deleted AND removal_id=" <> Sql.param (Removal.removalIdText job)))
+      if done then pure [left] else (left - now :) <$> resume job now (retries - 1)
+    rebuildDiscardViews = forM_ ["response_authority", "response_views"] $ \name -> do
+      group <- checked (mkRebuildGroupId name)
+      runId <- checked (mkRebuildRunId ("discard-" <> name))
+      let options = defaultRebuildOptions (RebuildRequest runId "test" "Verify a discard survives projection replay" (GlobalPosition 0))
+      rebuilt <- runStore config.store (startCatalogRebuild config.catalog group options) >>= checked >>= checked
+      unless (rebuilt.runStatus == RebuildRunPromoted) (fail ("A discard rebuild did not promote: " <> show rebuilt))
+
+textArray :: [Text] -> Snippet
+textArray = Sql.encoderAndParam (Encode.nonNullable (Encode.foldableArray (Encode.nonNullable Encode.text)))
 
 visitorsProjected :: [Text] -> Tx.Transaction Bool
 visitorsProjected targets =
@@ -501,7 +694,10 @@ run :: AppConfig -> Tx.Transaction a -> IO a
 run config transaction = runStore config.store (runTransaction transaction) >>= checked
 
 eventually :: AppConfig -> Tx.Transaction Bool -> IO ()
-eventually config = go (200 :: Int)
+eventually = eventuallyWithin 200
+
+eventuallyWithin :: Int -> AppConfig -> Tx.Transaction Bool -> IO ()
+eventuallyWithin attempts config = go attempts
   where
     go 0 _ = fail "The proof worker did not settle the projection, outbox and timers."
     go retries predicate = do

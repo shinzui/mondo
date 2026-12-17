@@ -10,6 +10,7 @@ import Mondo.App.Config (AppConfig (..))
 import Mondo.Invitation.Command (parseInvitationId)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Removal
+import Mondo.Removal.Fence (lockRemovalTarget)
 import Mondo.Response.Identity (ResponseId, parseResponseId, responseIdText)
 
 dueResponses :: Tx.Transaction [ResponseId]
@@ -43,7 +44,10 @@ applyResponseRetention config response expected = do
               (Decode.rowMaybe (column (Decode.refine parseInvitationId Decode.text)))
         case bound of
           Nothing -> do
-            -- No reservation: only an explicit visitor row is eligible.
+            -- No reservation: only an explicit visitor row is eligible. The
+            -- target's lock comes before its row's, the order a discard
+            -- takes them in, so the two cannot wait on each other.
+            lockRemovalTarget (responseIdText response)
             visitor <-
               Tx.statement () $
                 Sql.toStatement

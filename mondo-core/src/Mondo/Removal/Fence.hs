@@ -1,9 +1,11 @@
-module Mondo.Removal.Fence (lockRemovalTarget, lockErasureSubject, subjectPendingErasure, projectLiveTarget) where
+module Mondo.Removal.Fence (lockRemovalTarget, lockRemovalTargets, lockErasureSubject, subjectPendingErasure, projectLiveTarget) where
 
 import Control.Monad (void, when)
+import Data.List (sort)
 import Data.Text (Text)
 import Hasql.Decoders qualified as Decode
 import Hasql.DynamicStatements.Snippet qualified as Sql
+import Hasql.Encoders qualified as Encode
 import Hasql.Transaction qualified as Tx
 import Keiro.Connection (qualifyTable)
 import Kiroku.Store.Types (EventId (..), RecordedEvent (..))
@@ -11,6 +13,22 @@ import Mondo.Subject (SubjectKind, SubjectRef, subjectKindText, subjectRefText)
 
 lockRemovalTarget :: Text -> Tx.Transaction ()
 lockRemovalTarget identifier = lock ("mondo:remove:" <> identifier)
+
+-- | Lock many targets in one statement, in identifier order, so that a
+-- removal of thousands of targets takes them in the same order as any other
+-- removal and as many round trips as one. Each lock is the one
+-- 'lockRemovalTarget' takes.
+lockRemovalTargets :: [Text] -> Tx.Transaction ()
+lockRemovalTargets [] = pure ()
+lockRemovalTargets identifiers =
+  void $
+    Tx.statement () $
+      Sql.toStatement
+        ( "SELECT count(pg_advisory_xact_lock(hashtextextended('mondo:remove:'||target.identifier,0))) FROM (SELECT item.identifier FROM unnest("
+            <> Sql.encoderAndParam (Encode.nonNullable (Encode.foldableArray (Encode.nonNullable Encode.text))) (sort identifiers)
+            <> ") WITH ORDINALITY AS item(identifier,position) ORDER BY item.position) target"
+        )
+        (Decode.singleRow (Decode.column (Decode.nonNullable Decode.int8)))
 
 lockErasureSubject :: SubjectKind -> SubjectRef -> Tx.Transaction ()
 lockErasureSubject kind subject = lock ("mondo:erase:" <> subjectKindText kind <> ":" <> subjectRefText subject)

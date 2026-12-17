@@ -65,7 +65,9 @@ runErasure runtime caller key target =
       command <- mintCommandId
       case (minted, command) of
         (Right job, Right commandId) -> do
-          let claim identifier = (== Claimed) <$> claimReceipt runtime.keys runtime.window input commandId (removalIdText identifier)
+          let claim = \case
+                Just identifier -> (== Claimed) <$> claimReceipt runtime.keys runtime.window input commandId (removalIdText identifier)
+                Nothing -> pure False
           accepted <- runStore runtime.config.store (runTransaction (beginRemoval job (OperatorErasure caller target) claim))
           pure (either (const (Left RemovalUnavailable)) id accepted)
         _ -> pure (Left RemovalUnavailable)
@@ -74,6 +76,7 @@ runErasure runtime caller key target =
       Left RemovalForbidden -> rejected Problem.Forbidden
       Left RemovalUnavailable -> rejected Problem.DependencyUnavailable
       Left RemovalReceiptConflict -> rejected Problem.RequestKeyConflict
+      Left _ -> rejected Problem.DependencyUnavailable
       Right Nothing -> Api.ErasureNoTarget
       Right (Just identifier) -> Api.ErasureOutcome (Problem.Success (Api.RemovalAccepted (removalIdText identifier)))
 

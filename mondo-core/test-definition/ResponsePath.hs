@@ -116,7 +116,7 @@ responseTests =
     reject domain value code = validateAnswer limits (question domain) value @?= Left (AnswerProblem branching code)
 
 limits :: Limits
-limits = Limits 200 100 128 1000 1048576 1000 100000
+limits = Limits 200 100 128 1000 1048576 1000 100000 10000
 
 withDefinition :: (ValidDefinition -> IO ()) -> IO ()
 withDefinition verify =

@@ -35,7 +35,8 @@ data Limits = Limits
     audience :: !Int,
     requestBytes :: !Int,
     publicDailyCap :: !Int,
-    publicDailyCapMaximum :: !Int
+    publicDailyCapMaximum :: !Int,
+    discardResponses :: !Int
   }
   deriving stock (Eq, Show)
 
@@ -88,6 +89,7 @@ settingsConfig =
             <*> defaultSetting "limits.request-bytes" "Bytes in an HTTP request body" boundedIntegralDecoder 1048576
             <*> defaultSetting "limits.public-daily-cap" "Default visitor responses one instrument accepts in a UTC day" boundedIntegralDecoder 1000
             <*> defaultSetting "limits.public-daily-cap-maximum" "Largest daily visitor cap an owner may set" boundedIntegralDecoder 100000
+            <*> defaultSetting "limits.discard-responses" "Visitor responses one discard may remove" boundedIntegralDecoder 10000
         )
 
 settingsValidators :: (a -> Settings) -> [Validator a]
@@ -155,7 +157,8 @@ settingsValidators project =
                   limits.audience,
                   limits.requestBytes,
                   limits.publicDailyCap,
-                  limits.publicDailyCapMaximum
+                  limits.publicDailyCapMaximum,
+                  limits.discardResponses
                 ]
       )
   ]
@@ -170,7 +173,8 @@ settingsValidators project =
         "limits.audience",
         "limits.request-bytes",
         "limits.public-daily-cap",
-        "limits.public-daily-cap-maximum"
+        "limits.public-daily-cap-maximum",
+        "limits.discard-responses"
       ]
 
 secret :: Text -> Text -> Config SecretText
@@ -206,7 +210,8 @@ environmentKeys =
     ("MONDO_LIMIT_AUDIENCE", "limits.audience"),
     ("MONDO_LIMIT_REQUEST_BYTES", "limits.request-bytes"),
     ("MONDO_LIMIT_PUBLIC_DAILY_CAP", "limits.public-daily-cap"),
-    ("MONDO_LIMIT_PUBLIC_DAILY_CAP_MAXIMUM", "limits.public-daily-cap-maximum")
+    ("MONDO_LIMIT_PUBLIC_DAILY_CAP_MAXIMUM", "limits.public-daily-cap-maximum"),
+    ("MONDO_LIMIT_DISCARD_RESPONSES", "limits.discard-responses")
   ]
 
 loadSettings :: String -> Config a -> [Validator a] -> [(Text, Text)] -> IO (Maybe a)

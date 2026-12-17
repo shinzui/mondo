@@ -17,6 +17,11 @@ provenance:
       at: 2026-12-17T00:05:25Z
       mode: "update"
       note: "Scope the audit, bound the physical drops and test discard races and retry suppression."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T03:44:06Z
+      mode: "implement"
+      note: "EP-5 implemented: discard in the removal routine, routes, operator erasure, proof"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -54,9 +59,26 @@ for what was removed.
 
 ## Progress
 
-- [ ] M1: The removal routine accepts a discard of visitor responses on one instrument, with
+- [x] M1: The removal routine accepts a discard of visitor responses on one instrument, with
       one audit record and one worklist for any number of targets, and a discard of 1,000
       responses finishes in bounded transactions.
+      (2026-12-17: `mondo-workers-removal` submits 1,000 visitor responses and checks the
+      refusals. An agent for the owner and another person are refused. A future end and an
+      end before the start are invalid windows. A limit of 999 is too large, an expected
+      999 is a changed count, and a refused claim writes no audit. One response is
+      discarded by its owner (audit `discard`/`owner`, the instrument, count 1) and is
+      then missing. The operator discards the other 999 in one transaction: preview 0 and
+      `visitorSubmissions` 0 at once. Changing the audit's `instrument_id` fails, and an
+      empty window returns nothing and writes no audit. The first `finishRemoval` deletes
+      exactly 100 streams. The rest finish 100 or fewer per step, then complete with
+      `verified_count` 999. The audit's columns are only the decision, the day's admitted
+      count stays 1,000, and a flood key is refused. Races: retention taking a response
+      makes a discard with the old count `409`-worthy (`RemovalCountChanged`) until a
+      fresh preview. Two concurrent discards of one response give one owner and one
+      missing, and a window raced against a single discard of its response has one
+      worklist owner. After the workers finish every removal and both response groups
+      rebuild, the scan of `kiroku`, `keiro` and `mondo` finds no sentence, address or
+      identifier.)
 - [ ] M2: The owner previews, discards one, discards a window and reads the status over
       HTTP. An agent is refused, an invited response cannot be discarded, and a retry under
       the same key starts nothing new.
@@ -68,12 +90,45 @@ for what was removed.
 
 ## Surprises & Discoveries
 
+A discard of the default limit takes 10,000 transaction-scoped advisory locks, one per
+target, as every removal does. Against PostgreSQL's defaults (64 locks per transaction
+and 100 connections) a single transaction took 10,000 such locks without error, since the
+shared lock table has slack. The fence stays per target, taken in one statement in
+identifier order (`Mondo.Removal.Fence.lockRemovalTargets`). A server with less slack
+should lower `limits.discard-responses`.
+
+Visitor retention took a response's row lock before its target lock, and a discard takes
+the target locks before the rows. Visitor retention now takes the target lock first, in
+`Mondo.Response.Retention` and in `beginRemoval`, so the two cannot deadlock.
+
+Physical cleanup no longer runs over the whole worklist. Each step drops the application
+rows of at most 100 targets and deletes their streams. Completion checks that no
+application table still names a target, sends any such target through another batch, and
+otherwise drops only what the job names by subject. This applies to every cause.
+
+A batch is ready only once no fact for a target is being sent. A test that stops the
+workers while deliveries are in flight must wait out the send lease, or wait for
+`mondo.fact_deliveries` to drain before stopping.
+
 MP-1 limits stream selection to 100, but `drops` locks the entire worklist
 both before deletion and at completion. Its audit trigger also predates
 instrument-scoped status reads.
 
 
 ## Decision Log
+
+- Decision: `beginRemoval`'s claim takes `Maybe RemovalId`: the new removal, or `Nothing`
+  for a discard of an empty window. The handler claims that case with a fixed marker in
+  the same transaction.
+  Rationale: An empty window must answer a retry under its key with zero, and the claim
+  has to be atomic with the selection that found nothing.
+  Date: 2026-12-17
+
+- Decision: A single discard of a response that is already due for retention answers
+  `response_not_found`, like a window, which excludes such responses.
+  Rationale: Retention removes it within one worker pass. One predicate for both forms
+  keeps the preview's count and the discard's selection the same.
+  Date: 2026-12-17
 
 - Decision (owner-approved on 2026-12-16): The owner can discard one visitor response or
   every visitor response in a time window, and the operator can do the same.

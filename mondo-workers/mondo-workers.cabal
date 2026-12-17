@@ -85,6 +85,7 @@ test-suite mondo-workers-removal
   main-is: Main.hs
   ghc-options: -threaded
   build-depends:
+    async,
     base,
     hasql,
     hasql-dynamic-statements,

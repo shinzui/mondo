@@ -35,7 +35,7 @@ withdrawRespondentResponse config access claim =
                       Left problem -> pure (Left (AdmissionFailed problem))
                       Right (_, live)
                         | live.responseId == response -> do
-                            removal <- beginRemoval job (RespondentWithdrawal invitation response) (claim command)
+                            removal <- beginRemoval job (RespondentWithdrawal invitation response) (maybe (pure False) (claim command))
                             case removal of
                               Right (Just accepted) -> enqueue accepted >> pure (Right ())
                               Right Nothing -> pure (Left (AdmissionFailed ResponseAbsent))

@@ -68,7 +68,7 @@ readRespondentDocument config access = go (4 :: Int)
           loaded <- loadResponseHistory config record
           -- Publication already validated the immutable definition. Current
           -- configuration caps apply to new submissions and authoring.
-          let persistedLimits = Limits maxBound maxBound maxBound maxBound maxBound maxBound maxBound
+          let persistedLimits = Limits maxBound maxBound maxBound maxBound maxBound maxBound maxBound maxBound
               verified = validateDefinition persistedLimits invitation.identityPolicy revision.definition
           again <- runStore config.store (runTransaction (readerReservation access))
           case (again, loaded, verified) of

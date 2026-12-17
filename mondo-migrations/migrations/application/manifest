@@ -17,3 +17,4 @@
 0017-remove-visitor-responses-without-an-invitation.sql
 0018-expose-public-startup-replay-readiness.sql
 0019-count-public-intake-by-hour.sql
+0020-allow-discard-as-a-removal-cause.sql

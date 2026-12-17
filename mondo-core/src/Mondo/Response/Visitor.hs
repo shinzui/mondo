@@ -118,7 +118,7 @@ publicFor row = case row.publicAccess of
 -- | Publication already validated the immutable definition, so no current
 -- configuration cap can make a published revision unreadable.
 storedLimits :: Limits
-storedLimits = Limits maxBound maxBound maxBound maxBound maxBound maxBound maxBound
+storedLimits = Limits maxBound maxBound maxBound maxBound maxBound maxBound maxBound maxBound
 
 data GuardRefusal = GuardUnavailable | GuardChanged | GuardLostClaim | GuardFactFailed | GuardCapReached !Int
 
