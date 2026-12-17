@@ -233,6 +233,14 @@ python3 tests/api/intake-drill.py run "$out" "$scratch"
 stop_public
 start_public
 python3 tests/api/intake-drill.py restarted "$out" "$scratch"
+# The discard half: the admissions are discarded and their tokens retried,
+# then the response projection replays from the start with nothing to bring
+# back.
+python3 tests/api/intake-drill.py discard "$out" "$scratch"
+stop_worker
+python3 tests/api/intake-drill.py rewind "$out" "$scratch"
+start_worker
+python3 tests/api/intake-drill.py replayed "$out" "$scratch"
 python3 tests/api/removal-acceptance.py prepare "$scratch"
 stop_worker
 python3 tests/api/removal-acceptance.py erase "$scratch"

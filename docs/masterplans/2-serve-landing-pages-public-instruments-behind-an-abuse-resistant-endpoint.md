@@ -301,7 +301,7 @@ Points.
 | 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Complete |
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Complete |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Complete |
-| 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | In Progress |
+| 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Complete |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
 Hard Deps and Soft Deps reference other rows by their # prefix (e.g., EP-1, EP-3).
@@ -526,10 +526,10 @@ EP-1, [the visitor response](../plans/8-accept-one-visitor-submission-as-one-res
 and EP-2, [the isolated public endpoint](../plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md),
 are complete, and so are EP-3,
 [bounded intake](../plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md),
-and EP-4, [the HTML form](../plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md).
-EP-5 remains. The endpoint remains local until the boundary review passes.
-The drill's first half (4,000 outcomes reconciled, 25 responses, 25 facts, one cap fact, a
-second instrument accepted) passes in conformance. Its discard half waits for EP-5.
+and EP-4, [the HTML form](../plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md),
+and EP-5, [discarding](../plans/12-discard-visitor-responses-singly-and-in-bulk.md). Every
+child is complete. The endpoint remains local until the boundary review passes. Both
+halves of the drill pass in conformance.
 
 Four gates span the initiative.
 
@@ -550,6 +550,16 @@ Four gates span the initiative.
       instrument after refill. Once EP-5 is also complete, preview and discard the first
       window, verify suppression and deletion after replay, and confirm the count stays at
       25. Retrying a discarded token creates nothing. The second instrument is unaffected.
+      (2026-12-17: `run.FpOEqx` and the `just check` run `run.MVZHfj`. The drill's
+      `discard`, `rewind` and `replayed` phases:
+      - A fresh preview counts 25; a stale count is `409`. The discard is `202` with
+        count 25, and progress shows no submission at once.
+      - The removal completes with no stream left. All 25 tokens answered `200` are
+        retried, and all 25 are `409`, creating nothing.
+      - Admissions and the report still count 25, no fact is delivered for the
+        discard, and the second form keeps its response.
+      - After the response projection replays from position 0, none of the 25
+        identifiers is in any of 57 tables.)
 - [ ] Boundary review before first exposure: a reviewer who did not write the code walks the
       abuse cases in Decomposition Strategy against the running processes, and
       `/security-review` runs over the public endpoint's changes. Findings are fixed or
@@ -628,6 +638,23 @@ Four gates span the initiative.
   `logged` against `mori://shinzui/pg-migrate`. It is the candidate for promotion if EP-4
   or EP-5 needs a migration
   ([FRIC-7](../friction-log/7-creating-a-migration-yields-an-unnamed-file-that-breaks-the-migrate-cli.md)).
+
+- 2026-12-17 (EP-5): FRIC-7 cost effort under EP-1, EP-3 and EP-5, whose migration `0020`
+  was again written by hand. Promoting it means filing an issue with
+  `mori://shinzui/pg-migrate`, which this session did not do without the owner's word.
+  The entry stays `logged` as the initiative's one recurring friction
+  ([FRIC-7](../friction-log/7-creating-a-migration-yields-an-unnamed-file-that-breaks-the-migrate-cli.md)).
+- 2026-12-17 (EP-5): Physical cleanup is now batched at 100 targets for every removal
+  cause, and completion requeues any target an application table still names. Visitor
+  retention takes the removal lock before the row lock, the order a discard uses
+  ([ADR-26](../adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md)).
+- 2026-12-17 (EP-5): The ports boundary forbids `mondo-server` tests to depend on
+  `mondo-workers`. A server suite that needs a worker's effect projects with a catalog
+  rebuild and calls `finishRemoval` itself, catching the response view up before each
+  step because removal waits on its checkpoint.
+- 2026-12-17 (EP-5): A running deployment has no rebuild command, so the drill's
+  "rebuild" is a replay of the response subscription from position 0. The response view
+  deduplicates a replay. The full rebuild is proven in `mondo-workers-removal`.
 
 The 2026-12-16 review against MP-1 found three integration risks.
 

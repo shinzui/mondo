@@ -460,8 +460,20 @@ route `POST /operator/erasures` removes the subject's invitations, responses and
 receipts and preserves instruments they owned or drafted. The removal identifier returned
 by a job can be read at `GET /operator/removals/{removalId}`. An operator can also erase an
 individual link holder by invitation ID. Respondents can withdraw an in-progress or submitted
-response through the invitation or link response route. Erasure through a Kikan binding
+response through the invitation or link response route. The operator can also erase one
+visitor response by its identifier, for a visitor who asks. Erasure through a Kikan binding
 remains open (section 16).
+
+The owner of a public instrument, as a person, can discard visitor responses
+([ADR-26](adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md)): one by
+its identifier, or every visitor response submitted in a window that ends no later than
+now, under `/instruments/{instrumentId}/visitor-responses`. A preview counts the window,
+and the discard states that count and is refused when it changed. One request removes at
+most `limits.discard-responses`. An agent cannot discard, a response from an invitation
+cannot be discarded, and the operator can discard on any instrument. A discard is recorded
+with the cause `discard`, leaves results at once, is hard-deleted like any removal,
+publishes no fact, withholds any fact not yet delivered, and leaves the day's intake count
+unchanged.
 
 ## 14. Ports and the Kikan binding
 

@@ -1,17 +1,16 @@
 -- | The owner's and the operator's discard of visitor responses over HTTP,
--- against an isolated store with the real workers paused and resumed.
+-- against an isolated store. No worker runs: the test projects responses
+-- with a rebuild and finishes removals itself, as the worker would.
 module Main (main) where
 
 import Control.Concurrent (threadDelay)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, unless)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (Value (..), eitherDecode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
-import Data.IORef (atomicModifyIORef', newIORef, readIORef)
-import Data.List (isInfixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
@@ -21,7 +20,12 @@ import Hasql.Decoders qualified as Decode
 import Hasql.DynamicStatements.Snippet (Snippet)
 import Hasql.DynamicStatements.Snippet qualified as Sql
 import Hasql.Transaction qualified as Tx
+import Keiro.Projection.Catalog (mkRebuildGroupId)
+import Keiro.ReadModel.Rebuild
+import Kiroku.Store.Subscription (initializeSubscriptionCheckpoint)
+import Kiroku.Store.Subscription.Types (MissingCheckpointPolicy (FromBeginning), SubscriptionName (..))
 import Kiroku.Store.Transaction (runTransaction)
+import Kiroku.Store.Types (GlobalPosition (..))
 import Mondo.App.Config (AppConfig (..), withAppConfig)
 import Mondo.App.Settings (Limits (..), Settings (..), environmentKeys, loadSettings, settingsConfig, settingsValidators)
 import Mondo.Instrument.Authoring
@@ -51,11 +55,9 @@ import Mondo.Results.Policy (ProgressTotals (..))
 import Mondo.Results.Progress (instrumentProgress)
 import Mondo.Results.Query (InstrumentResults (..), instrumentResults)
 import Mondo.Subject (Caller (..), SubjectKind (Person), SubjectRef, parseSubjectRef)
-import Mondo.Workers.Registry (runWorkers)
-import Network.HTTP.Types (methodGet, methodPost, status204)
+import Network.HTTP.Types (methodGet, methodPost)
 import Network.HTTP.Types.Status (statusCode)
-import Network.Wai (Application, responseLBS, strictRequestBody)
-import Network.Wai.Handler.Warp (testWithApplication)
+import Network.Wai (Application)
 import Network.Wai.Test (SResponse (..))
 import Relay.Pagination (Direction (Forward), PageRequest (..))
 import ResponseHttpFixture (sendJsonAs, withFixtureAppTokens)
@@ -93,32 +95,27 @@ tokenEntries =
         )
 
 main :: IO ()
-main = do
-  delivered <- newIORef []
-  let webhook request respond = do
-        body <- strictRequestBody request
-        atomicModifyIORef' delivered (\bodies -> (body : bodies, ()))
-        respond (responseLBS status204 [] "")
-  testWithApplication (pure webhook) $ \port ->
-    withMondoMigratedDatabase $ \url -> do
-      setEnv "DATABASE_URL" (Text.unpack url)
-      setEnv "MONDO_REMOVAL_DATABASE_URL" (Text.unpack url)
-      setEnv "MONDO_RECEIPT_FINGERPRINT_KEY" (Text.unpack fingerprintSecret)
-      setEnv "MONDO_VISITOR_LOOKUP_KEY" "discard-test-visitor-lookup-key-32-chars"
-      setEnv "MONDO_WEBHOOK_URL" ("http://127.0.0.1:" <> show port <> "/events")
-      setEnv "MONDO_WEBHOOK_SIGNING_KEY" "discard-test-webhook-signing-key-32-chars"
-      setEnv "OTEL_TRACES_EXPORTER" "none"
-      setEnv "OTEL_METRICS_EXPORTER" "none"
-      settings <- loadSettings "Exercise visitor discards" settingsConfig (settingsValidators id) environmentKeys >>= require "The discard test requires settings."
-      plan <- resolveMondoPlan
-      withAppConfig plan settings $ \config ->
-        withFixtureAppTokens config tokenEntries $ \app -> do
-          let small = config {settings = config.settings {limits = config.settings.limits {discardResponses = 2}}}
-          withFixtureAppTokens small tokenEntries $ \limited ->
-            verifyDiscards config app limited (readIORef delivered)
+main =
+  withMondoMigratedDatabase $ \url -> do
+    setEnv "DATABASE_URL" (Text.unpack url)
+    setEnv "MONDO_REMOVAL_DATABASE_URL" (Text.unpack url)
+    setEnv "MONDO_RECEIPT_FINGERPRINT_KEY" (Text.unpack fingerprintSecret)
+    setEnv "MONDO_VISITOR_LOOKUP_KEY" "discard-test-visitor-lookup-key-32-chars"
+    -- Facts are recorded for delivery, and nothing sends them.
+    setEnv "MONDO_WEBHOOK_URL" "http://127.0.0.1:9/events"
+    setEnv "MONDO_WEBHOOK_SIGNING_KEY" "discard-test-webhook-signing-key-32-chars"
+    setEnv "OTEL_TRACES_EXPORTER" "none"
+    setEnv "OTEL_METRICS_EXPORTER" "none"
+    settings <- loadSettings "Exercise visitor discards" settingsConfig (settingsValidators id) environmentKeys >>= require "The discard test requires settings."
+    plan <- resolveMondoPlan
+    withAppConfig plan settings $ \config ->
+      withFixtureAppTokens config tokenEntries $ \app -> do
+        let small = config {settings = config.settings {limits = config.settings.limits {discardResponses = 2}}}
+        withFixtureAppTokens small tokenEntries $ \limited ->
+          verifyDiscards config app limited
 
-verifyDiscards :: AppConfig -> Application -> Application -> IO [Lazy.ByteString] -> IO ()
-verifyDiscards config app limited delivered = do
+verifyDiscards :: AppConfig -> Application -> Application -> IO ()
+verifyDiscards config app limited = do
   owner <- require "Owner" (parseSubjectRef "person:discard-owner")
   let ownerCaller = Caller owner Person Nothing False
       keys = makeReceiptKeyring fingerprintSecret []
@@ -147,11 +144,10 @@ verifyDiscards config app limited delivered = do
   (o1, o2, o3) <- case others of
     [a, b, c] -> pure (a, b, c)
     _ -> fail "The other fixtures are missing."
-  -- Project everything and deliver every fact, then pause the workers.
-  runWorkers config $
-    eventually config $
-      scalar Decode.bool $
-        "SELECT (SELECT count(DISTINCT response_id)=9 FROM mondo.response_path_steps) AND NOT EXISTS (SELECT 1 FROM mondo.fact_deliveries)"
+  -- Project every response; every fact stays undelivered.
+  rebuild config "response_views" "discard-view-initial"
+  projected <- run config (scalar Decode.int8 "SELECT count(DISTINCT response_id) FROM mondo.response_path_steps")
+  unless (projected == 9) (fail ("The fixtures were not projected: " <> show projected))
   outboxBefore <- run config (scalar Decode.int8 "SELECT count(*) FROM keiro.keiro_outbox")
   counts config ownerCaller main' (6, 5)
 
@@ -220,11 +216,17 @@ verifyDiscards config app limited delivered = do
     blocked <- run config (scalar Decode.bool ("SELECT bool_and(blocked_for_removal) FROM mondo.fact_deliveries WHERE response_id=" <> Sql.param (responseIdText survivor)))
     unless blocked (fail "The discarded response's fact was not blocked.")
     job <- either (fail . show) pure (Removal.parseRemovalId r6)
+    -- The projection has seen the suppression, so only the send holds it.
+    rebuild config "response_views" "discard-view-held"
     run config (execute ("UPDATE mondo.fact_deliveries SET sending_until=statement_timestamp()+interval '1 hour' WHERE response_id=" <> Sql.param (responseIdText survivor)))
+    let streamPresent = run config (scalar Decode.bool ("SELECT EXISTS (SELECT 1 FROM kiroku.streams WHERE stream_name=" <> Sql.param ("response-" <> responseIdText survivor) <> ")"))
     held <- Removal.finishRemoval config config.store job >>= either (fail . show) pure
-    present <- run config (scalar Decode.bool ("SELECT EXISTS (SELECT 1 FROM kiroku.streams WHERE stream_name=" <> Sql.param ("response-" <> responseIdText survivor) <> ")"))
+    present <- streamPresent
     unless (not held && present) (fail "Deletion did not wait for a claimed send.")
     run config (execute ("UPDATE mondo.fact_deliveries SET sending_until=NULL WHERE response_id=" <> Sql.param (responseIdText survivor)))
+    _ <- Removal.finishRemoval config config.store job >>= either (fail . show) pure
+    deleted <- not <$> streamPresent
+    unless deleted (fail "Deletion did not proceed once the send finished.")
 
   -- Status: pending while the workers are paused; the key of a discarded
   -- visitor recreates nothing.
@@ -258,8 +260,8 @@ verifyDiscards config app limited delivered = do
   as ownerToken methodGet (status other retention) Nothing Nothing >>= expectProblem 404 "removal_not_found"
   as ownerToken methodGet (status other r1) Nothing Nothing >>= expectProblem 404 "removal_not_found"
 
-  -- The workers finish every removal.
-  runWorkers config (eventually config (scalar Decode.bool "SELECT NOT EXISTS (SELECT 1 FROM mondo.removal_audit WHERE completed_at IS NULL)"))
+  -- Every removal is finished, one batch at a time, as the worker would.
+  finishAll config
   forM_ [(r1, 1), (r3, 3)] $ \(removal, expected) -> do
     complete <- as ownerToken methodGet (status main' removal) Nothing Nothing
     unless
@@ -272,9 +274,6 @@ verifyDiscards config app limited delivered = do
   unless (replayAfter == Left VisitorKeyConflict) (fail ("A discarded visitor's key was accepted after removal: " <> show replayAfter))
   -- The fifth visitor response and the invited one remain.
   counts config ownerCaller main' (2, 1)
-  -- No delivered fact names the survivor, whose fact was blocked.
-  bodies <- delivered
-  when (any (Text.unpack (responseIdText survivor) `isInfixOf`) (map show bodies)) (fail "A blocked fact was delivered.")
   -- Nothing of the discarded responses remains. Their answers are the
   -- same as those of the responses kept, so the scan looks for their
   -- identifiers, which every row about them carries.
@@ -401,17 +400,34 @@ scanSchemas config needles = run config $ do
           <> ",'UTF8'),'hex'))>0)"
     pure [relation | or found]
 
-eventually :: AppConfig -> Tx.Transaction Bool -> IO ()
-eventually config = go (600 :: Int)
+-- | Run 'Removal.finishRemoval' over every pending removal until each
+-- completes.
+finishAll :: AppConfig -> IO ()
+finishAll config = go (50 :: Int)
   where
-    go 0 _ = do
-      state <-
-        run config . scalar Decode.text $
-          "SELECT format('path responses %s, deliveries %s, outbox %s, removals pending %s', (SELECT count(DISTINCT response_id) FROM mondo.response_path_steps), (SELECT string_agg(coalesce(status::text,'?'),',') FROM (SELECT to_jsonb(d)->>'state' AS status FROM mondo.fact_deliveries d) x), (SELECT string_agg(status::text,',') FROM keiro.keiro_outbox), (SELECT count(*) FROM mondo.removal_audit WHERE completed_at IS NULL))"
-      fail ("The workers did not settle: " <> Text.unpack state)
-    go retries predicate = do
-      finished <- run config predicate
-      unless finished (threadDelay 100000 >> go (retries - 1) predicate)
+    go 0 = fail "The removals did not complete."
+    go attempts = do
+      rebuild config "response_views" ("discard-view-finish-" <> Text.pack (show attempts))
+      pending <- run config (Tx.statement () (Sql.toStatement "SELECT removal_id FROM mondo.removal_audit WHERE completed_at IS NULL" (Decode.rowList (column Decode.text))))
+      unless (null pending) $ do
+        forM_ pending $ \raw -> do
+          job <- either (fail . show) pure (Removal.parseRemovalId raw)
+          Removal.finishRemoval config config.store job >>= either (fail . show) (const (pure ()))
+        go (attempts - 1)
+
+rebuild :: AppConfig -> Text -> Text -> IO ()
+rebuild config name identifier = do
+  initialized <- runStore config.store (initializeSubscriptionCheckpoint (SubscriptionName "mondo-response-view") 0 FromBeginning)
+  case initialized of
+    Right (Right _) -> pure ()
+    _ -> fail "The response view checkpoint failed to initialize."
+  group <- either (fail . show) pure (mkRebuildGroupId name)
+  runId <- either (fail . Text.unpack) pure (mkRebuildRunId identifier)
+  let options = defaultRebuildOptions (RebuildRequest runId "test" "Project the discard fixtures" (GlobalPosition 0))
+  rebuilt <- runStore config.store (startCatalogRebuild config.catalog group options)
+  case rebuilt of
+    Right (Right report) | report.runStatus == RebuildRunPromoted -> pure ()
+    _ -> fail ("The " <> Text.unpack name <> " rebuild did not promote: " <> show rebuilt)
 
 execute :: Snippet -> Tx.Transaction ()
 execute statement = Tx.statement () (Sql.toStatement statement Decode.noResult)

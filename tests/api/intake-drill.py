@@ -6,7 +6,10 @@ cap holds, the facts and receipts match it, and the owner's report accounts
 for every submission.
 
 `run` sends the drill; `restarted` runs after the public process was stopped
-before its next flush and started again."""
+before its next flush and started again. `discard` previews and discards the
+25 admissions and retries their tokens; `rewind` runs with the worker
+stopped and replays the response projection from the start; `replayed`
+checks that nothing came back and the second form is untouched."""
 
 import concurrent.futures
 import datetime
@@ -129,6 +132,7 @@ def run(out, scratch):
     path = f"/f/{form}"
     issued = []
     outcomes = []
+    answered = []
 
     def submit(client, body):
         status, data = public("POST", path, client, body=body)
@@ -150,7 +154,9 @@ def run(out, scratch):
     issued += hurried
     time.sleep(1.5)
     for token in hurried:
-        submit(address(254), answers(questions, token))
+        status, _ = submit(address(254), answers(questions, token))
+        if status == 200:
+            answered.append(token)
 
     # Group D: valid waited tokens from 200 addresses. The first hundred are
     # paced under the process-wide limit so that at least the cap's worth of
@@ -159,7 +165,9 @@ def run(out, scratch):
     issued += patient
     time.sleep(1.5)
     for index, token in enumerate(patient):
-        submit(address(1 + index % 200), answers(questions, token))
+        status, _ = submit(address(1 + index % 200), answers(questions, token))
+        if status == 200:
+            answered.append(token)
         if index < 100:
             time.sleep(0.07)
 
@@ -218,7 +226,8 @@ def run(out, scratch):
 
     stored = dict(line.split("|") for line in sql(f"SELECT outcome || '|' || sum(count) FROM mondo.public_intake_counts WHERE instrument_id = '{form}' GROUP BY outcome").splitlines())
     (out / "intake-drill.json").write_text(json.dumps({"statuses": {str(code): outcomes.count(code) for code in sorted(set(outcomes))}, "stored": stored, "facts": len(submitted), "limits": len(limits)}, indent=2))
-    (scratch / "drill").write_text(json.dumps({"form": form, "questions": questions, "started": stamp(started), "tokens": issued}))
+    (scratch / "drill").write_text(json.dumps({"form": form, "questions": questions, "started": stamp(started), "tokens": issued,
+                                               "answered": answered, "second": second, "facts": len(submitted)}))
 
 
 def restarted(out, scratch):
@@ -244,5 +253,102 @@ def restarted(out, scratch):
     assert not found, found[:3]
 
 
+def visitor_rows(form):
+    return int(sql(f"SELECT count(*) FROM mondo.response_state WHERE visitor AND instrument_id = '{form}'"))
+
+
+def progress(form):
+    return owner("GET", f"/instruments/{form}/progress", 200)["visitorSubmissions"]
+
+
+def submitted_facts(out, form):
+    rows = [json.loads(line) for line in (out / "webhook.jsonl").read_text().splitlines()]
+    return {row["fact"]["eventId"] for row in rows if row["applied"] and row["fact"].get("instrumentId") == form and row["fact"]["type"] == "response.submitted"}
+
+
+def discard(out, scratch):
+    drill = json.loads((scratch / "drill").read_text())
+    form, second = drill["form"], drill["second"]
+    started = datetime.datetime.strptime(drill["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    discarded = sql(f"SELECT response_id FROM mondo.response_state WHERE visitor AND instrument_id = '{form}'").split()
+    assert len(discarded) == CAP, discarded
+    second_before = visitor_rows(second)
+    base = f"/instruments/{form}/visitor-responses/discards"
+    window = {"submittedFrom": stamp(started - datetime.timedelta(minutes=1)),
+              "submittedTo": stamp(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1))}
+
+    # A fresh preview counts the admissions; a stale count removes nothing.
+    preview = owner("GET", f"{base}/preview?submittedFrom={window['submittedFrom']}&submittedTo={window['submittedTo']}", 200)
+    assert preview == {"count": CAP}, preview
+    stale = owner("POST", base, 409, key="drill-discard-stale", body={**window, "expectedCount": CAP - 1})
+    assert stale["code"] == "discard_count_changed", stale
+    assert visitor_rows(form) == CAP
+    owner("GET", f"{base}/preview?submittedFrom={window['submittedFrom']}&submittedTo={window['submittedTo']}", 404, token=OTHER)
+    started_discard = owner("POST", base, 202, key="drill-discard", body={**window, "expectedCount": CAP})
+    removal = started_discard["removalId"]
+    assert started_discard["count"] == CAP, started_discard
+    assert owner("POST", base, 202, key="drill-discard", body={**window, "expectedCount": CAP}) == started_discard
+    # Suppressed at once: no submission is counted while deletion runs.
+    assert progress(form) == 0
+    assert visitor_rows(form) == 0
+
+    deadline = time.monotonic() + 60
+    while owner("GET", f"{base}/{removal}", 200)["state"] != "complete":
+        assert time.monotonic() < deadline, "The discard did not complete."
+        time.sleep(0.5)
+    status = owner("GET", f"{base}/{removal}", 200)
+    assert (status["cause"], status["count"]) == ("discard", CAP), status
+    names = ",".join(f"'response-{identifier}'" for identifier in discarded)
+    assert sql(f"SELECT count(*) FROM kiroku.streams WHERE stream_name IN ({names})") == "0"
+
+    # Every token that was answered 200 is retried: the 25 spent ones are
+    # conflicts, the rest are over the cap, and nothing is created.
+    retried = []
+    for index, token in enumerate(drill["answered"]):
+        status, data = public("POST", f"/f/{form}", address(1 + index % 200), body=answers(drill["questions"], token))
+        retried.append(status)
+        time.sleep(0.1)
+    assert set(retried) <= {409, 429} and retried.count(409) == CAP, retried
+    assert visitor_rows(form) == 0
+    # The day's admissions still count the 25, and so the cap still holds.
+    assert admitted(form) == CAP, admitted(form)
+    status, data = report(form, started)
+    assert status == 200 and data["accepted"] == CAP, (status, data)
+    # No fact is published for a discard.
+    time.sleep(2)
+    assert len(submitted_facts(out, form)) == drill["facts"]
+    assert visitor_rows(second) == second_before == 1
+    (scratch / "drill-discard").write_text(json.dumps({"removal": removal, "discarded": discarded, "retried": retried}))
+
+
+def rewind(out, scratch):
+    position = sql("SELECT last_seen FROM kiroku.subscriptions WHERE subscription_name = 'mondo-response-view'")
+    assert int(position) > 0, position
+    sql("UPDATE kiroku.subscriptions SET last_seen = 0 WHERE subscription_name = 'mondo-response-view'")
+    (scratch / "drill-rewind").write_text(position)
+
+
+def replayed(out, scratch):
+    drill = json.loads((scratch / "drill").read_text())
+    form, second = drill["form"], drill["second"]
+    discarded = json.loads((scratch / "drill-discard").read_text())["discarded"]
+    position = int((scratch / "drill-rewind").read_text())
+    deadline = time.monotonic() + 60
+    while int(sql("SELECT last_seen FROM kiroku.subscriptions WHERE subscription_name = 'mondo-response-view'")) < position:
+        assert time.monotonic() < deadline, "The response projection did not replay."
+        time.sleep(0.5)
+    assert visitor_rows(form) == 0 and progress(form) == 0
+    # Results with no response are withheld, so the count is absent.
+    assert owner("GET", f"/instruments/{form}/results", 200).get("responses", 0) == 0
+    assert visitor_rows(second) == 1 and progress(second) == 1
+    # No table of the three schemas names a discarded response.
+    pattern = "|".join(discarded)
+    tables = sql("SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_schema IN ('kiroku', 'keiro', 'mondo') AND table_type = 'BASE TABLE'").split()
+    found = [table for table in tables if sql(f"SELECT count(*) FROM {table} item WHERE to_jsonb(item)::text ~ '{pattern}'") != "0"]
+    assert not found, found
+    (out / "intake-drill-discard.json").write_text(json.dumps({"discarded": len(discarded), "tablesScanned": len(tables),
+                                                               "retried": json.loads((scratch / "drill-discard").read_text())["retried"]}, indent=2))
+
+
 phase, out, scratch = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-{"run": run, "restarted": restarted}[phase](out, scratch)
+{"run": run, "restarted": restarted, "discard": discard, "rewind": rewind, "replayed": replayed}[phase](out, scratch)

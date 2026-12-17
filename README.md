@@ -286,10 +286,46 @@ login enables physical cleanup and retention processing.
 Set `"operator": true` on the API token used to call `POST /operator/erasures`.
 Supply an `Idempotency-Key` and either a subject such as
 `{"kind":"person","subject":"person-1"}` or a link holder's
-`{"invitationId":"<invitation id>"}`. Poll `GET /operator/removals/{removalId}`
+`{"invitationId":"<invitation id>"}`, or one visitor response's
+`{"responseId":"<response id>"}` for a visitor who asks. Poll `GET /operator/removals/{removalId}`
 until it reports `complete`. A job reports `waiting_on_lease` while a history
 lease delays hard deletion. A request with no remaining target returns
 `{"removed":0}`. Erasure preserves instruments the person owned or drafted.
+
+#### Discarding spam from a public form
+
+The owner of a public instrument can discard visitor responses that got
+past the intake checks; the operator can do the same on any instrument. Use
+a person's token: an agent's gets `403 discard_requires_person`. Responses
+from invitations cannot be discarded.
+
+1. Find the window. The intake report,
+   `GET /instruments/{instrumentId}/intake?from=<time>&to=<time>`, shows
+   the hours with unusual admissions, and the submission times in
+   `GET /instruments/{instrumentId}/responses` narrow them down.
+2. Preview it:
+   `GET /instruments/{instrumentId}/visitor-responses/discards/preview?submittedFrom=<time>&submittedTo=<time>`
+   answers `{"count":n}`. The window starts at `submittedFrom`, ends before
+   `submittedTo`, and must end no later than now. Write `+` in an offset as
+   `%2B`.
+3. Discard it: `POST /instruments/{instrumentId}/visitor-responses/discards`
+   with an `Idempotency-Key` and
+   `{"submittedFrom":"<time>","submittedTo":"<time>","expectedCount":n}`.
+   The answer is `202 {"removalId":"…","count":n}`, and the responses
+   leave results at once. A different count in the window answers
+   `409 discard_count_changed`; preview again. A window over
+   `limits.discard-responses` (`MONDO_LIMIT_DISCARD_RESPONSES`, 10,000 by
+   default) answers `422 discard_too_large`. An empty window answers
+   `200 {"count":0}`.
+4. Poll `GET /instruments/{instrumentId}/visitor-responses/discards/{removalId}`
+   until it reports `complete`.
+
+One response goes with
+`POST /instruments/{instrumentId}/visitor-responses/{responseId}/discard`
+and an `Idempotency-Key`. A discard cannot be undone. It publishes no fact,
+withholds any submission fact not yet delivered, and does not free room
+under the day's cap. A fact consumer that stored a response reference must
+treat `404 response_not_found` for it as removal.
 
 A respondent can withdraw using `POST /my/invitations/{invitationId}/response/withdraw`
 or `POST /link/response/withdraw` with the applicable credential and an

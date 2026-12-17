@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Decision**: ADR-26: let the owner discard visitor responses as a removal cause
+
+
 * **Decision**: Record ADR-25: the public form as server-rendered HTML that only allowed origins may frame, with form-encoded and plain posts.
 
 

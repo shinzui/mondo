@@ -292,18 +292,17 @@ test-suite mondo-server-discard
     hasql-dynamic-statements,
     hasql-transaction,
     http-types,
+    keiro,
     kiroku-store,
     mondo-core,
     mondo-migrations:test-support,
     mondo-server,
-    mondo-workers,
     relay-pagination,
     servant-health,
     text,
     time,
     wai,
     wai-extra,
-    warp,
 
 test-suite mondo-server-form
   import: warnings, shared

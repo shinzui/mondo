@@ -83,8 +83,10 @@ for what was removed.
       HTTP. An agent is refused, an invited response cannot be discarded, and a retry under
       the same key starts nothing new.
       (2026-12-17: `mondo-server-discard` mounts the application with four bearer tokens
-      (the owner, an agent for the owner, another person and the operator) and runs the
-      real workers to project nine responses and deliver their facts, then pauses them.
+      (the owner, an agent for the owner, another person and the operator). No worker
+      runs: it projects nine responses with a rebuild of `response_views` and leaves their
+      facts undelivered. A worker would break the ports boundary, under which
+      `mondo-server` may not depend on `mondo-workers`.
       The owner's single discard answers `202` with count 1. Results then count five
       responses and progress four visitor submissions, before any worker runs. The same
       key returns the same removal; the same key with another response is
@@ -97,21 +99,39 @@ for what was removed.
       2, a window of three is `422 discard_too_large`. An empty window answers `200`
       `{"count":0}` twice under one key and writes no audit. A later submission
       survives, and the outbox gains only its own fact. Its undelivered fact is blocked
-      by its discard, and a claimed send holds the deletion back. The status is
-      `pending` with cause `discard` and count 1, then `complete` with counts 1 and 3. A
+      by its discard. With the projection caught up, a claimed send holds the deletion back,
+      and the deletion proceeds once the send ends. The status is
+      `pending` with cause `discard` and count 1, then `complete` with counts 1 and 3, after the test runs `finishRemoval` over every pending
+      removal as the worker would. A
       retry after completion recovers the same removal and count. A discarded visitor's
       key is refused during and after removal, and the retention removal of another
       instrument and this instrument's discard are `404 removal_not_found` from the other
-      instrument's status route. No delivered body names the blocked response, and the
-      scan of the three schemas finds none of the six discarded identifiers.)
+      instrument's status route. The scan of the three schemas finds none of the six discarded identifiers.)
 - [x] M3: An operator can use the same routes on any instrument, and can erase one visitor
       response by its identifier.
       (2026-12-17: In `mondo-server-discard` the operator discards a response on an
       instrument it does not own, recorded `discard`/`operator`. `POST /operator/erasures`
       with `{"responseId": ...}` answers `202`, recorded `erasure`/`operator`. Erasing a
       response already discarded answers `200`, as no target data remains.)
-- [ ] M4: After a discard completes, the scan of every `kiroku`, `keiro` and `mondo` table
+- [x] M4: After a discard completes, the scan of every `kiroku`, `keiro` and `mondo` table
       finds nothing of the discarded responses, and the ADR and README are written.
+      (2026-12-17: Both scans are in place: `mondo-workers-removal` (M1) and
+      `mondo-server-discard` (M2) each find nothing of the discarded responses. The intake
+      drill gained three phases, and conformance run `run.FpOEqx` passed with them.
+      `discard`: a fresh preview counts 25, a stale count is
+      `409 discard_count_changed`, and the other owner's preview is `404`. The discard
+      answers `202` with count 25, and its retry answers the same. Progress and
+      `response_state` show no visitor submission at once, the status reaches `complete`,
+      and no stream remains. All 25 tokens that were answered `200` are retried, and all
+      25 are `409`, creating nothing. Admissions and the intake report still count 25,
+      no fact is delivered for the discard, and the second form keeps its response.
+      `rewind`: with the worker stopped, the response projection's checkpoint returns to
+      0. `replayed`: once it catches up, the form has no submission and withheld results,
+      the second form still counts one, and none of the 25 identifiers is in any of the 57
+      tables. There is no deployed rebuild command, and the response view deduplicates a
+      replay, so the full rebuild stays proven by `mondo-workers-removal`. ADR-26, the
+      README's "Discarding spam from a public form" and section 13 of the specification
+      are written.)
 
 
 ## Surprises & Discoveries
@@ -135,6 +155,11 @@ otherwise drops only what the job names by subject. This applies to every cause.
 A batch is ready only once no fact for a target is being sent. A test that stops the
 workers while deliveries are in flight must wait out the send lease, or wait for
 `mondo.fact_deliveries` to drain before stopping.
+
+The ports boundary check forbids any `mondo-server` component, tests included, to depend
+on `mondo-workers`. A server suite that needs worker effects projects with a catalog
+rebuild and calls `finishRemoval` itself. Removal waits until the response view's
+checkpoint passes every target, so the rebuild has to run before each removal step.
 
 A visitor submission counts toward progress (`visitorSubmissions`) as soon as it is
 admitted, but toward results only once the projection worker has run. A test that pauses
@@ -228,6 +253,28 @@ instrument-scoped status reads.
 
 Revision 2026-12-16. Matched the audit, receipt, delivery and worklist rules at
 MP-1 completion and distinguished bounded deletion from atomic suppression.
+
+2026-12-17, complete. An owner, as a person, or the operator can discard one visitor
+response or a previewed window of them, and the operator can erase one visitor response on
+a visitor's request. A discard is the removal cause `discard`
+([ADR-26](../adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md)).
+Every acceptance case passes in `mondo-server-discard`, `mondo-workers-removal` and the
+intake drill's discard half.
+
+Changes outside the plan's original scope:
+
+- Physical cleanup is now batched at 100 targets for every removal cause, not only for
+  discards.
+- Visitor retention takes the target lock first.
+- `beginRemoval`'s claim takes a `Maybe` for an empty window.
+
+The drill's "rebuild" is a replay of the response subscription, since a running deployment
+has no rebuild command. The test suite proves the full rebuild.
+
+Friction: EP-5 wrote its migration by hand to avoid FRIC-7
+(`docs/friction-log/7-creating-a-migration-yields-an-unnamed-file-that-breaks-the-migrate-cli.md`),
+recorded under EP-1. The entry stays `logged` until an issue is filed with pg-migrate. No
+new friction was logged under EP-5.
 
 
 ## Context and Orientation
