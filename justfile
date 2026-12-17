@@ -107,6 +107,7 @@ ports-boundary-check:
 okf-check:
     okf validate docs/adr --strict --profile docs/adr/profile.dhall --profile-enforce --log-enforce
     okf validate docs/friction-log --strict --profile docs/friction-log/profile.dhall --profile-enforce --log-enforce
+    okf validate docs/reviews --strict --profile docs/reviews/profile.dhall --profile-enforce --log-enforce
 
 fmt-check:
     nix build ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).treefmt" --no-link --no-write-lock-file

@@ -236,6 +236,13 @@ in  Schema.Project::{
         , profile = Some "docs/friction-log/profile.dhall"
         , description = Some "Friction met while implementing plans"
         }
+      , Schema.OkfBundle::{
+        , name = "reviews"
+        , path = "docs/reviews"
+        , okfVersion = "0.2"
+        , profile = Some "docs/reviews/profile.dhall"
+        , description = Some "Records of reviews of Mondo's code and plans"
+        }
       ]
     , docs =
       [ Schema.DocRef::{
