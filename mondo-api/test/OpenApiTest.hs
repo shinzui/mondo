@@ -63,9 +63,10 @@ main =
               statuses operation = case at "responses" operation of Object fields -> sort (KM.keys fields); _ -> []
           routes @?= ["/f/{instrumentId}", "/health/live", "/health/ready"]
           at "securitySchemes" (at "components" public) @?= Null
-          statuses (at "get" form) @?= ["200", "404", "500", "503"]
-          statuses (at "options" form) @?= ["204", "404", "503"]
-          statuses post @?= ["200", "400", "403", "404", "409", "413", "422", "500", "503"]
+          statuses (at "get" form) @?= ["200", "404", "429", "500", "503"]
+          statuses (at "options" form) @?= ["204", "404", "429", "503"]
+          statuses post @?= ["200", "400", "403", "404", "409", "413", "422", "429", "500", "503"]
+          assertBool "429 names Retry-After" (at "Retry-After" (at "headers" (at "429" (at "responses" post))) /= Null)
           at "operationId" post @?= String "submitPublicForm"
           assertBool "required idempotency key" $
             case at "parameters" post of

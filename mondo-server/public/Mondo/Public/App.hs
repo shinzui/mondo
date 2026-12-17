@@ -1,7 +1,7 @@
 -- | The public WAI application. Its middleware runs, outermost first: the
 -- request log, the response headers, rejection formatting, the body limit,
--- then the routes.
-module Mondo.Public.App (mkPublicApp, publicRoute) where
+-- the rate limiter, then the routes.
+module Mondo.Public.App (mkPublicApp, mkPublicAppWith, publicRoute) where
 
 import Data.Text (Text)
 import Mondo.App.Config (AppConfig (..))
@@ -11,6 +11,7 @@ import Mondo.Http.RequestLog (TraceContext (..), observeRequests)
 import Mondo.Public.Config (PublicSettings (..))
 import Mondo.Public.Handler (PublicRuntime (..), publicServer)
 import Mondo.Public.Headers (newGrantKey, publicHeaders)
+import Mondo.Public.RateLimit (Limiter, monotonicSeconds, newLimiter, rateLimit)
 import Mondo.Receipt (makeReceiptKeyring)
 import Network.Wai (Application, Request, pathInfo)
 import Servant.Health (ProbeCheck)
@@ -19,6 +20,12 @@ import Servant.Server.Generic (genericServeTWithContext)
 
 mkPublicApp :: AppConfig -> PublicSettings -> ProbeCheck -> ProbeCheck -> IO Application
 mkPublicApp config settings liveCheck readyCheck = do
+  limiter <- newLimiter settings.rate monotonicSeconds
+  mkPublicAppWith limiter config settings liveCheck readyCheck
+
+-- | The application with a given limiter, so a test can control its clock.
+mkPublicAppWith :: Limiter -> AppConfig -> PublicSettings -> ProbeCheck -> ProbeCheck -> IO Application
+mkPublicAppWith limiter config settings liveCheck readyCheck = do
   grants <- newGrantKey
   let shared = config.settings
       runtime =
@@ -34,6 +41,7 @@ mkPublicApp config settings liveCheck readyCheck = do
         . publicHeaders grants
         . formatRejections
         . bodyLimit settings.requestBytes
+        . rateLimit settings.trustedProxies limiter
         $ genericServeTWithContext id (publicServer liveCheck readyCheck runtime) (errorFormatters :. EmptyContext)
     )
 

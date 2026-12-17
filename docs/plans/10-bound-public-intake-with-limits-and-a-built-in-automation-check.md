@@ -17,6 +17,11 @@ provenance:
       at: 2026-12-17T00:05:25Z
       mode: "update"
       note: "Align key selection, receipt races at capacity, reporting and the 4000-attempt drill."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T01:35:13Z
+      mode: "implement"
+      note: "Implement rate limits, client keys and the 429 refusal"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -60,9 +65,19 @@ removes what gets through.
 
 ## Progress
 
-- [ ] M1: A client over its rate gets `429` with `Retry-After`, identical for an instrument
+- [x] M1: A client over its rate gets `429` with `Retry-After`, identical for an instrument
       that exists and one that does not, and gets it while the database is unreachable. The
       client key follows the trusted-proxy rule, and the limiter's memory is bounded.
+      (2026-12-17: `mondo-server-public` drives a limiter with a controlled clock: six
+      submissions then `429 rate_limited` with `Retry-After: 10`, byte-identical for a
+      well-formed unknown identifier and a public form; ten seconds admit one more; reads
+      and probes keep their own budget. A stub application behind the limiter is called
+      six times for seven requests. With the database refusing connections a drained client
+      still gets `429`. The client-key cases (untrusted peer, rightmost untrusted hop,
+      proxies only, malformed, ports, `Forwarded` ignored, one `/64`, IPv4-mapped) and
+      200,000 distinct keys holding at most 100,000 buckets with a shared overflow bucket
+      pass, as does the process-wide limit of 20. `tests/api/public-acceptance.py` shows
+      the same `429` black-box.)
 - [ ] M2: The form document carries a signed token. Unless plain posts are enabled
       for the requesting origin, a submission is accepted only with a
       token that is authentic, current and old enough, an empty decoy field, and correct
@@ -79,11 +94,31 @@ removes what gets through.
 
 ## Surprises & Discoveries
 
+- 2026-12-17: `instrument_00000000000000000000000000` does not parse as an instrument
+  identifier, so a request for it never reaches the store. The checks that must prove "no
+  lookup" or "same answer whether or not the instrument exists" use the well-formed
+  `instrument_01h455vb4pex5vsknk084sn0zz` instead.
+
 A token can outlive a removed response. The visitor receipt must retain its spent
 key through expiry. The existing API result union also lacks a 429 alternative.
 
 
 ## Decision Log
+
+- Decision: The sweep of refilled buckets runs inside the request that finds 30 seconds
+  have passed, not on a timer thread. Overflow is one bucket per class. A submission is
+  admitted only when both its client and the process have a token, and neither is spent
+  otherwise.
+  Rationale: Removing a full bucket is unobservable, so a lazy sweep keeps the same
+  semantics without a thread to supervise; an idle process creates no buckets to remove.
+  Date: 2026-12-17
+
+- Decision: The conformance runner's public process trusts `127.0.0.1/32`, and every
+  request of the `public` suite and `tests/api/public-acceptance.py` names its own client
+  in `X-Forwarded-For`.
+  Rationale: The suites send more than six submissions from one socket peer; giving each
+  case its own budget keeps the default limits under test instead of raising them.
+  Date: 2026-12-17
 
 - Decision (owner-approved on 2026-12-16): The automation check is built in. No third-party
   challenge service is called.

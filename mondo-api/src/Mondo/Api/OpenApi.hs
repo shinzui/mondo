@@ -104,9 +104,26 @@ publicOpenApi =
             & description .~ "Request too large; checked before any lookup"
             & content .~ InsOrd.singleton "application/problem+json" (mempty & schema ?~ Ref (Reference "Problem"))
         )
+    & paths . ix "/f/{instrumentId}" . get . traverse . responses . responses . at 429 ?~ rateLimitedResponse
+    & paths . ix "/f/{instrumentId}" . post . traverse . responses . responses . at 429 ?~ rateLimitedResponse
+    & paths . ix "/f/{instrumentId}" . options . traverse . responses . responses . at 429 ?~ rateLimitedResponse
     & paths . ix "/f/{instrumentId}" . post . traverse . parameters . traverse . _Inline
       %~ (\parameter -> if parameter ^. name == "Idempotency-Key" then parameter & required ?~ True else parameter)
     & nullableProbeTimestamp
+
+-- | The limiter's refusal, given before any lookup and the same for every
+-- instrument.
+rateLimitedResponse :: Referenced Response
+rateLimitedResponse =
+  Inline
+    ( mempty
+        & description .~ "Too many requests from this client; the same whether or not the form exists"
+        & content .~ InsOrd.singleton "application/problem+json" (mempty & schema ?~ Ref (Reference "Problem"))
+        & headers
+          .~ InsOrd.singleton
+            "Retry-After"
+            (Inline (mempty & description ?~ "Whole seconds until a retry can succeed" & schema ?~ Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiInteger)))
+    )
 
 withoutStatuses :: [HttpStatusCode] -> InsOrd.InsOrdHashMap HttpStatusCode a -> InsOrd.InsOrdHashMap HttpStatusCode a
 withoutStatuses statuses = InsOrd.filterWithKey (\status _ -> status `notElem` statuses)

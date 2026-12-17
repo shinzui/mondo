@@ -1,6 +1,8 @@
 # The public endpoint, played by a page on an allowed origin, a page on another
 # origin and a caller with no origin. The owner sets up and reads over the
-# authenticated API at base_url; visitors use public_url.
+# authenticated API at base_url; visitors use public_url. The process trusts
+# the loopback proxy, so each request names its own client and has its own
+# rate budget.
 
 POST {{base_url}}/instruments
 Authorization: Bearer {{owner_token}}
@@ -52,6 +54,7 @@ HTTP 200
 
 # The form read names an allowed origin, and only that.
 GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.1
 Origin: https://www.example.com
 HTTP 200
 [Asserts]
@@ -77,17 +80,20 @@ jsonpath "$.owner" not exists
 body not contains "Public landing title 9b4e"
 
 GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.2
 Origin: https://elsewhere.example.net
 HTTP 200
 [Asserts]
 header "Access-Control-Allow-Origin" not exists
 
 GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.3
 HTTP 200
 [Asserts]
 header "Access-Control-Allow-Origin" not exists
 
 OPTIONS {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.4
 Origin: https://www.example.com
 Access-Control-Request-Method: POST
 Access-Control-Request-Headers: content-type, idempotency-key
@@ -99,6 +105,7 @@ header "Access-Control-Allow-Headers" == "Content-Type, Idempotency-Key"
 header "Access-Control-Max-Age" == "600"
 
 OPTIONS {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.5
 Origin: https://elsewhere.example.net
 Access-Control-Request-Method: POST
 HTTP 204
@@ -108,6 +115,7 @@ header "Access-Control-Allow-Methods" not exists
 
 # A page on another origin is refused before anything is created.
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.6
 Origin: https://elsewhere.example.net
 Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
@@ -124,6 +132,7 @@ HTTP 200
 jsonpath "$.visitorSubmissions" == 0
 
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.7
 Origin: https://www.example.com
 Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
@@ -141,6 +150,7 @@ jsonpath "$.visitorSubmissions" == 1
 
 # The same submission again answers the same and creates nothing.
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.8
 Origin: https://www.example.com
 Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
@@ -150,6 +160,7 @@ HTTP 200
 body == "{\"status\":\"received\"}"
 
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.9
 Origin: https://www.example.com
 Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
@@ -166,6 +177,7 @@ jsonpath "$.visitorSubmissions" == 1
 
 # Every answer problem at once, naming questions and never the answer.
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.10
 Origin: https://www.example.com
 Idempotency-Key: hurl-public-visitor-0002
 Content-Type: application/json
@@ -180,6 +192,7 @@ jsonpath "$.errors[*].questionId" includes "{{email}}"
 body not contains "public-suite-answer-6d2b19"
 
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.11
 Idempotency-Key: hurl-public-visitor-0003
 Content-Type: application/json
 {"revision":2,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
@@ -189,6 +202,7 @@ jsonpath "$.code" == "form_changed"
 jsonpath "$.retryable" == true
 
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.12
 Content-Type: application/json
 {"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
 HTTP 400
@@ -196,6 +210,7 @@ HTTP 400
 jsonpath "$.code" == "invalid_request"
 
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.13
 Idempotency-Key: hurl-public-visitor-0004
 Content-Type: application/json
 {"revision":1,"answers":[{"question":"{{remark}}","blank":true}]}
@@ -205,6 +220,7 @@ jsonpath "$.code" == "invalid_request"
 
 # A caller with no origin may submit.
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.14
 Idempotency-Key: hurl-public-visitor-0005
 Content-Type: application/json
 {"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":false}},{"question":"{{email}}","answer":{"kind":"text","value":"server-6d2b19@example.com"}}]}
@@ -220,24 +236,28 @@ jsonpath "$.visitorSubmissions" == 2
 
 # The process has none of the authenticated routes, with or without a token.
 GET {{public_url}}/instruments
+X-Forwarded-For: 198.51.100.15
 Authorization: Bearer {{owner_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.code" == "route_not_found"
 
 GET {{public_url}}/instruments/{{instrument}}/results
+X-Forwarded-For: 198.51.100.16
 Authorization: Bearer {{owner_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.code" == "route_not_found"
 
 GET {{public_url}}/my/invitations
+X-Forwarded-For: 198.51.100.17
 Authorization: Bearer {{owner_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.code" == "route_not_found"
 
 GET {{public_url}}/operator/erasures
+X-Forwarded-For: 198.51.100.18
 HTTP 404
 [Asserts]
 jsonpath "$.code" == "route_not_found"
@@ -251,6 +271,7 @@ Content-Type: application/json
 HTTP 200
 
 GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.19
 Origin: https://www.example.com
 HTTP 404
 [Asserts]
@@ -258,6 +279,7 @@ header "Access-Control-Allow-Origin" not exists
 body == "{\"code\":\"form_not_found\",\"detail\":\"No public form is available at this address.\",\"retryable\":false,\"status\":404,\"title\":\"Form unavailable\",\"type\":\"urn:mondo:problem:form_not_found\"}"
 
 POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.20
 Origin: https://www.example.com
 Idempotency-Key: hurl-public-visitor-0006
 Content-Type: application/json
@@ -267,18 +289,21 @@ HTTP 404
 body == "{\"code\":\"form_not_found\",\"detail\":\"No public form is available at this address.\",\"retryable\":false,\"status\":404,\"title\":\"Form unavailable\",\"type\":\"urn:mondo:problem:form_not_found\"}"
 
 OPTIONS {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.21
 Origin: https://www.example.com
 HTTP 404
 [Asserts]
 body == "{\"code\":\"form_not_found\",\"detail\":\"No public form is available at this address.\",\"retryable\":false,\"status\":404,\"title\":\"Form unavailable\",\"type\":\"urn:mondo:problem:form_not_found\"}"
 
 # An unknown and a malformed identifier are the same refusal.
-GET {{public_url}}/f/instrument_00000000000000000000000000
+GET {{public_url}}/f/instrument_01h455vb4pex5vsknk084sn0zz
+X-Forwarded-For: 198.51.100.22
 HTTP 404
 [Asserts]
 body == "{\"code\":\"form_not_found\",\"detail\":\"No public form is available at this address.\",\"retryable\":false,\"status\":404,\"title\":\"Form unavailable\",\"type\":\"urn:mondo:problem:form_not_found\"}"
 
 POST {{public_url}}/f/not-an-identifier
+X-Forwarded-For: 198.51.100.23
 Idempotency-Key: hurl-public-visitor-0007
 Content-Type: application/json
 {"revision":1,"answers":[]}
@@ -287,6 +312,7 @@ HTTP 404
 body == "{\"code\":\"form_not_found\",\"detail\":\"No public form is available at this address.\",\"retryable\":false,\"status\":404,\"title\":\"Form unavailable\",\"type\":\"urn:mondo:problem:form_not_found\"}"
 
 OPTIONS {{public_url}}/f/not-an-identifier
+X-Forwarded-For: 198.51.100.24
 Origin: https://www.example.com
 HTTP 404
 [Asserts]

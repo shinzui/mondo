@@ -10,6 +10,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as Bytes
 import Data.ByteString.Lazy qualified as Lazy
 import Data.CaseInsensitive (CI)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -25,14 +26,17 @@ import Mondo.Instrument.Identity (IdentityPolicy (..), InstrumentId, instrumentI
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
-import Mondo.Public.App (mkPublicApp)
+import Mondo.Public.App (mkPublicAppWith)
+import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Public.RateLimit (RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
 import Mondo.Results.Policy (ProgressTotals (..))
 import Mondo.Results.Progress (instrumentProgress)
 import Mondo.Subject (Caller (..), SubjectKind (..), parseSubjectRef)
 import Network.HTTP.Types (Method, methodGet, methodOptions, methodPost, methodPut, status200, statusCode)
 import Network.HTTP.Types.Header (HeaderName, hContentType)
-import Network.Wai (Application, RequestBodyLength (..), defaultRequest, requestBodyLength, requestHeaders, requestMethod)
+import Network.Socket (SockAddr (..), tupleToHostAddress, tupleToHostAddress6)
+import Network.Wai (Application, RequestBodyLength (..), defaultRequest, remoteHost, requestBodyLength, requestHeaders, requestMethod, responseLBS)
 import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, srequest)
 import ResponseHttpFixture (fixtureSubject, sendJson, withFixtureApp)
 import Servant.Health.Check (boolCheck)
@@ -62,8 +66,14 @@ main =
     plan <- resolveMondoPlan
     withAppConfig plan settings $ \config -> withFixtureApp config $ \owner -> do
       let healthy = boolCheck "all" (pure True)
-          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200}
-      app <- mkPublicApp config public healthy healthy
+          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates}
+      -- The functional checks send many requests from one peer; the rate
+      -- checks below use their own limiter and clock.
+      unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
+      app <- mkPublicAppWith unlimited config public healthy healthy
+      clock <- newIORef 1000
+      limiter <- newLimiter defaultRates (readIORef clock)
+      limited <- mkPublicAppWith limiter config public healthy healthy
       ownerRef <- maybe (fail "Invalid fixture owner.") pure (parseSubjectRef fixtureSubject)
       let caller = Caller ownerRef Person Nothing False
 
@@ -75,8 +85,10 @@ main =
       verifyIsolation app
       verifyUniformMissing config owner caller app instrument
       verifyBounds app path
+      verifyRateLimits clock limited path
       verifyAccessOff owner app instrument path
-      verifyDisconnected url app path
+      verifyLimiterUnits
+      verifyDisconnected url app limited path
 
 -- The form read --------------------------------------------------------------
 
@@ -210,7 +222,7 @@ verifyUniformMissing config owner caller app _ = do
 -- | The size and entry bounds come before any lookup: they hold for an
 -- unknown form, and a chunked body is bounded too.
 verifyBounds :: Application -> ByteString -> IO ()
-verifyBounds app path = forM_ [path, "/f/instrument_00000000000000000000000000"] $ \target -> do
+verifyBounds app path = forM_ [path, wellFormedUnknown, "/f/instrument_00000000000000000000000000"] $ \target -> do
   large <- send app methodPost target (("Idempotency-Key", "public-bounds-0001") : json) (Just (oversized 65537))
   expectProblem 413 "request_too_large" large
   chunked <- sendChunked app target (oversized 65537)
@@ -230,8 +242,8 @@ verifyAccessOff owner app instrument path = do
 
 -- | With the database refusing connections, a lookup is unavailable, while
 -- the bounds still answer: they perform no lookup.
-verifyDisconnected :: Text -> Application -> ByteString -> IO ()
-verifyDisconnected url app path = do
+verifyDisconnected :: Text -> Application -> Application -> ByteString -> IO ()
+verifyDisconnected url app limited path = do
   database <- case [Text.drop 7 part | part <- Text.words url, "dbname=" `Text.isPrefixOf` part] of
     name : _ -> pure name
     [] -> fail "The test database URL names no database."
@@ -242,12 +254,100 @@ verifyDisconnected url app path = do
   admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS false")
   admin ("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" <> Text.unpack database <> "' AND pid <> pg_backend_pid()")
   lookup' <- send app methodGet path [] Nothing
-  large <- send app methodPost "/f/instrument_00000000000000000000000000" (("Idempotency-Key", "public-bounds-0004") : json) (Just (oversized 65537))
-  many <- send app methodPost "/f/instrument_00000000000000000000000000" (("Idempotency-Key", "public-bounds-0005") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
+  large <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0004") : json) (Just (oversized 65537))
+  many <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0005") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
+  -- The limiter needs no database: a drained client is refused during the outage.
+  drained <- traverse (const (sendFrom (peer 9) limited methodPost wellFormedUnknown (("Idempotency-Key", "public-outage-0001") : json) (Just (encode (submissionBody 1 []))))) [1 .. 7 :: Int]
   admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS true")
+  forM_ (take 6 drained) (expectProblem 503 "dependency_unavailable")
+  forM_ (drop 6 drained) (expectProblem 429 "rate_limited")
   expectProblem 503 "dependency_unavailable" lookup'
   expectProblem 413 "request_too_large" large
   expectProblem 400 "invalid_request" many
+
+-- Rate limits -----------------------------------------------------------------
+
+defaultRates :: RateSettings
+defaultRates = RateSettings {clientSubmissionsPerMinute = 6, clientReadsPerMinute = 60, globalSubmissionsPerSecond = 20, trackedClients = 100000}
+
+-- | The seventh immediate submission is refused the same way for a form that
+-- exists and one that does not, and a refill admits one more.
+verifyRateLimits :: IORef Double -> Application -> ByteString -> IO ()
+verifyRateLimits clock limited path = do
+  let unknown = wellFormedUnknown
+      post from target = sendFrom from limited methodPost target (("Idempotency-Key", "public-rate-0001") : json) (Just (encode (submissionBody 1 [])))
+  missing <- traverse (const (post (peer 1) unknown)) [1 .. 7 :: Int]
+  present <- traverse (const (post (peer 2) path)) [1 .. 7 :: Int]
+  forM_ (take 6 missing) (expectProblem 404 "form_not_found")
+  forM_ (take 6 present) (expectProblem 422 "answer_invalid")
+  case (drop 6 missing, drop 6 present) of
+    ([one], [existing]) -> do
+      expectProblem 429 "rate_limited" one
+      unless (header "Retry-After" one == Just "10") (fail ("The refusal did not say when to retry: " <> show one.simpleHeaders))
+      unless
+        (one.simpleStatus == existing.simpleStatus && one.simpleHeaders == existing.simpleHeaders && one.simpleBody == existing.simpleBody)
+        (fail "A rate refusal differed between a form that exists and one that does not.")
+    _ -> fail "Unexpected rate responses."
+  -- Reads have their own bucket.
+  readAfter <- sendFrom (peer 1) limited methodGet path [] Nothing
+  expectStatus 200 readAfter
+  -- Ten seconds refill one submission.
+  modifyIORef' clock (+ 10)
+  refilled <- post (peer 1) unknown
+  expectProblem 404 "form_not_found" refilled
+  again <- post (peer 1) unknown
+  expectProblem 429 "rate_limited" again
+  -- Probes are never limited.
+  probes <- traverse (const (sendFrom (peer 1) limited methodGet "/health/ready" [] Nothing)) [1 .. 100 :: Int]
+  forM_ probes (expectStatus 200)
+
+verifyLimiterUnits :: IO ()
+verifyLimiterUnits = do
+  -- A refusal never reaches the application.
+  calls <- newIORef (0 :: Int)
+  stubLimiter <- newLimiter defaultRates (pure 0)
+  let stub _ reply = modifyIORef' calls (+ 1) >> reply (responseLBS status200 [] "")
+      guarded = rateLimit noTrustedProxies stubLimiter stub
+  answers <- traverse (const (sendFrom (peer 3) guarded methodPost "/f/anything" [] Nothing)) [1 .. 7 :: Int]
+  count <- readIORef calls
+  unless (count == 6 && map (statusCode . (.simpleStatus)) answers == replicate 6 200 <> [429]) (fail ("The limiter let a refused request through: " <> show count))
+  -- The client key follows the trusted-proxy rule.
+  proxies <- either (fail . Text.unpack) pure (parseTrustedProxies "127.0.0.1/32, 10.0.0.0/8")
+  let proxy = SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1))
+      direct = SockAddrInet 0 (tupleToHostAddress (192, 0, 2, 50))
+      forwarded value = [("X-Forwarded-For", value)]
+      v4 :: Int -> Int -> Int -> Int -> ClientKey
+      v4 a b c d = ClientV4 (fromIntegral (a * 16777216 + b * 65536 + c * 256 + d))
+  unless (clientKey noTrustedProxies direct (forwarded "198.51.100.7") == v4 192 0 2 50) (fail "An untrusted peer chose its key through X-Forwarded-For.")
+  unless (clientKey proxies proxy (forwarded "198.51.100.7, 10.1.2.3") == v4 198 51 100 7) (fail "The rightmost untrusted hop was not the client.")
+  unless (clientKey proxies proxy (forwarded "10.1.2.3") == v4 127 0 0 1) (fail "A header naming only proxies did not fall back to the peer.")
+  unless (clientKey proxies proxy (forwarded "not-an-address") == v4 127 0 0 1) (fail "A malformed header did not fall back to the peer.")
+  unless (clientKey proxies proxy [] == v4 127 0 0 1) (fail "A missing header did not fall back to the peer.")
+  unless (clientKey proxies proxy (forwarded "[2001:db8::1]:443, 198.51.100.9:8080") == v4 198 51 100 9) (fail "A hop with a port was not read.")
+  unless (clientKey proxies proxy [("Forwarded", "for=198.51.100.7"), ("X-Real-IP", "198.51.100.7")] == v4 127 0 0 1) (fail "Forwarded or X-Real-IP was believed.")
+  let six a = SockAddrInet6 0 0 (tupleToHostAddress6 (0x2001, 0xdb8, 1, 2, a, 0, 0, 1)) 0
+      mapped = SockAddrInet6 0 0 (tupleToHostAddress6 (0, 0, 0, 0, 0, 0xffff, 0xc000, 0x0232)) 0
+  unless (clientKey noTrustedProxies (six 1) [] == clientKey noTrustedProxies (six 0xffff) []) (fail "Two addresses in one /64 had different keys.")
+  unless (clientKey noTrustedProxies mapped [] == v4 192 0 2 50) (fail "An IPv4-mapped address was not keyed as IPv4.")
+  -- The map stays bounded, and new clients share an overflow bucket.
+  bounded <- newLimiter defaultRates (pure 0)
+  forM_ [1 .. 200000 :: Int] $ \index -> takeRequest bounded (ClientV4 (fromIntegral index)) ReadRequest
+  tracked <- trackedBuckets bounded
+  unless (tracked <= 100000) (fail ("The limiter tracked " <> show tracked <> " clients."))
+  newcomers <- traverse (\index -> takeRequest bounded (ClientV4 (fromIntegral (300000 + index))) SubmitRequest) [1 .. 7 :: Int]
+  unless (length [() | Right () <- newcomers] == 6) (fail ("New clients did not share one overflow bucket: " <> show newcomers))
+  -- The process-wide submission limit applies across clients.
+  everyone <- newLimiter defaultRates (pure 0)
+  outcomes <- traverse (\index -> takeRequest everyone (ClientV4 (fromIntegral index)) SubmitRequest) [1 .. 21 :: Int]
+  unless (outcomes == replicate 20 (Right ()) <> [Left 1]) (fail ("The global limit did not hold: " <> show outcomes))
+
+-- | An identifier that parses and names no instrument, so a request for it
+-- reaches the store.
+wellFormedUnknown :: ByteString
+wellFormedUnknown = "/f/instrument_01h455vb4pex5vsknk084sn0zz"
+
+peer :: Int -> SockAddr
+peer index = SockAddrInet 0 (tupleToHostAddress (192, 0, 2, fromIntegral index))
 
 -- Fixtures -------------------------------------------------------------------
 
@@ -319,12 +419,16 @@ json :: [(HeaderName, ByteString)]
 json = [(hContentType, "application/json")]
 
 send :: Application -> Method -> ByteString -> [(HeaderName, ByteString)] -> Maybe Lazy.ByteString -> IO SResponse
-send app method path headers body =
+send = sendFrom (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
+
+sendFrom :: SockAddr -> Application -> Method -> ByteString -> [(HeaderName, ByteString)] -> Maybe Lazy.ByteString -> IO SResponse
+sendFrom from app method path headers body =
   runSession
     ( srequest
         ( SRequest
             ( (setPath defaultRequest path)
                 { requestMethod = method,
+                  remoteHost = from,
                   requestHeaders = headers,
                   requestBodyLength = KnownLength (maybe 0 (fromIntegral . Lazy.length) body)
                 }

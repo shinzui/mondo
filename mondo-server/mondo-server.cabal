@@ -170,23 +170,29 @@ library public-endpoint
   exposed-modules:
     Mondo.Public.App
     Mondo.Public.Boot
+    Mondo.Public.ClientKey
     Mondo.Public.Config
     Mondo.Public.Handler
     Mondo.Public.Headers
+    Mondo.Public.RateLimit
 
   build-depends:
     aeson >=2.2 && <2.4,
     base >=4.21 && <4.22,
     bytestring >=0.12 && <0.13,
+    containers >=0.7 && <0.8,
     http-types >=0.12 && <0.13,
+    iproute >=1.7 && <1.8,
     mondo-api ==0.1.0.0,
     mondo-core ==0.1.0.0,
     mondo-server:http-edge,
+    network >=3.2 && <3.3,
     pg-migrate ^>=1.2.0.0,
     servant >=0.20.2 && <0.21,
     servant-health >=0.1.0.0 && <0.2,
     servant-server >=0.20.2 && <0.21,
     settei ^>=0.3.0.0,
+    stm >=2.5 && <2.6,
     text >=2.1 && <2.2,
     time >=1.14 && <1.15,
     vault >=0.3 && <0.4,
@@ -289,6 +295,7 @@ test-suite mondo-server-public
     mondo-migrations:test-support,
     mondo-server,
     mondo-server:public-endpoint,
+    network,
     process,
     relay-pagination,
     servant-health,

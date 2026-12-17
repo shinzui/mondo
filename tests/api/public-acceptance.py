@@ -13,10 +13,17 @@ from instrument_acceptance import request, sql
 
 OWNER = "MONDO_OWNER_TOKEN"
 ALLOWED = "https://www.example.com"
-UNKNOWN = "instrument_00000000000000000000000000"
+UNKNOWN = "instrument_01h455vb4pex5vsknk084sn0zz"
 
 
-def public(method, path, *, headers=None, body=None, chunked=False):
+clients = iter(range(1, 1_000_000))
+
+
+def public(method, path, *, headers=None, body=None, chunked=False, client=None):
+    """Send one request as its own client unless one is named: the process
+    trusts the loopback proxy, so X-Forwarded-For chooses the rate bucket."""
+    address = client or "198.18.%d.%d" % divmod(next(clients), 256)
+    headers = {"X-Forwarded-For": address} | (headers or {})
     connection = http.client.HTTPConnection("127.0.0.1", int(os.environ["MONDO_PUBLIC_HTTP_PORT"]), timeout=10)
     try:
         if chunked:
@@ -103,6 +110,21 @@ def main():
         status, _, data = public("POST", f"/f/{target}", headers=headers, body=submission(form_question, 201))
         assert (status, json.loads(data)["code"]) == (400, "invalid_request"), (status, data)
     assert store_counts() == before, (before, store_counts())
+
+    # The seventh immediate submission from one client is refused the same
+    # way whether or not the form exists, before any lookup.
+    # The earlier checks may have spent the process-wide budget of twenty
+    # submissions a second; let it refill so only the client limit applies.
+    time.sleep(1.5)
+    refusals = []
+    for target, client in ((UNKNOWN, "198.19.0.1"), (form, "198.19.0.2")):
+        answers = [public("POST", f"/f/{target}", headers=headers, body=submission(form_question, 0), client=client) for _ in range(7)]
+        assert all(status != 429 for status, _, _ in answers[:6]), answers
+        refusals.append(answers[6])
+    assert refusals[0] == refusals[1], refusals
+    status, response_headers, data = refusals[0]
+    assert (status, json.loads(data)["code"]) == (429, "rate_limited"), refusals[0]
+    assert ("Retry-After", "10") in response_headers, response_headers
 
     # The caller's trace context is ignored; the final assertions look for
     # this trace identifier in the public process's export.
