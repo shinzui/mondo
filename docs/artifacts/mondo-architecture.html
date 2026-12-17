@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mondo Architecture</title>
+<meta name="claude:search" content="An illustrated architecture overview of Mondo, a service that asks typed questions of many respondents and keeps what they answer. Readers scroll through system diagrams, the three aggregates, the command cycle, invitation and response flows, the isolated public form endpoint, removal, ports for the Kikan binding and a status catalog. Styled like a woodblock print-shop proof sheet with blue diagrams on a cool grey ground.">
+<meta name="description" content="Architecture of Mondo (問答): instruments, invitations and responses on the Keiro runtime, the isolated public form endpoint, facts, removal and the Kikan binding.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Shippori+Mincho:wght@500;700;800&display=swap">
+<style>
+/* Layout: a print-shop proof sheet, the same sheet as the Hanmoto architecture page. One reading column,
+   wide diagram plates set on a cool washi ground, Prussian-blue ink for what is built, ochre dashed strokes
+   for what is specified and not built yet. */
+:root {
+  --paper: #F1F3F5;
+  --panel: #FAFBFC;
+  --ink: #17202C;
+  --muted: #586274;
+  --line: #CCD3DD;
+  --line-strong: #8A95A7;
+  --ai: #1E4F91;
+  --ai-soft: #E0E8F4;
+  --ochre: #93610E;
+  --ochre-soft: #F5EBD7;
+  --beni: #B4372B;
+  --on-beni: #FFF6F1;
+  --display: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --sans: "IBM Plex Sans", "Hiragino Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0F131A; --panel: #151B24; --ink: #E3E8EF; --muted: #9AA4B5;
+    --line: #2B3442; --line-strong: #5D6A7E; --ai: #88AFE6; --ai-soft: #1A2A43;
+    --ochre: #DDA94A; --ochre-soft: #2D2514; --beni: #D9604F; --on-beni: #1A0E0B;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0F131A; --panel: #151B24; --ink: #E3E8EF; --muted: #9AA4B5;
+  --line: #2B3442; --line-strong: #5D6A7E; --ai: #88AFE6; --ai-soft: #1A2A43;
+  --ochre: #DDA94A; --ochre-soft: #2D2514; --beni: #D9604F; --on-beni: #1A0E0B;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 4rem;
+}
+a { color: var(--ai); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; border-radius: 2px; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+p code, li code, td code { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 0.3em; white-space: nowrap; }
+.prose { max-width: 68ch; }
+.prose p { margin: 0 0 1rem; }
+
+/* ---------- Hero ---------- */
+.hero { padding-block: 3.5rem 2.5rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2rem; align-items: start; border-bottom: 1px solid var(--line); }
+.hero h1 { font-family: var(--display); font-weight: 800; font-size: clamp(2.6rem, 6vw, 4.4rem); line-height: 1.02; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+.hero h1 .kanji { font-weight: 700; color: var(--ai); margin-left: 0.2em; font-size: 0.82em; }
+.hero .uri { font-family: var(--mono); font-size: 0.85rem; color: var(--muted); margin: 0 0 1.4rem; }
+.hero .lede { font-size: 1.2rem; line-height: 1.55; max-width: 60ch; margin: 0 0 1.5rem; text-wrap: pretty; }
+.seal {
+  width: 92px; height: 92px; background: var(--beni); color: var(--on-beni);
+  display: grid; place-items: center; border-radius: 6px; transform: rotate(-4deg);
+  font-family: var(--display); font-weight: 800; font-size: 2.3rem; line-height: 1;
+  writing-mode: vertical-rl; letter-spacing: 0.05em; box-shadow: inset 0 0 0 4px var(--beni), inset 0 0 0 6px var(--on-beni);
+}
+.legend { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; font-size: 0.88rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 0.5rem; }
+.sw { width: 28px; height: 14px; border-radius: 3px; display: inline-block; }
+.sw.ship { background: var(--ai-soft); border: 1.5px solid var(--ai); }
+.sw.pend { background: var(--ochre-soft); border: 1.5px dashed var(--ochre); }
+
+.nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; padding-block: 1rem; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.nav a { color: var(--muted); text-decoration: none; }
+.nav a:hover { color: var(--ai); text-decoration: underline; }
+
+/* ---------- Name mapping ---------- */
+.name-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); margin-top: 1.25rem; }
+.name-grid > div { padding: 0.85rem 1rem; border-bottom: 1px solid var(--line); min-width: 0; }
+.name-grid > div:nth-child(odd) { border-right: 1px solid var(--line); color: var(--muted); font-style: italic; }
+.name-grid > div:nth-last-child(-n+2) { border-bottom: 0; }
+.name-grid .h { font-style: normal !important; font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: var(--paper); }
+
+/* ---------- Sections ---------- */
+section { padding-block: 3rem 0.5rem; }
+.eyebrow { display: flex; align-items: baseline; gap: 0.6rem; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 0.4rem; }
+.eyebrow .k { font-family: var(--display); font-size: 1.15rem; letter-spacing: 0; text-transform: none; color: var(--ai); font-weight: 700; }
+h2 { font-family: var(--display); font-weight: 700; font-size: clamp(1.6rem, 3.2vw, 2.15rem); line-height: 1.2; margin: 0 0 1rem; text-wrap: balance; }
+h3 { font-size: 1.02rem; font-weight: 600; margin: 1.6rem 0 0.5rem; }
+
+/* ---------- Figures ---------- */
+figure { margin: 1.5rem 0 1.75rem; }
+.plate { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem; overflow-x: auto; }
+.plate svg { display: block; width: 100%; height: auto; min-width: 720px; }
+.plate.narrow svg { min-width: 600px; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: 76ch; }
+figcaption b { color: var(--ink); font-weight: 600; }
+
+svg.dg { color: var(--ink); font-family: var(--sans); }
+.dg .box { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.25; }
+.dg .fill { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.25; }
+.dg .ai { fill: var(--ai-soft); stroke: var(--ai); stroke-width: 1.6; }
+.dg .grp { fill: none; stroke: var(--ai); stroke-width: 1.25; }
+.dg .grp-n { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
+.dg .pend { fill: var(--ochre-soft); stroke: var(--ochre); stroke-width: 1.4; stroke-dasharray: 6 4; }
+.dg .dead { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.25; stroke-dasharray: 3 3; }
+.dg .band { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.25; }
+.dg .t { fill: var(--ink); font-size: 13.5px; font-weight: 600; }
+.dg .tl { fill: var(--ink); font-size: 15px; font-weight: 600; }
+.dg .s { fill: var(--muted); font-size: 11.5px; }
+.dg .m { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+.dg .mi { fill: var(--ink); font-family: var(--mono); font-size: 11px; }
+.dg .ta { fill: var(--ai); }
+.dg .to { fill: var(--ochre); }
+.dg .tb { fill: var(--beni); }
+.dg .lbl { fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+.dg .lbl-a { fill: var(--ai); font-size: 11px; font-weight: 500; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+.dg .lbl-o { fill: var(--ochre); font-size: 11px; font-weight: 500; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+.dg .lbl-m { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+.dg .ln { fill: none; stroke: var(--ink); stroke-width: 1.3; }
+.dg .ln-a { fill: none; stroke: var(--ai); stroke-width: 1.8; }
+.dg .ln-o { fill: none; stroke: var(--ochre); stroke-width: 1.4; stroke-dasharray: 6 4; }
+.dg .ln-r { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.dg .ln-b { fill: none; stroke: var(--beni); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.dg .life { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 4; }
+.dg .spine { stroke: var(--line-strong); stroke-width: 1.5; }
+.dg .x { stroke: var(--beni); stroke-width: 2.4; stroke-linecap: round; }
+.mk { fill: var(--ink); }
+.mk-a { fill: var(--ai); }
+.mk-o { fill: var(--ochre); }
+.mk-r { fill: var(--muted); }
+.mk-b { fill: var(--beni); }
+
+/* ---------- Cards, tables ---------- */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; margin: 1.25rem 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.1rem; min-width: 0; }
+.card.pend { background: var(--ochre-soft); border: 1.5px dashed var(--ochre); }
+.card h4 { margin: 0 0 0.35rem; font-size: 0.98rem; font-weight: 600; }
+.card p { margin: 0; font-size: 0.93rem; color: var(--muted); }
+.card ul { margin: 0.25rem 0 0; padding-left: 1.1rem; font-size: 0.93rem; }
+.card li { margin: 0.2rem 0; }
+
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 1.25rem 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: var(--paper); white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+td.c { text-align: center; font-variant-numeric: tabular-nums; }
+.yes { color: var(--ai); font-weight: 600; }
+.no { color: var(--line-strong); }
+.inh { color: var(--ochre); font-weight: 600; }
+tr.inherit td, tr.planned td { background: var(--ochre-soft); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.pill { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; vertical-align: 0.1em; }
+.pill.ship { color: var(--ai); background: var(--ai-soft); border: 1px solid var(--ai); }
+.pill.pend { color: var(--ochre); background: var(--ochre-soft); border: 1px dashed var(--ochre); }
+
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem 1rem; overflow-x: auto; font-family: var(--mono); font-size: 0.82rem; line-height: 1.55; margin: 1rem 0; }
+pre .c { color: var(--muted); }
+
+.outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 0.75rem; margin: 1rem 0 1.5rem; }
+.outcome { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 0.9rem; background: var(--panel); min-width: 0; }
+.outcome code { display: inline-block; font-weight: 500; color: var(--ai); margin-bottom: 0.2rem; background: none; border: 0; padding: 0; }
+.outcome p { margin: 0; font-size: 0.88rem; color: var(--muted); }
+
+.events { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1rem 0; }
+.events code { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.45rem; font-size: 0.8rem; }
+
+.caps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 0.75rem; margin: 1.25rem 0; }
+.cap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 0.95rem; display: grid; grid-template-rows: auto 1fr; gap: 0.3rem; min-width: 0; }
+.cap .id { font-family: var(--mono); font-size: 0.75rem; color: var(--ai); display: flex; justify-content: space-between; gap: 0.5rem; }
+.cap h4 { margin: 0; font-size: 0.93rem; font-weight: 600; line-height: 1.35; }
+.waits { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.6rem; }
+.waits li { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 0.4rem 1rem; padding: 0.7rem 0.9rem; border: 1.5px dashed var(--ochre); background: var(--ochre-soft); border-radius: 8px; font-size: 0.9rem; }
+.waits li b { font-weight: 600; }
+.waits li code { white-space: normal; word-break: break-all; background: none; border: 0; padding: 0; color: var(--ochre); }
+.waits li span code { word-break: normal; overflow-wrap: anywhere; }
+
+footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .hero { grid-template-columns: minmax(0, 1fr); padding-block: 2.25rem 2rem; }
+  .seal { width: 64px; height: 64px; font-size: 1.6rem; order: -1; }
+  .name-grid { grid-template-columns: minmax(0, 1fr); }
+  .name-grid > div:nth-child(odd) { border-right: 0; border-bottom: 1px dashed var(--line); }
+  .name-grid > div:nth-last-child(2) { border-bottom: 1px dashed var(--line); }
+  .name-grid .h:nth-child(2) { display: none; }
+  .waits li { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+html { scroll-behavior: smooth; }
+</style>
+</head>
+<body>
+
+<!-- Shared arrowheads, referenced by every diagram on the page -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-a" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-o" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-r" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-b" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+</svg>
+
+<div class="wrap">
+
+<header class="hero">
+  <div>
+    <h1>Mondo<span class="kanji">問答</span></h1>
+    <p class="uri">mori://shinzui/mondo · structured questioning, alone or bound to mori://shinzui/kikan</p>
+    <p class="lede">Mondo asks typed questions of many respondents and keeps what they answer. One service holds a readiness check put to a team, a retrospective, the form behind a landing page, and a customer survey whose later questions depend on earlier answers. It is an API first. Agents author instruments and answer them, a web form is one way to answer, and a conversation is another.</p>
+    <div class="legend" aria-label="Diagram legend">
+      <span><i class="sw ship"></i>Built in the standalone service</span>
+      <span><i class="sw pend"></i>Specified, not built yet</span>
+    </div>
+  </div>
+  <div class="seal" aria-hidden="true">問答</div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+  <a href="#map">System map</a>
+  <a href="#domain">Aggregates</a>
+  <a href="#questions">Questions and paths</a>
+  <a href="#commands">Command cycle</a>
+  <a href="#asking">Invitations</a>
+  <a href="#answering">Responses</a>
+  <a href="#results">Results</a>
+  <a href="#public">Public forms</a>
+  <a href="#facts">Facts</a>
+  <a href="#removal">Removal</a>
+  <a href="#modes">Standalone and Kikan</a>
+  <a href="#runtime">Keiro</a>
+  <a href="#deploy">Operations</a>
+  <a href="#status">Status</a>
+</nav>
+
+<section id="name" aria-labelledby="name-h">
+  <div class="eyebrow"><span class="k">問答</span>The name</div>
+  <h2 id="name-h">Two characters, two things the service owns</h2>
+  <div class="prose">
+    <p>問答 (mondō) is the Japanese word for an exchange of questions and answers. In Zen a mondō is a dialogue of question and answer between a teacher and a student. The project writes the name as Mondo, without the macron. The service answers three questions: what did we ask, whom did we ask, and what did each of them say.</p>
+  </div>
+  <div class="name-grid">
+    <div class="h">The word</div><div class="h">Mondo the service</div>
+    <div>問, to ask</div><div>The <em>instrument</em>: typed questions, published as numbered revisions that never change</div>
+    <div>答, to answer</div><div>The <em>response</em>: one respondent's answers, saved in part and submitted once</div>
+    <div>An exchange put to someone in particular</div><div>The <em>invitation</em>: one respondent asked to answer one revision, usually by a deadline</div>
+    <div>What was said, not whether it is so</div><div>A response records what someone answered. It is not a decision, an approval or a measurement</div>
+  </div>
+</section>
+
+<!-- ====================================================== SYSTEM MAP -->
+<section id="map" aria-labelledby="map-h">
+  <div class="eyebrow"><span class="k">構成</span>System map</div>
+  <h2 id="map-h">Four executables, four database roles, one PostgreSQL</h2>
+  <div class="prose">
+    <p>Mondo is a Haskell service on the Keiro runtime. <code>mondo-server</code> is the authenticated API. <code>mondo-public</code> serves visitors on a hostname of its own and shares no listener, route or credential with it. <code>mondo-worker</code> runs projections, timers, webhook delivery and removal. <code>mondo-migrate</code> applies one composed migration plan. Each connects with a different database role, so grants decide what a process can touch, as well as code.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 940 600" role="img" aria-label="Authors, invited subjects, link holders and operators call mondo-server with bearer tokens or an invitation link. Visitors reach mondo-public with no session. Both write to PostgreSQL, the server with the runtime role and the public process with a restricted public role. mondo-worker uses the runtime role and a removal role and posts signed facts to a webhook receiver. mondo-migrate runs as the database owner.">
+        <!-- callers -->
+        <rect class="box" x="20" y="40" width="200" height="56" rx="6"/>
+        <text class="t" x="36" y="64">Author</text><text class="s" x="36" y="83">person or agent · API token</text>
+        <rect class="box" x="20" y="112" width="200" height="56" rx="6"/>
+        <text class="t" x="36" y="136">Invited subject</text><text class="s" x="36" y="155">person or agent · API token</text>
+        <rect class="box" x="20" y="184" width="200" height="56" rx="6"/>
+        <text class="t" x="36" y="208">Link holder</text><text class="s" x="36" y="227">no account · invitation link</text>
+        <rect class="box" x="20" y="256" width="200" height="56" rx="6"/>
+        <text class="t" x="36" y="280">Operator</text><text class="s" x="36" y="299">a token marked operator</text>
+        <rect class="box" x="20" y="372" width="200" height="56" rx="6"/>
+        <text class="t" x="36" y="396">Visitor</text><text class="s" x="36" y="415">no identity · a landing page</text>
+
+        <!-- mondo-server -->
+        <rect class="grp" x="290" y="20" width="320" height="306" rx="10"/>
+        <text class="tl ta" x="306" y="44">mondo-server</text><text class="s" x="416" y="44">authenticated API · :8080</text>
+        <rect class="box" x="306" y="58" width="146" height="252" rx="6"/>
+        <text class="t" x="320" y="81">Routes</text>
+        <text class="m" x="320" y="104">/instruments/…</text><text class="s" x="320" y="119">author · ask · read</text>
+        <text class="m" x="320" y="141">/invitations/…</text><text class="s" x="320" y="156">revoke · extend</text>
+        <text class="m" x="320" y="178">/my/…</text><text class="s" x="320" y="193">a subject answers</text>
+        <text class="m" x="320" y="215">/link/…</text><text class="s" x="320" y="230">a link holder answers</text>
+        <text class="m" x="320" y="252">/responses/…</text><text class="s" x="320" y="267">one submission</text>
+        <text class="m" x="320" y="289">/operator/…</text><text class="s" x="320" y="304">erasure</text>
+
+        <rect class="fill" x="464" y="58" width="130" height="54" rx="6"/>
+        <text class="t" x="476" y="80">Token directory</text><text class="s" x="476" y="98">SHA-256 digests</text>
+        <rect class="fill" x="464" y="122" width="130" height="54" rx="6"/>
+        <text class="t" x="476" y="144">Ownership</text><text class="s" x="476" y="162">owner or delegate</text>
+        <rect class="fill" x="464" y="186" width="130" height="54" rx="6"/>
+        <text class="t" x="476" y="208">Guarded append</text><text class="s" x="476" y="226">Keiro command cycle</text>
+        <rect class="fill" x="464" y="250" width="130" height="60" rx="6"/>
+        <text class="t" x="476" y="272">Receipts</text><text class="s" x="476" y="290">one result per key</text>
+
+        <line class="ln" x1="220" y1="68" x2="288" y2="68" marker-end="url(#ah)"/>
+        <text class="lbl" x="254" y="61" text-anchor="middle">bearer</text>
+        <line class="ln" x1="220" y1="140" x2="288" y2="140" marker-end="url(#ah)"/>
+        <text class="lbl" x="254" y="133" text-anchor="middle">bearer</text>
+        <line class="ln" x1="220" y1="212" x2="288" y2="212" marker-end="url(#ah)"/>
+        <text class="lbl" x="254" y="205" text-anchor="middle">Mondo-Link</text>
+        <line class="ln" x1="220" y1="284" x2="288" y2="284" marker-end="url(#ah)"/>
+        <text class="lbl" x="254" y="277" text-anchor="middle">bearer</text>
+
+        <!-- mondo-public -->
+        <rect class="ai" x="290" y="352" width="320" height="96" rx="10"/>
+        <text class="tl ta" x="306" y="377">mondo-public</text><text class="s" x="414" y="377">own hostname · :8081</text>
+        <text class="mi" x="306" y="399">/f/{instrumentId}</text><text class="s" x="428" y="399">JSON read and submit</text>
+        <text class="mi" x="306" y="417">/f/{instrumentId}/form</text><text class="s" x="461" y="417">HTML page and post</text>
+        <text class="s" x="306" y="437">limits · form token · automation check · daily cap</text>
+        <line class="ln-a" x1="220" y1="400" x2="287" y2="400" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="254" y="393" text-anchor="middle">no session</text>
+
+        <!-- PostgreSQL -->
+        <rect class="box" x="690" y="20" width="230" height="428" rx="6"/>
+        <text class="t" x="706" y="44">PostgreSQL</text>
+        <rect class="fill" x="704" y="58" width="202" height="92" rx="6"/>
+        <text class="t" x="716" y="80">kiroku</text>
+        <text class="s" x="716" y="99">event store: one stream per</text>
+        <text class="s" x="716" y="115">instrument, invitation</text>
+        <text class="s" x="716" y="131">and response</text>
+        <rect class="fill" x="704" y="162" width="202" height="92" rx="6"/>
+        <text class="t" x="716" y="184">keiro</text>
+        <text class="s" x="716" y="203">outbox · durable timers</text>
+        <text class="s" x="716" y="219">subscriptions, checkpoints</text>
+        <text class="s" x="716" y="235">projection catalog</text>
+        <rect class="fill" x="704" y="266" width="202" height="168" rx="6"/>
+        <text class="t" x="716" y="288">mondo</text>
+        <text class="s" x="716" y="307">authority rows per aggregate</text>
+        <text class="s" x="716" y="324">views for owner reads</text>
+        <text class="s" x="716" y="341">drafts and revisions</text>
+        <text class="s" x="716" y="358">command receipts</text>
+        <text class="s" x="716" y="375">fact delivery bodies</text>
+        <text class="s" x="716" y="392">removal audit and worklist</text>
+        <text class="s" x="716" y="409">public intake counts</text>
+
+        <line class="ln" x1="610" y1="170" x2="688" y2="170" marker-end="url(#ah)"/>
+        <text class="lbl" x="649" y="163" text-anchor="middle">runtime role</text>
+        <line class="ln-a" x1="610" y1="400" x2="687" y2="400" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="649" y="393" text-anchor="middle">public role</text>
+
+        <!-- worker -->
+        <rect class="box" x="290" y="478" width="320" height="100" rx="6"/>
+        <text class="t" x="306" y="502">mondo-worker</text>
+        <text class="s" x="306" y="522">view projections · durable timers</text>
+        <text class="s" x="306" y="540">signed webhook delivery · removal</text>
+        <text class="s" x="306" y="558">receipt and intake-count sweeps</text>
+        <path class="ln" d="M610 512 H760 V451" marker-end="url(#ah)"/>
+        <text class="lbl" x="685" y="505" text-anchor="middle">runtime role + removal role</text>
+
+        <rect class="box" x="20" y="500" width="200" height="56" rx="6"/>
+        <text class="t" x="36" y="524">Webhook receiver</text><text class="s" x="36" y="543">mondo.v1 facts, no answers</text>
+        <line class="ln" x1="290" y1="528" x2="223" y2="528" marker-end="url(#ah)"/>
+        <text class="lbl" x="256" y="521" text-anchor="middle">signed POST</text>
+
+        <!-- migrate -->
+        <rect class="box" x="790" y="500" width="130" height="56" rx="6"/>
+        <text class="t" x="802" y="524">mondo-migrate</text><text class="s" x="802" y="543">database owner</text>
+        <line class="ln" x1="855" y1="500" x2="855" y2="451" marker-end="url(#ah)"/>
+        <text class="lbl" x="863" y="480">migrations</text>
+      </svg>
+    </div>
+    <figcaption><b>The standalone deployment.</b> Nothing but PostgreSQL has to be running. Events live in Kiroku's store, Keiro keeps the outbox, timers and subscriptions, and the <code>mondo</code> schema holds everything the application derives. <code>mondo-public</code> is built and passes conformance locally. It is deployed nowhere until its boundary review passes (see <a href="#status">Status</a>).</figcaption>
+  </figure>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Package</th><th>What it holds</th></tr></thead>
+      <tbody>
+        <tr><td><code>mondo-core</code></td><td>The domain: generated aggregates and their hand-written guards, definitions and answer validation, paths, receipts, results queries, removal and settings. It imports no other Mondo library.</td></tr>
+        <tr><td><code>mondo-api</code></td><td>Servant contracts for the authenticated and the public API. Generates <code>docs/openapi.json</code> and <code>docs/openapi-public.json</code>.</td></tr>
+        <tr><td><code>mondo-server</code></td><td>The <code>mondo-server</code> and <code>mondo-public</code> executables. The public process is built from the internal library <code>public-endpoint</code> and shares only <code>http-edge</code> (listener, request log, problems, body limit) with the authenticated server.</td></tr>
+        <tr><td><code>mondo-workers</code></td><td><code>mondo-worker</code>: view subscriptions, invitation and retention timers, the fact publisher, the removal worker, and sweeps of expired receipts and old intake counts.</td></tr>
+        <tr><td><code>mondo-migrations</code></td><td><code>mondo-migrate</code> and one composed plan for Kiroku, Keiro and 20 application migrations, with grant scripts for the runtime, public and removal roles.</td></tr>
+        <tr><td><code>mondo-client</code></td><td>A typed Haskell client derived from the authenticated contract.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ====================================================== DOMAIN -->
+<section id="domain" aria-labelledby="dom-h">
+  <div class="eyebrow"><span class="k">領域</span>Aggregates</div>
+  <h2 id="dom-h">Three aggregates, one stream each</h2>
+  <div class="prose">
+    <p>An author needs to know which questions someone saw, even after a later publication. An invitation can end without an answer. A respondent can withdraw without rewriting anyone else's history. Those three lifetimes decide what shares an atomic decision. <b>Instrument</b> owns the definition and its publication. <b>Invitation</b> owns eligibility for one revision. <b>Response</b> owns participation and the answers. All three live in one bounded context, one service and one private database.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 940 334" role="img" aria-label="Three aggregates side by side. Instrument moves from draft to open to closed and holds immutable numbered revisions. Invitation starts issued and ends declined, revoked or expired, and pins one revision. Response starts in progress and ends submitted, withdrawn or expired; a submitted response can still be withdrawn. An invitation pins a revision of the instrument, and a response reserves its invitation.">
+        <!-- Instrument -->
+        <rect class="grp-n" x="20" y="20" width="250" height="294" rx="10"/>
+        <text class="tl" x="36" y="46">Instrument</text>
+        <text class="m" x="36" y="64">instrument_01…</text>
+        <text class="s" x="36" y="84">the definition and its lifecycle</text>
+        <rect class="box" x="36" y="140" width="62" height="30" rx="15"/><text class="mi" x="67" y="159" text-anchor="middle">draft</text>
+        <rect class="ai" x="114" y="140" width="62" height="30" rx="15"/><text class="mi" x="145" y="159" text-anchor="middle">open</text>
+        <rect class="fill" x="192" y="140" width="62" height="30" rx="15"/><text class="mi" x="223" y="159" text-anchor="middle">closed</text>
+        <line class="ln" x1="98" y1="155" x2="112" y2="155" marker-end="url(#ah)"/>
+        <line class="ln" x1="176" y1="155" x2="190" y2="155" marker-end="url(#ah)"/>
+        <rect class="box" x="36" y="186" width="62" height="26" rx="4"/><text class="m" x="67" y="203" text-anchor="middle">rev 1</text>
+        <rect class="box" x="114" y="186" width="62" height="26" rx="4"/><text class="m" x="145" y="203" text-anchor="middle">rev 2</text>
+        <rect class="ai" x="192" y="186" width="62" height="26" rx="4"/><text class="mi" x="223" y="203" text-anchor="middle">rev 3</text>
+        <text class="s" x="36" y="244">immutable revisions, one current</text>
+        <text class="s" x="36" y="262">owner · identity policy · settings</text>
+        <text class="s" x="36" y="280">public access, one versioned value</text>
+        <text class="s" x="36" y="298">closing is final</text>
+
+        <!-- Invitation -->
+        <rect class="grp-n" x="345" y="20" width="250" height="294" rx="10"/>
+        <text class="tl" x="361" y="46">Invitation</text>
+        <text class="m" x="361" y="64">invitation_01…</text>
+        <text class="s" x="361" y="84">eligibility of one respondent</text>
+        <rect class="ai" x="361" y="140" width="70" height="30" rx="15"/><text class="mi" x="396" y="159" text-anchor="middle">issued</text>
+        <rect class="fill" x="497" y="98" width="84" height="26" rx="13"/><text class="mi" x="539" y="115" text-anchor="middle">declined</text>
+        <rect class="fill" x="497" y="142" width="84" height="26" rx="13"/><text class="mi" x="539" y="159" text-anchor="middle">revoked</text>
+        <rect class="fill" x="497" y="186" width="84" height="26" rx="13"/><text class="mi" x="539" y="203" text-anchor="middle">expired</text>
+        <path class="ln" d="M431 155 H495" marker-end="url(#ah)"/>
+        <path class="ln" d="M464 155 V111 H495" marker-end="url(#ah)"/>
+        <path class="ln" d="M464 155 V199 H495" marker-end="url(#ah)"/>
+        <text class="s" x="361" y="244">one pinned revision and deadline</text>
+        <text class="s" x="361" y="262">at most one per known respondent</text>
+        <text class="s" x="361" y="280">link generations, digest only</text>
+        <text class="s" x="361" y="298">ended eligibility never reopens</text>
+
+        <!-- Response -->
+        <rect class="grp-n" x="670" y="20" width="250" height="294" rx="10"/>
+        <text class="tl" x="686" y="46">Response</text>
+        <text class="m" x="686" y="64">response_01…</text>
+        <text class="s" x="686" y="84">participation and the answers</text>
+        <rect class="ai" x="686" y="140" width="92" height="30" rx="15"/><text class="mi" x="732" y="159" text-anchor="middle">in_progress</text>
+        <rect class="ai" x="820" y="98" width="86" height="26" rx="13"/><text class="mi" x="863" y="115" text-anchor="middle">submitted</text>
+        <rect class="fill" x="820" y="142" width="86" height="26" rx="13"/><text class="mi" x="863" y="159" text-anchor="middle">withdrawn</text>
+        <rect class="fill" x="820" y="186" width="86" height="26" rx="13"/><text class="mi" x="863" y="203" text-anchor="middle">expired</text>
+        <path class="ln" d="M778 155 H818" marker-end="url(#ah)"/>
+        <path class="ln" d="M799 155 V111 H818" marker-end="url(#ah)"/>
+        <path class="ln" d="M799 155 V199 H818" marker-end="url(#ah)"/>
+        <line class="ln" x1="863" y1="124" x2="863" y2="140" marker-end="url(#ah)"/>
+        <text class="s" x="686" y="244">its own stream, no snapshot</text>
+        <text class="s" x="686" y="262">a save count guards each write</text>
+        <text class="s" x="686" y="280">a visitor's is submitted in one</text>
+        <text class="s" x="686" y="298">command, with no invitation</text>
+
+        <!-- relations -->
+        <line class="ln-a" x1="345" y1="199" x2="273" y2="199" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="309" y="192" text-anchor="middle">pins</text>
+        <line class="ln-a" x1="670" y1="155" x2="598" y2="155" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="634" y="148" text-anchor="middle">reserves</text>
+      </svg>
+    </div>
+    <figcaption><b>Separate streams let an author publish while respondents keep answering.</b> They also need synchronous reservations: one invitation per known respondent, and one response per invitation. Every writer checks current authority inside its append transaction. No delayed projection can grant admission. A command that does not apply in the current state is a typed, silent rejection that appends nothing.</figcaption>
+  </figure>
+
+  <h3>Eligibility and participation are different facts</h3>
+  <div class="prose">
+    <p>Reading the consent text is not participating. A respondent can decline without ever opening a response, and another can start, submit and later withdraw. Only the second needs a response stream, so participation is never copied onto the invitation.</p>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>What happened</th><th>Invitation state</th><th>Participation shown, when permitted</th></tr></thead>
+      <tbody>
+        <tr><td>Invitation issued, consent viewed</td><td><code>issued</code></td><td><code>not_started</code></td></tr>
+        <tr><td>Response opened, no answers saved</td><td><code>issued</code></td><td><code>in_progress</code></td></tr>
+        <tr><td>Response submitted</td><td><code>issued</code></td><td><code>submitted</code></td></tr>
+        <tr><td>Declined before opening</td><td><code>declined</code></td><td><code>not_started</code></td></tr>
+        <tr><td>Deadline passed during answering</td><td><code>expired</code></td><td><code>expired</code></td></tr>
+        <tr><td>The response alone was removed</td><td>unchanged</td><td><code>unavailable</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p><code>issued</code> does not grant a second attempt. If submission commits first, a later expiry, decline or revocation cannot undo it. If eligibility ends first, further saves and submission fail at once, and a worker can expire the unfinished response safely.</p>
+  </div>
+</section>
+
+<!-- ====================================================== QUESTIONS -->
+<section id="questions" aria-labelledby="q-h">
+  <div class="eyebrow"><span class="k">問</span>Questions and paths</div>
+  <h2 id="q-h">Typed questions, frozen revisions, deterministic paths</h2>
+  <div class="prose">
+    <p>A <b>revision</b> is one published state of an instrument: its questions, their answer domains, its conditions and its consent text. A draft is edited freely, even while the instrument is open, and an agent can write one. Publishing needs a person, and names the exact draft sequence and current revision that person reviewed. A response belongs to one revision for its whole life and reads back with that revision's wording.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 900 250" role="img" aria-label="Three published revisions on a timeline followed by an editable draft. An invitation is pinned to revision 1. Revision 3 is current and is what new invitations and visitors use. The draft becomes the next revision when a person publishes it.">
+        <line class="spine" x1="40" y1="130" x2="860" y2="130"/>
+        <rect class="box" x="60" y="102" width="130" height="56" rx="6"/>
+        <text class="t" x="125" y="126" text-anchor="middle">revision 1</text><text class="s" x="125" y="145" text-anchor="middle">four questions</text>
+        <rect class="box" x="250" y="102" width="130" height="56" rx="6"/>
+        <text class="t" x="315" y="126" text-anchor="middle">revision 2</text><text class="s" x="315" y="145" text-anchor="middle">a prompt reworded</text>
+        <rect class="ai" x="440" y="102" width="130" height="56" rx="6"/>
+        <text class="t" x="505" y="126" text-anchor="middle">revision 3</text><text class="s" x="505" y="145" text-anchor="middle">a question added</text>
+        <rect class="dead" x="680" y="102" width="160" height="56" rx="6"/>
+        <text class="t" x="760" y="126" text-anchor="middle">draft, sequence 7</text><text class="s" x="760" y="145" text-anchor="middle">editable while open</text>
+
+        <rect class="box" x="45" y="28" width="160" height="28" rx="14"/>
+        <text class="s" x="125" y="46" text-anchor="middle">an invitation, pinned</text>
+        <line class="ln" x1="125" y1="56" x2="125" y2="99" marker-end="url(#ah)"/>
+        <rect class="ai" x="460" y="28" width="90" height="28" rx="14"/>
+        <text class="t ta" x="505" y="47" text-anchor="middle">current</text>
+        <line class="ln-a" x1="505" y1="56" x2="505" y2="99" marker-end="url(#ah-a)"/>
+        <rect class="box" x="610" y="28" width="230" height="28" rx="14"/>
+        <text class="s" x="725" y="46" text-anchor="middle">new invitations and visitors</text>
+        <line class="ln" x1="610" y1="42" x2="553" y2="42" marker-end="url(#ah)"/>
+
+        <line class="ln" x1="680" y1="118" x2="573" y2="118" marker-end="url(#ah)"/>
+        <text class="lbl" x="626" y="111" text-anchor="middle">publish, a person</text>
+
+        <text class="s" x="125" y="186" text-anchor="middle">its responses read back</text>
+        <text class="s" x="125" y="202" text-anchor="middle">with revision 1 wording</text>
+        <text class="s" x="315" y="186" text-anchor="middle">same question id,</text>
+        <text class="s" x="315" y="202" text-anchor="middle">same answer domain</text>
+        <text class="s" x="505" y="186" text-anchor="middle">responses in progress</text>
+        <text class="s" x="505" y="202" text-anchor="middle">stay on their own revision</text>
+        <text class="s" x="760" y="186" text-anchor="middle">an agent may write it,</text>
+        <text class="s" x="760" y="202" text-anchor="middle">only a person publishes</text>
+        <text class="m" x="40" y="238">POST …/revisions {"draftSequence":7,"expectedCurrentRevision":3} is refused when either has moved</text>
+      </svg>
+    </div>
+    <figcaption><b>A question identifier names one meaning and one answer domain.</b> Each question keeps its first published domain, so counts stay comparable across revisions. A question may leave a revision and return with the same domain. A change of meaning needs a new identifier. Opening an instrument requires a published revision and a positive retention period, and fixes the identity policy and settings.</figcaption>
+  </figure>
+
+  <h3>Answer domains</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Domain</th><th>Kind</th><th>An answer is</th><th>On the HTML form</th></tr></thead>
+      <tbody>
+        <tr><td>Yes or no</td><td>closed</td><td>One of two values</td><td>Two radio buttons</td></tr>
+        <tr><td>Single choice</td><td>closed</td><td>One of the authored options</td><td>Radio buttons</td></tr>
+        <tr><td>Multiple choice</td><td>closed</td><td>A set of options, within authored bounds on its size</td><td>Checkboxes</td></tr>
+        <tr><td>Scale</td><td>closed</td><td>One level of an ordered scale with labelled ends</td><td>Radio buttons up to 11 points, else a numeric input</td></tr>
+        <tr><td>Number</td><td>closed</td><td>A number within authored bounds</td><td>A decimal input</td></tr>
+        <tr><td>Date</td><td>closed</td><td>A date within authored bounds</td><td>A date input</td></tr>
+        <tr><td>Text</td><td>open</td><td>Text within an authored length</td><td>A text area</td></tr>
+        <tr><td>Formatted text</td><td>open</td><td>An email address, a URL or a telephone number</td><td>An email, URL or telephone input</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>A closed domain can be counted and an open one cannot. Every answer carries an explicit tag for its kind and is checked against its question's domain when saved and again at submission. A refusal names the question and the rule, with the value redacted. A required question blocks submission, not saving.</p>
+  </div>
+
+  <h3>Conditions choose the path</h3>
+  <div class="prose">
+    <p>A <b>path</b> is the ordered list of questions a respondent was actually asked. A condition on earlier closed answers shows or skips a question. Conditions are <code>equals</code>, <code>includes</code>, <code>atLeast</code>, <code>atMost</code> and <code>answered</code>, combined with <code>all</code>, <code>any</code> and <code>not</code>. They are evaluated in authored order with no model, so the same answers always produce the same path.</p>
+  </div>
+  <figure>
+    <div class="plate narrow">
+      <svg class="dg" viewBox="0 0 900 190" role="img" aria-label="Question 1 is a scale from 0 to 10. Question 2 is asked only when question 1 is at most 8. A respondent who answers 6 is asked question 2 and then question 3. A respondent who answers 9 skips question 2, the path records that it was not asked, and continues to question 3.">
+        <rect class="box" x="20" y="65" width="200" height="60" rx="6"/>
+        <text class="t" x="36" y="90">Q1 · scale 0 to 10</text><text class="s" x="36" y="110">How likely to recommend?</text>
+        <rect class="ai" x="350" y="16" width="220" height="60" rx="6"/>
+        <text class="t" x="366" y="41">Q2 · text</text><text class="s" x="366" y="61">asked when Q1 is at most 8</text>
+        <rect class="dead" x="350" y="114" width="220" height="60" rx="6"/>
+        <text class="t" x="366" y="139">Q2 not asked</text><text class="s" x="366" y="159">the path step records why</text>
+        <rect class="box" x="700" y="65" width="180" height="60" rx="6"/>
+        <text class="t" x="716" y="90">Q3 · text, optional</text><text class="s" x="716" y="110">Anything else?</text>
+        <path class="ln" d="M220 84 H285 V46 H348" marker-end="url(#ah)"/>
+        <text class="lbl" x="293" y="38">answers 6</text>
+        <path class="ln" d="M220 106 H285 V144 H348" marker-end="url(#ah)"/>
+        <text class="lbl" x="293" y="162">answers 9</text>
+        <path class="ln" d="M570 46 H635 V84 H698" marker-end="url(#ah)"/>
+        <path class="ln" d="M570 144 H635 V106 H698" marker-end="url(#ah)"/>
+      </svg>
+    </div>
+    <figcaption><b>A skipped question is not a blank.</b> Results distinguish a question the path skipped from an optional one left empty, and a question absent from a revision is neither. A missing or deliberately blank answer never satisfies a condition. If a later save removes a question from the path, the same patch must clear its earlier answer, so a branch change cannot revive it.</figcaption>
+  </figure>
+<pre><span class="c"># a draft: question ids are allocated on first save and stay stable across revisions</span>
+PUT /instruments/{instrumentId}/draft
+{ "consentText": "The team reads these answers.",
+  "questions": [
+    { "prompt": "How likely are you to recommend it?", "required": true,
+      "domain": { "kind": "scale", "low": 0, "high": 10, "lowLabel": "Never", "highLabel": "Certainly" } },
+    { "prompt": "What held you back?", "required": false,
+      "domain": { "kind": "text", "maxLength": 500 },
+      "rule": { "kind": "condition", "when": { "kind": "atMost", "question": "question_01…", "value": 8 } } } ] }</pre>
+  <div class="cols">
+    <div class="card pend"><h4>Decision programs <span class="pill pend">planned</span></h4><p>A typed decision from <code>mori://shinzui/shikumi</code>, linked in-process, will choose the next question from a free-text answer. Its output type admits only the instrument's own question identifiers, so a model selects among questions an author wrote and cannot write one. Each program has a time limit, an authored default path and a stored evaluation before publication.</p></div>
+    <div class="card"><h4>Limits an operator can change</h4><p>200 questions per revision, 100 options per choice question, 10,000 characters per text answer, 1,000 subjects per issuance request and a 1 MiB request body.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== COMMAND CYCLE -->
+<section id="commands" aria-labelledby="cmd-h">
+  <div class="eyebrow"><span class="k">決</span>Command cycle</div>
+  <h2 id="cmd-h">One transaction decides, records and remembers</h2>
+  <div class="prose">
+    <p>Every command is idempotent under a caller-supplied key. Keiro's guarded append runs Mondo's checks inside the event transaction: it locks the authority rows the decision depends on, appends the event, updates the aggregate's authority row, claims the command receipt, and saves the public fact with its outbox reference. All of it commits, or none of it does.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 920 430" role="img" aria-label="Sequence: a caller sends a command with an idempotency key. mondo-server locks authority rows and looks up the receipt in PostgreSQL, then in one transaction appends the event and writes the authority row, receipt, fact body and outbox reference. The caller gets the result read at the committed position. mondo-worker then receives events in commit order and writes views, delivers facts and fires timers. A retry with the same key returns the first result.">
+        <rect class="box" x="20" y="16" width="140" height="40" rx="6"/><text class="t" x="90" y="41" text-anchor="middle">Caller</text>
+        <rect class="ai" x="260" y="16" width="140" height="40" rx="6"/><text class="t" x="330" y="41" text-anchor="middle">mondo-server</text>
+        <rect class="box" x="530" y="16" width="140" height="40" rx="6"/><text class="t" x="600" y="41" text-anchor="middle">PostgreSQL</text>
+        <rect class="box" x="760" y="16" width="140" height="40" rx="6"/><text class="t" x="830" y="41" text-anchor="middle">mondo-worker</text>
+        <line class="life" x1="90" y1="56" x2="90" y2="414"/>
+        <line class="life" x1="330" y1="56" x2="330" y2="414"/>
+        <line class="life" x1="600" y1="56" x2="600" y2="374"/>
+        <line class="life" x1="830" y1="56" x2="830" y2="374"/>
+
+        <line class="ln" x1="90" y1="95" x2="327" y2="95" marker-end="url(#ah)"/>
+        <text class="lbl" x="210" y="88" text-anchor="middle"><tspan font-weight="600">1</tspan>  command + Idempotency-Key</text>
+        <line class="ln" x1="330" y1="140" x2="597" y2="140" marker-end="url(#ah)"/>
+        <text class="lbl" x="465" y="133" text-anchor="middle">lock authority rows · look up the receipt</text>
+        <line class="ln-a" x1="330" y1="180" x2="596" y2="180" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="465" y="173" text-anchor="middle">the guard passes: append the event</text>
+        <line class="ln-a" x1="330" y1="220" x2="596" y2="220" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="465" y="213" text-anchor="middle">authority row · receipt · fact body · outbox</text>
+        <path class="ln-a" d="M608 128 H616 V232 H608"/>
+        <text class="lbl-a" x="626" y="177">one transaction,</text>
+        <text class="lbl-a" x="626" y="193">or nothing</text>
+
+        <line class="ln-r" x1="330" y1="270" x2="93" y2="270" marker-end="url(#ah-r)"/>
+        <text class="lbl" x="210" y="263" text-anchor="middle"><tspan font-weight="600">2</tspan>  result at the committed position</text>
+
+        <line class="ln" x1="600" y1="315" x2="827" y2="315" marker-end="url(#ah)"/>
+        <text class="lbl" x="715" y="308" text-anchor="middle">events in commit order</text>
+        <line class="ln" x1="830" y1="355" x2="603" y2="355" marker-end="url(#ah)"/>
+        <text class="lbl" x="715" y="348" text-anchor="middle">views · deliveries · timers</text>
+
+        <line class="ln" x1="90" y1="398" x2="327" y2="398" marker-end="url(#ah)"/>
+        <text class="lbl" x="210" y="391" text-anchor="middle"><tspan font-weight="600">3</tspan>  a retry with the same key</text>
+        <text class="s" x="345" y="402">answered from the receipt, with no second event and no second fact</text>
+      </svg>
+    </div>
+    <figcaption><b>Authority is written inline; views are written by subscriptions.</b> Each aggregate has an authority table (<code>instrument_state</code>, <code>invitation_identity</code>, <code>response_state</code>) updated in the append transaction and consulted by later commands. The query views (<code>instruments</code>, <code>invitations</code>, <code>responses</code> with answers and path steps) belong to separate rebuild groups, so a view can be rebuilt while command authority stays available.</figcaption>
+  </figure>
+  <div class="cols">
+    <div class="card"><h4>Receipts</h4><p>A key is scoped to the authenticated actor and kind. The canonical operation, verified owner, target and input are signed with HMAC-SHA256, and a key identifier is stored beside the fingerprint so receipts verify across key rotation. A changed input or delegation under a live key is a conflict. Receipts expire after 24 hours by default, and PostgreSQL decides when.</p></div>
+    <div class="card"><h4>Read after write</h4><p>A read that follows a write waits for the view to reach the append position, up to <code>query.wait-ms</code> (1,000). If the view has not caught up, the answer is <code>503 view_pending</code> and never a stale result.</p></div>
+    <div class="card"><h4>Identity and ownership</h4><p>An operator provisions bearer tokens as a mounted JSON directory of SHA-256 digests. A token names a person or an agent, and an agent's entry may name the person it acts for. The owner can draft, publish, ask and read. Another owner's instrument and a missing one get the same 404.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== ASKING -->
+<section id="asking" aria-labelledby="ask-h">
+  <div class="eyebrow"><span class="k">招</span>Invitations</div>
+  <h2 id="ask-h">A fixed audience, a pinned revision, a link shown once</h2>
+  <div class="prose">
+    <p>The caller supplies the audience as a list of subjects, and the list is fixed when the invitations are issued. Someone who joins a team afterwards is not added silently. Each invitation pins the revision, policy and effective deadline that were current at issue, checked under a lock on the instrument so a concurrent publication or close cannot change the admitted decision. Mondo does not deliver an invitation. It records it, returns the link and publishes a fact.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 980 236" role="img" aria-label="An owner issues a link invitation. Mondo generates 32 random bytes and returns the token once. It stores only a SHA-256 digest with one active generation. The link holder sends the token in the Mondo-Link header. On every request Mondo checks the digest, the invitation, the deadline and the instrument. A valid link opens only its own response. Any failed check gets the same answer as a missing or unknown link.">
+        <rect class="box" x="20" y="40" width="150" height="110" rx="6"/>
+        <text class="t" x="36" y="88">Owner issues</text><text class="m" x="36" y="108">link-invitations</text>
+        <rect class="ai" x="200" y="40" width="140" height="110" rx="6"/>
+        <text class="t" x="216" y="80">Token</text><text class="s" x="216" y="100">32 random bytes,</text><text class="s" x="216" y="116">returned once</text>
+        <rect class="box" x="370" y="40" width="160" height="110" rx="6"/>
+        <text class="t" x="386" y="80">Stored</text><text class="s" x="386" y="100">SHA-256 digest,</text><text class="s" x="386" y="116">one active generation</text>
+        <rect class="box" x="560" y="40" width="220" height="110" rx="6"/>
+        <text class="t" x="576" y="64">Checks on every request</text>
+        <text class="s" x="576" y="86">digest of the active generation</text>
+        <text class="s" x="576" y="104">invitation still issued</text>
+        <text class="s" x="576" y="122">deadline and link not expired</text>
+        <text class="s" x="576" y="140">instrument still open</text>
+        <rect class="box" x="810" y="40" width="150" height="110" rx="6"/>
+        <text class="t" x="826" y="80">Own response</text><text class="s" x="826" y="100">this invitation's,</text><text class="s" x="826" y="116">and nothing else</text>
+
+        <line class="ln" x1="170" y1="95" x2="198" y2="95" marker-end="url(#ah)"/>
+        <line class="ln" x1="340" y1="95" x2="368" y2="95" marker-end="url(#ah)"/>
+        <line class="ln" x1="530" y1="95" x2="558" y2="95" marker-end="url(#ah)"/>
+        <line class="ln-a" x1="780" y1="95" x2="807" y2="95" marker-end="url(#ah-a)"/>
+        <text class="m" x="562" y="30">header Mondo-Link: &lt;token&gt;</text>
+
+        <path class="ln-b" d="M670 150 V200 H534" marker-end="url(#ah-b)"/>
+        <text class="lbl" x="678" y="180">any check fails</text>
+        <rect class="fill" x="100" y="182" width="432" height="36" rx="6"/>
+        <text class="s" x="116" y="205">missing, malformed, unknown, revoked and expired links get one answer</text>
+      </svg>
+    </div>
+    <figcaption><b>A link is a replaceable credential for one invitation.</b> Rotating it invalidates its predecessor without changing who can answer. The response that discloses a link is marked <code>no-store</code>. Without a deadline a link lasts 30 days, and never more than 180. Mondo cannot recognize the same unknown person across separately issued, unlabelled links, so a recipient reference is what makes a link holder unique.</figcaption>
+  </figure>
+  <div class="cols">
+    <div class="card"><h4>Batches that can be finished</h4><p>A bulk request stores the fingerprint of its whole sorted audience, then records each member's outcome with that member's append. Retrying with the same key finishes an interrupted batch and reports the existing outcome for every member already accepted. A repeat invitation to a subject whose invitation ended returns that invitation.</p></div>
+    <div class="card"><h4>Deadlines and timers</h4><p>A Keiro durable timer carries only an opaque identity. Mondo keeps the mapping to the invitation and its expected deadline, so an extension makes the old timer obsolete. Closing the instrument expires outstanding invitations, and each timer rechecks eligibility inside its append.</p></div>
+    <div class="card"><h4>Voluntary instruments</h4><p>Declining, or not answering, is reported for no individual. Owner commands get a uniform acknowledgement where the outcome would disclose non-participation. Voluntary expiry facts omit the invitation, deadline and subject, and voluntary revocation publishes no fact at all.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== ANSWERING -->
+<section id="answering" aria-labelledby="ans-h">
+  <div class="eyebrow"><span class="k">答</span>Responses</div>
+  <h2 id="ans-h">Acknowledge, save in part, submit once</h2>
+  <div class="prose">
+    <p>A signed-in subject answers under <code>/my/invitations/{invitationId}/response</code> and a link holder under <code>/link/response</code>. The two route families run the same operations. The preview shows the pinned revision and its consent text before any question. Opening starts participation, and the respondent must send back the revision they were shown.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 920 400" role="img" aria-label="Sequence: the respondent reads a preview with the pinned revision and consent text. Opening with the acknowledged revision locks the invitation, reserves one response and appends ResponseOpened. Saving sends the expected save count and answers, which are normalized against the pinned revision and appended as AnswersSaved. Submitting checks required questions on the path and appends ResponseSubmitted with its fact. After that the answers and path are fixed.">
+        <rect class="box" x="20" y="16" width="140" height="40" rx="6"/><text class="t" x="90" y="41" text-anchor="middle">Respondent</text>
+        <rect class="ai" x="300" y="16" width="140" height="40" rx="6"/><text class="t" x="370" y="41" text-anchor="middle">mondo-server</text>
+        <rect class="box" x="710" y="16" width="140" height="40" rx="6"/><text class="t" x="780" y="41" text-anchor="middle">PostgreSQL</text>
+        <line class="life" x1="90" y1="56" x2="90" y2="384"/>
+        <line class="life" x1="370" y1="56" x2="370" y2="384"/>
+        <line class="life" x1="780" y1="56" x2="780" y2="384"/>
+
+        <line class="ln" x1="90" y1="95" x2="367" y2="95" marker-end="url(#ah)"/>
+        <text class="lbl" x="230" y="88" text-anchor="middle"><tspan font-weight="600">1</tspan>  preview: revision and consent text</text>
+
+        <line class="ln" x1="90" y1="140" x2="367" y2="140" marker-end="url(#ah)"/>
+        <text class="lbl" x="230" y="133" text-anchor="middle"><tspan font-weight="600">2</tspan>  open {acknowledgedRevision}</text>
+        <line class="ln-a" x1="370" y1="166" x2="776" y2="166" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="575" y="159" text-anchor="middle">lock the invitation · reserve one response · ResponseOpened</text>
+
+        <line class="ln" x1="90" y1="215" x2="367" y2="215" marker-end="url(#ah)"/>
+        <text class="lbl" x="230" y="208" text-anchor="middle"><tspan font-weight="600">3</tspan>  save {expectedSaveCount, answers}</text>
+        <line class="ln" x1="370" y1="241" x2="777" y2="241" marker-end="url(#ah)"/>
+        <text class="lbl" x="575" y="234" text-anchor="middle">normalize the patch against the pinned revision · AnswersSaved</text>
+
+        <line class="ln" x1="90" y1="290" x2="367" y2="290" marker-end="url(#ah)"/>
+        <text class="lbl" x="230" y="283" text-anchor="middle"><tspan font-weight="600">4</tspan>  submit {expectedSaveCount}</text>
+        <line class="ln-a" x1="370" y1="316" x2="776" y2="316" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="575" y="309" text-anchor="middle">required questions on the path · ResponseSubmitted + fact</text>
+
+        <line class="ln-r" x1="370" y1="362" x2="93" y2="362" marker-end="url(#ah-r)"/>
+        <text class="lbl" x="230" y="355" text-anchor="middle">answers and path are now fixed</text>
+      </svg>
+    </div>
+    <figcaption><b>Step 3 repeats, on any device.</b> The same subject or the same link resumes the response. A save with a stale count is refused, so two tabs cannot overwrite each other. Submitting twice changes nothing. A response from an agent names the agent as respondent and its run as provenance, and is never counted as a person's. Each response records how it was collected: a form, the API or a conversation.</figcaption>
+  </figure>
+  <div class="cols">
+    <div class="card"><h4>The reservation</h4><p>Opening reserves one response for the invitation in the same transaction as the first event. Neither stream holds the other's identifier, so the reservation cannot be rebuilt from events. It has no rebuild owner and must survive every rebuild. A reservation whose response state is missing fails closed.</p></div>
+    <div class="card"><h4>Expiry and withdrawal</h4><p>A response not submitted by the deadline expires and is left out of results. An identified respondent can withdraw an unfinished or submitted response. Withdrawal hides it at commit and starts <a href="#removal">removal</a>.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== RESULTS -->
+<section id="results" aria-labelledby="res-h">
+  <div class="eyebrow"><span class="k">結果</span>Results and identity policy</div>
+  <h2 id="res-h">Reads that agree with live authority</h2>
+  <div class="prose">
+    <p>The owner reads individual submissions, counts for each closed question, the answers to each open one, and progress. A row counts only when its projection and the live authority row both say submitted, and it is still reserved by an invitation or marked as a visitor's. Ownership and the identity policy are checked in the same database snapshot as the read. A removed response therefore leaves every read at once, before any cleanup has run.</p>
+  </div>
+  <figure>
+    <div class="plate narrow">
+      <svg class="dg" viewBox="0 0 900 184" role="img" aria-label="Progress totals overlap. Three invitations were issued, so asked is 3. Two of those respondents opened a response, so started is 2. One of those submitted, so submitted is 1.">
+        <text class="t" x="20" y="47">asked</text>
+        <text class="t" x="20" y="101">started</text>
+        <text class="t" x="20" y="155">submitted</text>
+        <rect class="box" x="120" y="26" width="150" height="34" rx="5"/><text class="s" x="195" y="47" text-anchor="middle">invitation A</text>
+        <rect class="box" x="282" y="26" width="150" height="34" rx="5"/><text class="s" x="357" y="47" text-anchor="middle">invitation B</text>
+        <rect class="box" x="444" y="26" width="150" height="34" rx="5"/><text class="s" x="519" y="47" text-anchor="middle">invitation C</text>
+        <rect class="ai" x="120" y="80" width="150" height="34" rx="5"/><text class="s" x="195" y="101" text-anchor="middle">response opened</text>
+        <rect class="ai" x="282" y="80" width="150" height="34" rx="5"/><text class="s" x="357" y="101" text-anchor="middle">response opened</text>
+        <rect class="dead" x="444" y="80" width="150" height="34" rx="5"/><text class="s" x="519" y="101" text-anchor="middle">not started</text>
+        <rect class="ai" x="120" y="134" width="150" height="34" rx="5"/><text class="s" x="195" y="155" text-anchor="middle">submitted</text>
+        <rect class="dead" x="282" y="134" width="150" height="34" rx="5"/><text class="s" x="357" y="155" text-anchor="middle">in progress</text>
+        <text class="tl ta" x="622" y="49">3</text><text class="s" x="648" y="48">visible invitations</text>
+        <text class="tl ta" x="622" y="103">2</text><text class="s" x="648" y="102">retained responses, expired ones included</text>
+        <text class="tl ta" x="622" y="157">1</text><text class="s" x="648" y="156">the submitted subset</text>
+      </svg>
+    </div>
+    <figcaption><b>Progress is a query, not a stored state.</b> It reads invitation and response authority, so it reflects accepted commands even while workers are paused. Withdrawal or removal takes a response out of started and submitted, and its surviving invitation still counts as asked. Visitor submissions are a separate total. Under a voluntary instrument, progress names submitters and reports everyone else as one count.</figcaption>
+  </figure>
+
+  <h3>Identity policy</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Policy</th><th>Mondo records</th><th>A reader of results sees</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><code>attributed</code></td><td>Who answered and what they answered</td><td>Each answer with its respondent</td><td><span class="pill ship">built</span></td></tr>
+        <tr class="planned"><td><code>confidential</code></td><td>Who was invited and who submitted, and the answers with no readable link between them</td><td>Who has submitted, and answers with no respondent</td><td><span class="pill pend">planned</span></td></tr>
+        <tr class="planned"><td><code>anonymous</code></td><td>The answers only</td><td>Answers and a count</td><td><span class="pill pend">planned</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>An instrument has one policy for its whole life, and the respondent reads it before the first question. Creating an instrument under any policy but <code>attributed</code> is refused today. An event store keeps a position and a time for every event, so under the confidential policy the record that someone submitted and the record of what was answered must share no identifier, no transaction, and no pairing by position or time. That storage and timing design is an open decision, and no confidential instrument is built before it is settled.</p>
+  </div>
+  <div class="cols">
+    <div class="card"><h4>Minimum group size</h4><p>Each instrument has a minimum group size, 1 by default. A breakdown that contains a small nonzero cell is withheld, and so is any total that would reveal it. A disclosed group may show its true zero counts. The rule applies to aggregate reads, to a program's read and to accepted intake counts.</p></div>
+    <div class="card"><h4>Queries</h4><p>Definition and revisions. My invitations, with eligibility and participation shown separately. Progress. Results for one revision or across revisions. One response with its answers and path. Paged reads carry the response subscription's cursor, and a program must name the revision it selected on later pages.</p></div>
+    <div class="card"><h4>Who reads what</h4><p>The owner, or an agent acting for the owner, reads results. A member who does not own an instrument reads only their own response. In a Kikan deployment, relations in <code>mori://shinzui/kikan-en</code> will decide who may read.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== PUBLIC -->
+<section id="public" aria-labelledby="pub-h">
+  <div class="eyebrow"><span class="k">公</span>Public forms</div>
+  <h2 id="pub-h">Anonymous writes behind a narrow, separate boundary</h2>
+  <div class="prose">
+    <p>A public instrument accepts a submission from a caller with no identity. Nothing verifies such a write, so the boundary is narrow. Only a person who owns the instrument can mark it public and name the page origins that may use it. <code>mondo-public</code> offers two operations, reading the form and submitting it, as JSON or as an HTML page. It serves no read of any response or result and none of the authenticated routes.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 920 410" role="img" aria-label="A landing page on an origin the owner allowed frames the form served by mondo-public on its own hostname. The form page carries a content security policy that lets only allowed origins frame it, and the process never reads or sets cookies. The process writes one submission to PostgreSQL through a database role that cannot read answers. API tokens and invitation links stay on the other hostname.">
+        <rect class="grp-n" x="20" y="24" width="380" height="270" rx="10"/>
+        <text class="t" x="40" y="50">Landing page</text>
+        <text class="m" x="40" y="68">https://www.example.com</text>
+        <rect class="fill" x="40" y="84" width="340" height="40" rx="6"/>
+        <text class="s" x="56" y="109">the owner's own content, hosted anywhere</text>
+        <rect class="ai" x="40" y="138" width="340" height="140" rx="6"/>
+        <text class="t" x="56" y="162">iframe</text>
+        <text class="mi" x="56" y="183">src="…/f/instrument_01…/form"</text>
+        <text class="s" x="56" y="204">consent, attribution and retention text</text>
+        <text class="s" x="56" y="222">one control per question</text>
+        <text class="s" x="56" y="240">hidden token, revision and decoy field</text>
+        <text class="s" x="56" y="258">loads nothing, cannot be restyled</text>
+
+        <rect class="grp" x="520" y="24" width="380" height="270" rx="10"/>
+        <text class="t" x="540" y="50">mondo-public</text>
+        <text class="m ta" x="540" y="68">https://forms.example.com</text>
+        <text class="s" x="540" y="88">a hostname of its own, apart from the API</text>
+        <text class="mi" x="540" y="116">Content-Security-Policy</text>
+        <text class="m" x="552" y="134">default-src 'none'; base-uri 'none'</text>
+        <text class="m" x="552" y="152">frame-ancestors &lt;allowed origins&gt;</text>
+        <text class="m" x="552" y="170">form-action 'self' &lt;success origin&gt;</text>
+        <text class="mi" x="540" y="194">Referrer-Policy: same-origin</text>
+        <text class="mi" x="540" y="214">Cache-Control: no-store</text>
+        <text class="s" x="540" y="240">reads neither Cookie nor Authorization</text>
+        <text class="s" x="540" y="258">sets no cookie, ignores trace context</text>
+        <text class="s" x="540" y="276">one 404 for every form it will not serve</text>
+
+        <line class="ln-a" x1="380" y1="186" x2="517" y2="186" marker-end="url(#ah-a)"/>
+        <text class="lbl-m" x="450" y="178" text-anchor="middle">GET …/form</text>
+        <line class="ln" x1="380" y1="240" x2="518" y2="240" marker-end="url(#ah)"/>
+        <text class="lbl" x="450" y="233" text-anchor="middle">POST, own Origin</text>
+
+        <rect class="box" x="20" y="322" width="420" height="70" rx="6"/>
+        <text class="t" x="36" y="345">The public database role</text>
+        <text class="s" x="36" y="364">appends a visitor's response, its receipt and its counts</text>
+        <text class="s" x="36" y="381">no select on answers, identities, invitations or removals</text>
+        <path class="ln" d="M640 294 V357 H443" marker-end="url(#ah)"/>
+        <text class="lbl" x="545" y="350" text-anchor="middle">one submission</text>
+
+        <rect class="box" x="700" y="322" width="200" height="70" rx="6"/>
+        <text class="t" x="716" y="345">API credentials</text>
+        <text class="s" x="716" y="364">tokens and invitation links</text>
+        <text class="s" x="716" y="381">stay on the other hostname</text>
+      </svg>
+    </div>
+    <figcaption><b>Isolation is in the build, the process and the database.</b> A dependency check fails if the public library reaches the main server library, the workers or the client. Row-level security lets the public role see no row of <code>kiroku.events</code>, only visitor rows of the receipt, response-state and timer tables, and lock but never change <code>instrument_state</code>. It never writes the projection catalog and refuses to start while migrations are pending, the registered catalog differs from its own, or the response views need replay.</figcaption>
+  </figure>
+
+  <h3>The order of checks</h3>
+  <div class="prose">
+    <p>Checks run in a fixed order and the first that applies decides the answer. A refused submission reaches no aggregate, creates no stream and publishes no fact. An accepted one is a single <code>SubmitVisitorResponse</code> command that moves a new response stream from missing straight to submitted.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 960 300" role="img" aria-label="Eight checks in order. One, size: over the body limit is refused before any lookup. Two, rate: 429 rate limited. Three, form served: 404 form not found. Four, origin: 403 origin not allowed. Five, form token: 400 or 409, read the form again. Six, behavior checks: answered as received and nothing stored. Seven, answers: 422 with a message per question. Eight, the guarded append admits one response.">
+        <rect class="box" x="20" y="24" width="210" height="100" rx="6"/>
+        <text class="t" x="34" y="48">1 · Size</text>
+        <text class="s" x="34" y="68">a body up to 65,536 bytes,</text><text class="s" x="34" y="84">up to 200 answer entries</text>
+        <text class="m tb" x="34" y="109">413, before any lookup</text>
+        <rect class="box" x="256" y="24" width="210" height="100" rx="6"/>
+        <text class="t" x="270" y="48">2 · Rate</text>
+        <text class="s" x="270" y="68">per client and per process,</text><text class="s" x="270" y="84">held in memory</text>
+        <text class="m tb" x="270" y="109">429 rate_limited</text>
+        <rect class="box" x="492" y="24" width="210" height="100" rx="6"/>
+        <text class="t" x="506" y="48">3 · Form served</text>
+        <text class="s" x="506" y="68">a known instrument that is</text><text class="s" x="506" y="84">open and public</text>
+        <text class="m tb" x="506" y="109">404 form_not_found</text>
+        <rect class="box" x="728" y="24" width="210" height="100" rx="6"/>
+        <text class="t" x="742" y="48">4 · Origin</text>
+        <text class="s" x="742" y="68">absent, or one the owner</text><text class="s" x="742" y="84">allowed</text>
+        <text class="m tb" x="742" y="109">403 origin_not_allowed</text>
+
+        <rect class="box" x="20" y="176" width="210" height="100" rx="6"/>
+        <text class="t" x="34" y="200">5 · Form token</text>
+        <text class="s" x="34" y="220">signed, within its age, for</text><text class="s" x="34" y="236">the current revision</text>
+        <text class="m tb" x="34" y="261">400 or 409, read again</text>
+        <rect class="box" x="256" y="176" width="210" height="100" rx="6"/>
+        <text class="t" x="270" y="200">6 · Behavior</text>
+        <text class="s" x="270" y="220">decoy empty, minimum fill</text><text class="s" x="270" y="236">time, proof of work if asked</text>
+        <text class="mi" x="270" y="261">200, nothing stored</text>
+        <rect class="box" x="492" y="176" width="210" height="100" rx="6"/>
+        <text class="t" x="506" y="200">7 · Answers</text>
+        <text class="s" x="506" y="220">the whole form against the</text><text class="s" x="506" y="236">revision's answer domains</text>
+        <text class="m tb" x="506" y="261">422, one per question</text>
+        <rect class="ai" x="728" y="176" width="210" height="100" rx="6"/>
+        <text class="t" x="742" y="200">8 · Guarded append</text>
+        <text class="s" x="742" y="220">admission under the lock,</text><text class="s" x="742" y="236">receipt, daily cap</text>
+        <text class="m ta" x="742" y="261">200, one response</text>
+
+        <line class="ln" x1="230" y1="74" x2="254" y2="74" marker-end="url(#ah)"/>
+        <line class="ln" x1="466" y1="74" x2="490" y2="74" marker-end="url(#ah)"/>
+        <line class="ln" x1="702" y1="74" x2="726" y2="74" marker-end="url(#ah)"/>
+        <path class="ln" d="M833 124 V150 H125 V174" marker-end="url(#ah)"/>
+        <line class="ln" x1="230" y1="226" x2="254" y2="226" marker-end="url(#ah)"/>
+        <line class="ln" x1="466" y1="226" x2="490" y2="226" marker-end="url(#ah)"/>
+        <line class="ln-a" x1="702" y1="226" x2="725" y2="226" marker-end="url(#ah-a)"/>
+      </svg>
+    </div>
+    <figcaption><b>A failed behavior check looks exactly like an acceptance.</b> It is answered <code>200 {"status":"received"}</code> and stores no response, receipt or fact, because a different refusal would tell the sender which check to defeat. A filled decoy therefore wins over invalid answers, and a foreign origin wins over a filled decoy. A caller over a rate limit gets the same refusal whether or not the instrument exists.</figcaption>
+  </figure>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Form token problem</th><th>Answer</th><th>What the page does</th></tr></thead>
+      <tbody>
+        <tr><td>Missing, with plain posts off</td><td><code>400 form_token_required</code></td><td rowspan="3" style="border-bottom:0">Reads the form again. The HTML route returns the current form with a new token.</td></tr>
+        <tr><td>Wrong signature, another instrument, or older than the maximum age</td><td><code>409 form_expired</code></td></tr>
+        <tr><td>For a revision that is no longer current</td><td><code>409 form_changed</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>Each form read issues a token: an HMAC-SHA256 signature over the instrument, the revision, the time of issue and a random 16-byte nonce. The nonce is the submission's request key, so one token admits one response. No third-party challenge service is called. A visitor gets no cookie and no account, and no client address is stored or logged.</p>
+  </div>
+
+  <div class="cols">
+    <div class="card"><h4>The daily cap</h4><p>Rate limits live in each process's memory. The bound that holds across replicas and restarts is a cap per instrument and UTC day, 1,000 by default, counted in PostgreSQL inside the guarded append. A full cap answers <code>429</code> with <code>Retry-After</code> until midnight UTC. The acceptance that fills it saves an <code>instrument.intake_limit_reached</code> fact in the same transaction.</p></div>
+    <div class="card"><h4>The intake report</h4><p>The public process counts every request by instrument, UTC hour and outcome: reads, drops, refusals by kind and replays. It stores them every ten seconds. The owner reads up to 31 days at <code>/instruments/{instrumentId}/intake</code>. Acceptances are written with the response, so a restart can lose refusal counts but never an acceptance.</p></div>
+    <div class="card"><h4>Two ways onto a page</h4><p>Frame the served form from an allowed origin, or post the owner's own static form when the owner turns plain posts on. A plain post gives up the single-use token, the minimum fill time and proof of work. Its key is <code>mondo_key</code>, or a digest of its answers and the hour. A static copy of an older revision is refused with <code>409</code>.</p></div>
+  </div>
+<pre><span class="c"># the owner, as a person, turns public access on</span>
+PUT /instruments/{instrumentId}/public-access
+
+<span class="c"># the landing page frames the served form</span>
+&lt;iframe src="https://forms.example.com/f/instrument_01…/form" title="Sign up" width="100%" height="640"&gt;&lt;/iframe&gt;
+
+<span class="c"># or a page's own script reads and submits JSON; a retry with the same token and answers creates nothing more</span>
+GET  /f/{instrumentId}
+POST /f/{instrumentId}
+     {"revision":1,"token":"…","answers":[{"question":"question_01…","answer":{"kind":"boolean","value":true}}]}</pre>
+</section>
+
+<!-- ====================================================== FACTS -->
+<section id="facts" aria-labelledby="fact-h">
+  <div class="eyebrow"><span class="k">知</span>Facts</div>
+  <h2 id="fact-h">References out, never answers</h2>
+  <div class="prose">
+    <p>Mondo publishes a fact when a revision is published, an instrument is opened or closed, an invitation is issued, revoked or expires, a response is submitted or withdrawn, and a public instrument reaches its daily cap. A fact carries references and no answer. A consumer that needs an answer reads it through an authorized query, under its own authority.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 960 240" role="img" aria-label="The guarded append saves the private event, the exact public body and an outbox reference in one transaction. The body goes to mondo.fact_deliveries and the reference to Keiro's outbox. mondo-worker resolves the bytes from the live delivery row and posts them to the webhook receiver with Mondo-Event-Id and Mondo-Signature headers. A Kikan binding that publishes facts to Kawa and Shikigami is planned.">
+        <rect class="ai" x="20" y="62" width="200" height="116" rx="6"/>
+        <text class="t" x="36" y="86">Guarded append</text>
+        <text class="s" x="36" y="108">the private event</text>
+        <text class="s" x="36" y="126">+ the exact public body</text>
+        <text class="s" x="36" y="144">+ an outbox reference</text>
+        <text class="s" x="36" y="162">+ the command receipt</text>
+
+        <rect class="fill" x="290" y="34" width="220" height="60" rx="6"/>
+        <text class="t" x="306" y="58">mondo.fact_deliveries</text><text class="s" x="306" y="78">body as signed · delivery_… id</text>
+        <rect class="fill" x="290" y="146" width="220" height="60" rx="6"/>
+        <text class="t" x="306" y="170">Keiro outbox</text><text class="s" x="306" y="190">opaque reference · retries</text>
+        <path class="ln" d="M220 100 H255 V64 H288" marker-end="url(#ah)"/>
+        <path class="ln" d="M220 140 H255 V176 H288" marker-end="url(#ah)"/>
+
+        <rect class="box" x="570" y="70" width="170" height="100" rx="6"/>
+        <text class="t" x="586" y="98">mondo-worker</text>
+        <text class="s" x="586" y="118">bytes from the live row,</text>
+        <text class="s" x="586" y="135">same bytes on a retry</text>
+        <path class="ln" d="M510 64 H540 V100 H568" marker-end="url(#ah)"/>
+        <path class="ln" d="M510 176 H540 V140 H568" marker-end="url(#ah)"/>
+
+        <rect class="box" x="800" y="40" width="150" height="76" rx="6"/>
+        <text class="t" x="814" y="62">Webhook receiver</text>
+        <text class="m" x="814" y="82">Mondo-Event-Id</text>
+        <text class="m" x="814" y="100">Mondo-Signature</text>
+        <line class="ln" x1="740" y1="95" x2="798" y2="95" marker-end="url(#ah)"/>
+        <text class="lbl" x="769" y="88" text-anchor="middle">POST</text>
+
+        <rect class="pend" x="800" y="130" width="150" height="66" rx="6"/>
+        <text class="t" x="814" y="154">Kikan binding</text>
+        <text class="s" x="814" y="173">Kawa · Shikigami</text>
+        <line class="ln-o" x1="740" y1="150" x2="797" y2="150" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="769" y="143" text-anchor="middle">events</text>
+      </svg>
+    </div>
+    <figcaption><b>The body that is signed is the body that was committed.</b> The signature is <code>sha256=</code> and the hex HMAC-SHA256 of the exact request body. A retry sends the same bytes and the same <code>Mondo-Event-Id</code>, so a receiver deduplicates by that identifier. The delivery identifier is separate from the private event identifier. Projection replay rebuilds state without enqueuing a delivery, and a retried command publishes no second fact.</figcaption>
+  </figure>
+  <div class="events" aria-label="mondo.v1 fact types">
+    <code>revision.published</code><code>instrument.opened</code><code>instrument.closed</code><code>invitation.issued</code><code>invitation.revoked</code><code>invitation.expired</code><code>response.submitted</code><code>response.withdrawn</code><code>instrument.intake_limit_reached</code>
+  </div>
+  <div class="prose">
+    <p>A fact about a response names its respondent only under the attributed policy. The fact for a visitor's submission names the instrument as its source and no person as its actor. Facts for voluntary instruments drop the fields that would let a reader work out who did not answer. A discard publishes no fact, and withholds any fact not yet delivered for the discarded response.</p>
+  </div>
+</section>
+
+<!-- ====================================================== REMOVAL -->
+<section id="removal" aria-labelledby="rem-h">
+  <div class="eyebrow"><span class="k">消</span>Removal</div>
+  <h2 id="rem-h">Suppress at once, then delete and verify</h2>
+  <div class="prose">
+    <p>An append-only log does not forget on its own. A response past its retention period, a withdrawn response, an erased person's responses and discarded spam must be removed, not hidden. Three rules make that possible: each response is its own stream, a response is removed by a hard delete of that stream, and removal is a procedure that can be resumed. It is not a fourth aggregate, because there is no separate request to adjudicate.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 960 330" role="img" aria-label="Four causes start a removal: retention, withdrawal by the respondent, erasure by the operator, and discard by the owner or operator. One transaction writes an audit row, a worklist of target streams and suppresses reads and receipt replays. mondo-worker then waits for subscriptions, drops derived rows, hard deletes each stream with the removal role, verifies that every stream is absent and completes the audit. What remains is an audit row without identifiers, a spent invitation reservation and a spent visitor key.">
+        <rect class="box" x="20" y="20" width="200" height="48" rx="6"/>
+        <text class="t" x="36" y="41">Retention</text><text class="s" x="36" y="58">a timer or the worker's scan</text>
+        <rect class="box" x="20" y="80" width="200" height="48" rx="6"/>
+        <text class="t" x="36" y="101">Withdrawal</text><text class="s" x="36" y="118">the respondent</text>
+        <rect class="box" x="20" y="140" width="200" height="48" rx="6"/>
+        <text class="t" x="36" y="161">Erasure</text><text class="s" x="36" y="178">the operator</text>
+        <rect class="box" x="20" y="200" width="200" height="48" rx="6"/>
+        <text class="t" x="36" y="221">Discard</text><text class="s" x="36" y="238">the owner as a person</text>
+
+        <rect class="ai" x="290" y="54" width="220" height="160" rx="6"/>
+        <text class="t" x="306" y="80">One transaction</text>
+        <text class="s" x="306" y="104">audit row: cause and authority</text>
+        <text class="s" x="306" y="124">worklist of target streams</text>
+        <text class="s" x="306" y="144">suppress reads and</text>
+        <text class="s" x="306" y="162">receipt replays</text>
+        <text class="s" x="306" y="186">withdrawal also appends</text>
+        <text class="s" x="306" y="204">the response's own event</text>
+
+        <path class="ln" d="M220 44 H255 V104 H288" marker-end="url(#ah)"/>
+        <path class="ln" d="M220 104 H288" marker-end="url(#ah)"/>
+        <path class="ln" d="M220 164 H288" marker-end="url(#ah)"/>
+        <path class="ln" d="M220 224 H255 V164 H288" marker-end="url(#ah)"/>
+
+        <rect class="box" x="580" y="20" width="360" height="228" rx="6"/>
+        <text class="t" x="596" y="44">mondo-worker</text><text class="s" x="700" y="44">with the removal role</text>
+        <text class="mi" x="596" y="74">1</text><text class="s" x="616" y="74">wait for the affected subscriptions to pass</text>
+        <text class="s" x="616" y="91">their recorded positions</text>
+        <text class="mi" x="596" y="117">2</text><text class="s" x="616" y="117">drop every row derived from the response</text>
+        <text class="mi" x="596" y="143">3</text><text class="s" x="616" y="143">Kiroku hardDeleteStream, 100 targets a step</text>
+        <text class="mi" x="596" y="169">4</text><text class="s" x="616" y="169">verify that every target stream is absent</text>
+        <text class="mi" x="596" y="195">5</text><text class="s" x="616" y="195">complete the audit and clear the temporary</text>
+        <text class="s" x="616" y="212">subject and stream identifiers</text>
+        <text class="s" x="596" y="236">resumes from the worklist after a restart</text>
+        <line class="ln-a" x1="510" y1="134" x2="577" y2="134" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="544" y="127" text-anchor="middle">worklist</text>
+
+        <rect class="fill" x="290" y="276" width="650" height="40" rx="6"/>
+        <text class="s" x="306" y="301">what remains: cause, requesting role, times and a verified count · a spent reservation or visitor key</text>
+        <line class="ln" x1="760" y1="248" x2="760" y2="273" marker-end="url(#ah)"/>
+      </svg>
+    </div>
+    <figcaption><b>Suppression is immediate because it changes live authority.</b> Every read and every receipt replay consults that authority, so the response is unavailable from the commit onward, even with workers paused. Projection replay and redelivery are fenced by the worklist and by whether the source event still exists, so a rebuild writes nothing back. The recovery test held a Kiroku history lease, rebuilt every projection group, resumed after an interrupted hard delete and then scanned all three schemas for the fixture data.</figcaption>
+  </figure>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Cause</th><th>Authorized by</th><th>Targets</th><th>Fact</th></tr></thead>
+      <tbody>
+        <tr><td><code>retention</code></td><td>The instrument's retention period</td><td>A response past its due time: from opening while unfinished, then from submission or expiry</td><td>None</td></tr>
+        <tr><td><code>withdrawal</code></td><td>The respondent</td><td>Their own unfinished or submitted response</td><td>One answer-free <code>response.withdrawn</code>, with up to 60 seconds to deliver</td></tr>
+        <tr><td><code>erasure</code></td><td>The operator</td><td>A subject's invitations, responses and receipts, one link holder by invitation, or one visitor response</td><td>None. Ends any pending withdrawal delivery</td></tr>
+        <tr><td><code>discard</code></td><td>The owner as a person, or the operator</td><td>One visitor response, or every visitor response submitted in a window, up to 10,000</td><td>None. Withholds an undelivered submission fact</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="cols">
+    <div class="card"><h4>A spent reservation</h4><p>When only the response is removed, its invitation keeps its key as evidence that it cannot be used again. The reservation holds no response identifier, outcome, time or reason. Erasing the invitation removes that key too. Erasure preserves the instruments a person owned or drafted.</p></div>
+    <div class="card"><h4>A spent visitor key</h4><p>A visitor has no reservation, so suppression turns the recoverable receipt into a spent key in the same transaction. It keeps the instrument scope, a keyed lookup digest and the original expiry, and nothing else. A retry with a discarded token conflicts and creates nothing.</p></div>
+    <div class="card"><h4>Discarding spam</h4><p>The owner previews a window of submission times, then states the count the preview returned. A different count is <code>409 discard_count_changed</code>. An agent is refused, an invited response cannot be discarded, and a discard does not free room under the day's cap.</p></div>
+  </div>
+  <div class="prose"><p>Kiroku refuses a hard delete while a history-retention lease is active, for example during a projection replay. The job then reports <code>waiting_on_lease</code> and finishes later. An operator polls a removal by its identifier until it reports <code>complete</code>. Removal covers the active database. Backups, write-ahead logs and data already delivered follow the operator's and the receiver's retention.</p></div>
+</section>
+
+<!-- ====================================================== MODES -->
+<section id="modes" aria-labelledby="modes-h">
+  <div class="eyebrow"><span class="k">連</span>Standalone and Kikan</div>
+  <h2 id="modes-h">Mondo runs alone. A binding joins it to Kikan.</h2>
+  <div class="prose">
+    <p>Mondo is an independent project. Every touchpoint with another service is a port the core owns and validates by shape, and a binding outside the core supplies the concrete service. The six packages import no Kikan service or client, and a check over every Cabal component and the resolved production closure enforces it. Alone, a deployment is Mondo and its database.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 1000 540" role="img" aria-label="Mondo in the center. Solid edges exist in the standalone service: authors and respondents with API tokens or invitation links, visitors through mondo-public, an operator, and a webhook receiver. Dashed ochre edges are the planned Kikan binding and library: Kikan-En for authorization, Shikumi for decision programs, Shomei and Meibo for identity and audience, Madoguchi and Hiroba for member surfaces, Kizashi for delivery, Kawa and Shikigami for facts, Rei, Keiei and Jinmyaku as consumers of results, Kansoku for counts, and Nagare for the public endpoint's domain.">
+        <!-- core -->
+        <rect class="ai" x="390" y="196" width="220" height="140" rx="10"/>
+        <text class="tl ta" x="500" y="226" text-anchor="middle">Mondo</text>
+        <text class="s" x="500" y="250" text-anchor="middle">instruments · revisions</text>
+        <text class="s" x="500" y="268" text-anchor="middle">invitations · responses</text>
+        <text class="s" x="500" y="286" text-anchor="middle">results · facts · removal</text>
+        <text class="s" x="500" y="304" text-anchor="middle">the public endpoint</text>
+
+        <!-- top -->
+        <rect class="pend" x="300" y="40" width="180" height="56" rx="6"/>
+        <text class="t" x="316" y="64">Kikan-En</text><text class="s" x="316" y="83">who may read results</text>
+        <rect class="pend" x="520" y="40" width="180" height="56" rx="6"/>
+        <text class="t" x="536" y="64">Shikumi</text><text class="s" x="536" y="83">decision programs, a library</text>
+        <line class="ln-o" x1="420" y1="196" x2="420" y2="99" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="412" y="152" text-anchor="end">authorization</text>
+        <line class="ln-o" x1="580" y1="196" x2="580" y2="99" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="588" y="152">next question</text>
+
+        <!-- left -->
+        <rect class="box" x="40" y="196" width="210" height="56" rx="6"/>
+        <text class="t" x="56" y="220">Author or respondent</text><text class="s" x="56" y="239">API token or invitation link</text>
+        <line class="ln" x1="250" y1="224" x2="388" y2="224" marker-end="url(#ah)"/>
+        <text class="lbl" x="319" y="217" text-anchor="middle">bearer · Mondo-Link</text>
+        <rect class="box" x="40" y="266" width="210" height="56" rx="6"/>
+        <text class="t" x="56" y="290">Visitor</text><text class="s" x="56" y="309">public instrument, no identity</text>
+        <line class="ln" x1="250" y1="294" x2="388" y2="294" marker-end="url(#ah)"/>
+        <text class="lbl" x="319" y="287" text-anchor="middle">mondo-public</text>
+        <rect class="pend" x="40" y="360" width="210" height="56" rx="6"/>
+        <text class="t" x="56" y="384">Shomei · Meibo</text><text class="s" x="56" y="403">identities, principals, teams</text>
+        <path class="ln-o" d="M250 388 H430 V339" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="340" y="381" text-anchor="middle">authentication · audience</text>
+        <rect class="pend" x="40" y="430" width="210" height="56" rx="6"/>
+        <text class="t" x="56" y="454">Madoguchi · Hiroba</text><text class="s" x="56" y="473">member surfaces, a builder</text>
+        <path class="ln-o" d="M250 458 H480 V339" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="365" y="451" text-anchor="middle">surfaces</text>
+
+        <!-- operator -->
+        <rect class="box" x="540" y="402" width="180" height="56" rx="6"/>
+        <text class="t" x="556" y="426">Operator</text><text class="s" x="556" y="445">tokens, roles, erasure</text>
+        <line class="ln" x1="570" y1="402" x2="570" y2="339" marker-end="url(#ah)"/>
+        <text class="lbl" x="578" y="376">configures</text>
+
+        <!-- right -->
+        <rect class="box" x="760" y="112" width="200" height="48" rx="6"/>
+        <text class="t" x="776" y="132">Webhook receiver</text><text class="s" x="776" y="150">mondo.v1 facts, signed</text>
+        <rect class="pend" x="760" y="176" width="200" height="48" rx="6"/>
+        <text class="t" x="776" y="196">Kizashi</text><text class="s" x="776" y="214">invitation signals, reminders</text>
+        <rect class="pend" x="760" y="240" width="200" height="48" rx="6"/>
+        <text class="t" x="776" y="260">Kawa · Shikigami</text><text class="s" x="776" y="278">activity · run triggers</text>
+        <rect class="pend" x="760" y="304" width="200" height="48" rx="6"/>
+        <text class="t" x="776" y="324">Rei · Keiei · Jinmyaku</text><text class="s" x="776" y="342">carry results onward</text>
+        <rect class="pend" x="760" y="368" width="200" height="48" rx="6"/>
+        <text class="t" x="776" y="388">Kansoku</text><text class="s" x="776" y="406">views, starts, submissions</text>
+
+        <path class="ln" d="M610 216 H680 V136 H757" marker-end="url(#ah)"/>
+        <text class="lbl" x="720" y="129" text-anchor="middle">POST</text>
+        <path class="ln-o" d="M610 240 H700 V200 H757" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="730" y="193" text-anchor="middle">delivery</text>
+        <path class="ln-o" d="M610 264 H757" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="720" y="257" text-anchor="middle">facts</text>
+        <path class="ln-o" d="M610 288 H700 V328 H757" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="730" y="321" text-anchor="middle">queries</text>
+        <path class="ln-o" d="M610 312 H680 V392 H757" marker-end="url(#ah-o)"/>
+        <text class="lbl-o" x="720" y="385" text-anchor="middle">counts</text>
+
+        <!-- nagare -->
+        <rect class="pend" x="20" y="496" width="960" height="34" rx="6"/>
+        <text class="t" x="40" y="518">Nagare</text>
+        <text class="s" x="110" y="518">the public endpoint's domain and network isolation, in a Kikan deployment</text>
+      </svg>
+    </div>
+    <figcaption><b>Solid edges exist today; dashed ochre edges are the planned binding.</b> Kikan has not yet accepted the boundary, and no binding package exists. Where results go next is not a port: carrying a retrospective into Rei, offering a finding to Keiei and recording an interaction in Jinmyaku are done by consumers of Mondo's facts and queries. Shikumi is a library, so linking it adds no dependency on a running service.</figcaption>
+  </figure>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Port</th><th>The core owns</th><th>Alone</th><th>With the Kikan binding</th></tr></thead>
+      <tbody>
+        <tr><td>Authentication</td><td>An authenticated marker and an opaque subject reference</td><td>Operator-provisioned API tokens</td><td><code>mori://shinzui/shomei</code> identities and <code>mori://shinzui/meibo</code> principals</td></tr>
+        <tr><td>Audience</td><td>A list of subjects</td><td>Supplied by the caller</td><td>Teams resolved from <code>mori://shinzui/meibo</code></td></tr>
+        <tr><td>Authorization</td><td>Ownership of an instrument</td><td>The same</td><td>Relations in <code>mori://shinzui/kikan-en</code></td></tr>
+        <tr><td>Delivery</td><td>An invitation and its link</td><td>The caller sends the link</td><td>A <code>mori://shinzui/kizashi</code> signal, resolved on submission</td></tr>
+        <tr><td>Facts</td><td>Events that carry references</td><td>A signed webhook</td><td>Consumed by <code>mori://shinzui/kawa</code>; triggers in <code>mori://shinzui/shikigami</code></td></tr>
+        <tr><td>References</td><td>A generic scheme and reference pair</td><td>Mondo's own identifiers</td><td>Kikan's shared vocabulary</td></tr>
+        <tr><td>Erasure</td><td>A command that removes one person's responses</td><td>Called by the operator</td><td>Driven by the owner of the person</td></tr>
+        <tr><td>Surfaces</td><td>The response form and the public endpoint</td><td>The same</td><td><code>mori://shinzui/madoguchi</code> and <code>mori://shinzui/hiroba</code> for members</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h4>Standalone <span class="pill ship">built</span></h4>
+      <ul>
+        <li>One deployment per organization. Streams, tables and routes carry no tenant key.</li>
+        <li>People and agents call the API with operator-provisioned tokens. An agent may act for a named person.</li>
+        <li>The owner of an instrument drafts, publishes, asks and reads. The caller delivers invitation links.</li>
+        <li>Link holders and visitors answer with no account.</li>
+        <li>Facts go to one signed webhook. The operator erases on request.</li>
+      </ul>
+    </div>
+    <div class="card pend">
+      <h4>Kikan-bound <span class="pill pend">planned</span></h4>
+      <ul>
+        <li>Inviting a team resolves its members from the directory at that moment.</li>
+        <li>Each respondent receives one signal and one reminder, and submitting resolves the signal.</li>
+        <li>Closing an instrument publishes one fact, and a declared agent matched to it reads the responses under its starter's authority.</li>
+        <li>An erasure request arrives from the owner of the person and is handled once.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================== RUNTIME -->
+<section id="runtime" aria-labelledby="rt-h">
+  <div class="eyebrow"><span class="k">基盤</span>The Keiro runtime</div>
+  <h2 id="rt-h">Aggregates declared in a DSL, checked against the runtime</h2>
+  <div class="prose">
+    <p>Mondo is built on <code>mori://shinzui/keiro</code>, an event-sourcing framework and workflow engine, over the <code>mori://shinzui/kiroku</code> event store in PostgreSQL. Keiro is a library, not a running service and not a Kikan binding. The three aggregates, the read side and the public fact contract are declared in <code>domain/mondo/*.keiro</code>. The generator writes the transducers, codecs and test harnesses, and Mondo fills in the holes: guards, persistence and read models.</p>
+  </div>
+  <figure>
+    <div class="plate narrow">
+      <svg class="dg" viewBox="0 0 960 140" role="img" aria-label="The domain files in domain/mondo are checked and scaffolded by keiro-dsl 0.28 into generated modules, which hand-written holes complete.">
+        <rect class="box" x="20" y="30" width="210" height="80" rx="6"/>
+        <text class="mi" x="36" y="56">domain/mondo/*.keiro</text>
+        <text class="s" x="36" y="76">Language 6: three aggregates,</text><text class="s" x="36" y="93">read side, fact contract</text>
+        <rect class="box" x="260" y="30" width="210" height="80" rx="6"/>
+        <text class="t" x="276" y="56">keiro-dsl 0.28</text>
+        <text class="s" x="276" y="76">check, scaffold and diff,</text><text class="s" x="276" y="93">installed from Hackage</text>
+        <rect class="ai" x="500" y="30" width="210" height="80" rx="6"/>
+        <text class="t" x="516" y="56">Generated modules</text>
+        <text class="s" x="516" y="76">transducers, codecs, harnesses,</text><text class="s" x="516" y="93">contract, projection catalog</text>
+        <rect class="box" x="740" y="30" width="200" height="80" rx="6"/>
+        <text class="t" x="756" y="56">Hand-written holes</text>
+        <text class="s" x="756" y="76">guards, persistence,</text><text class="s" x="756" y="93">read models</text>
+        <line class="ln" x1="230" y1="70" x2="258" y2="70" marker-end="url(#ah)"/>
+        <line class="ln-a" x1="470" y1="70" x2="497" y2="70" marker-end="url(#ah-a)"/>
+        <line class="ln" x1="710" y1="70" x2="738" y2="70" marker-end="url(#ah)"/>
+      </svg>
+    </div>
+    <figcaption><b>The lifecycle diagrams in the repository are generated from the same source.</b> <code>just keiro-check</code>, <code>keiro-conformance</code> and <code>keiro-diff</code> keep the generated code, a conformance ledger and golden payloads in step with the DSL, and a replay audit flags any change that would alter a stored event.</figcaption>
+  </figure>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Mondo needs</th><th>The runtime supplies</th></tr></thead>
+      <tbody>
+        <tr><td>A command applied once, against the current state</td><td>The transactional command cycle, <code>mori://shinzui/keiro/okf/capabilities/concepts/CAP-3</code></td></tr>
+        <tr><td>A fact recorded with the change that caused it, delivered with retries</td><td>The transactional outbox, <code>mori://shinzui/keiro/okf/capabilities/concepts/CAP-9</code></td></tr>
+        <tr><td>Deadlines, expiry and retention periods</td><td>Durable timers, <code>mori://shinzui/keiro/okf/capabilities/concepts/CAP-7</code></td></tr>
+        <tr><td>Progress and counts for each question</td><td>Registered read models, <code>mori://shinzui/keiro/okf/capabilities/concepts/CAP-5</code></td></tr>
+        <tr><td>Removing a response from an append-only log</td><td>Kiroku's stream hard delete and history leases, <code>mori://shinzui/kiroku/okf/capabilities/concepts/CAP-8</code> and <code>CAP-21</code></td></tr>
+        <tr class="planned"><td>An erasure request from another service, handled once</td><td>The idempotent inbox, <code>mori://shinzui/keiro/okf/capabilities/concepts/CAP-10</code>, for the Kikan binding</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="cols">
+    <div class="card"><h4>A pinned cohort</h4><p>GHC 9.12.4 against one Hackage snapshot, with exact versions in <code>cabal.project</code>: Keiro and its DSL 0.28.0.0, <code>kiroku-store</code> 0.13.0.2, Keiki 0.9.1.0, Effectful 2.7, <code>pg-migrate</code> 1.2.0.0 and <code>shibuya-core</code> 0.13.0.1. Every runtime dependency is a published release, so a fresh clone resolves. Changing the cohort needs a superseding decision record.</p></div>
+    <div class="card"><h4>Evidence</h4><p><code>just check</code> runs the workspace tests and the HTTP acceptance suites in Hurl on an isolated PostgreSQL cluster. Suites cover authoring, invitations, responses, results, removal, public access, intake and the form. A browser check drives Chrome for Testing through embedding, blocked framing, proof of work and static posts.</p></div>
+    <div class="card"><h4>Friction, recorded</h4><p>Ten places where the runtime or its tooling resisted are kept as a friction log beside the plans, each with its workaround, from <code>mori://shinzui/mondo/okf/friction-log/concepts/FRIC-1</code> onward.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== OPERATIONS -->
+<section id="deploy" aria-labelledby="dep-h">
+  <div class="eyebrow"><span class="k">運用</span>Operations</div>
+  <h2 id="dep-h">Least privilege by database role</h2>
+  <div class="prose">
+    <p>The migrator runs as the database owner. The owner then applies one grant script per login role, again after every upgrade. The runtime role can select and insert revisions but not change them. Hard deletion belongs to a role only the worker holds. The public role can append a visitor's response and read no answer.</p>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Executable</th><th>Listens</th><th>Database role</th><th>Secrets it needs</th></tr></thead>
+      <tbody>
+        <tr><td><code>mondo-migrate</code></td><td>nothing</td><td>The owner</td><td>None</td></tr>
+        <tr><td><code>mondo-server</code></td><td class="n">8080</td><td>Runtime, from <code>runtime-grants.sql</code></td><td>The token directory, the receipt fingerprint key, the visitor lookup key</td></tr>
+        <tr><td><code>mondo-worker</code></td><td>nothing</td><td>Runtime, plus removal from <code>removal-grants.sql</code></td><td>The same keys, the webhook URL and its signing key</td></tr>
+        <tr><td><code>mondo-public</code></td><td class="n">8081</td><td>Public, from <code>public-grants.sql</code></td><td>The receipt fingerprint key, the visitor lookup key, the form token key. No API token, removal login or webhook secret</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="cols">
+    <div class="card"><h4>Upgrading</h4><p>Stop the server and the worker, apply the migrations, then run <code>mondo-server adopt-projections</code> with the migration role. Adoption reconciles the projection catalog and rebuilds derived views when required. Reapply the grant scripts and start the server before the public process, which only verifies the catalog.</p></div>
+    <div class="card"><h4>Rotating secrets</h4><p>Previous receipt fingerprint keys and previous form token keys stay configured until their windows pass. The visitor lookup key stays unchanged through the receipt window. A form token's maximum age must be shorter than the receipt window, or the public process will not start. API tokens rotate by restarting the server with an updated directory.</p></div>
+    <div class="card"><h4>Behind a proxy</h4><p>Set <code>MONDO_PUBLIC_TRUSTED_PROXIES</code>. With it empty, the proxy is the only client the public process sees and every visitor shares one rate budget. TLS termination and protection against a network-level flood belong to the operator's reverse proxy.</p></div>
+  </div>
+  <div class="prose"><p>Responses hold personal data, so errors and logs never contain an answer. Traces export over OTLP when an endpoint is set. The public process ignores incoming trace context and stores no client address.</p></div>
+  <h3>Defaults an operator can change</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>MONDO_RECEIPT_HOURS</code></td><td class="n">24</td><td>How long an accepted command's receipt answers a retry</td></tr>
+        <tr><td><code>MONDO_QUERY_WAIT_MS</code></td><td class="n">1,000</td><td>The longest a read waits for its view after an append</td></tr>
+        <tr><td><code>MONDO_LINK_DEFAULT_DAYS</code>, <code>MONDO_LINK_MAXIMUM_DAYS</code></td><td class="n">30, 180</td><td>Link lifetime without an invitation deadline, and its ceiling</td></tr>
+        <tr><td><code>MONDO_WEBHOOK_WAIT_MS</code></td><td class="n">3,000</td><td>The longest one webhook attempt may take</td></tr>
+        <tr><td><code>MONDO_LIMIT_PUBLIC_DAILY_CAP</code>, <code>…_MAXIMUM</code></td><td class="n">1,000, 100,000</td><td>Visitor responses per instrument and UTC day, and the most an owner may set</td></tr>
+        <tr><td><code>MONDO_LIMIT_DISCARD_RESPONSES</code></td><td class="n">10,000</td><td>Visitor responses one discard may remove</td></tr>
+        <tr><td><code>MONDO_PUBLIC_RATE_CLIENT_SUBMISSIONS_PER_MINUTE</code></td><td class="n">6</td><td>Submissions one client may send in a minute</td></tr>
+        <tr><td><code>MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND</code></td><td class="n">20</td><td>Submissions one process accepts in a second from all clients</td></tr>
+        <tr><td><code>MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS</code>, <code>…_MAXIMUM_SECONDS</code></td><td class="n">2, 7,200</td><td>The shortest fill time, and a token's maximum age</td></tr>
+        <tr><td><code>MONDO_PUBLIC_PROOF_OF_WORK_BITS</code></td><td class="n">16</td><td>The work a form asks for when the owner turns proof of work on</td></tr>
+        <tr><td><code>MONDO_PUBLIC_INTAKE_COUNT_DAYS</code></td><td class="n">90</td><td>Whole UTC days of intake counts the worker keeps</td></tr>
+      </tbody>
+    </table>
+  </div>
+<pre><span class="c"># a development environment: PostgreSQL and migrations, then the two runtime processes</span>
+nix develop
+process-compose up
+cabal run mondo-worker
+cabal run mondo-server            <span class="c"># binds 8080</span>
+
+nix develop -c just check         <span class="c"># workspace checks and the HTTP acceptance suites</span>
+nix develop -c just http-conformance</pre>
+</section>
+
+<!-- ====================================================== STATUS -->
+<section id="status" aria-labelledby="st-h">
+  <div class="eyebrow"><span class="k">目録</span>Status</div>
+  <h2 id="st-h">Two initiatives built, one review before exposure</h2>
+  <div class="prose"><p>The repository began on 2026-12-15. Its lifecycle is experimental. Both MasterPlans have every child plan complete: the invited spine, and public instruments behind an abuse-resistant endpoint. The public endpoint stays local until a reviewer who did not write it walks the abuse cases against the running processes.</p></div>
+
+  <h3>The invited spine</h3>
+  <div class="caps">
+    <div class="cap"><div class="id"><span>plan 1</span><span class="pill ship">complete</span></div><h4>Bootstrap the repository on the Keiro six-package seed</h4></div>
+    <div class="cap"><div class="id"><span>plan 2</span><span class="pill ship">complete</span></div><h4>Runtime walking skeleton with one instrument command end to end</h4></div>
+    <div class="cap"><div class="id"><span>plan 3</span><span class="pill ship">complete</span></div><h4>Instruments, questions and immutable revisions</h4></div>
+    <div class="cap"><div class="id"><span>plan 4</span><span class="pill ship">complete</span></div><h4>Invitations and links to a fixed audience</h4></div>
+    <div class="cap"><div class="id"><span>plan 5</span><span class="pill ship">complete</span></div><h4>Responses along condition paths</h4></div>
+    <div class="cap"><div class="id"><span>plan 6</span><span class="pill ship">complete</span></div><h4>Results and progress under the identity policy</h4></div>
+    <div class="cap"><div class="id"><span>plan 7</span><span class="pill ship">complete</span></div><h4>Removal by retention, withdrawal and erasure</h4></div>
+  </div>
+  <h3>Public instruments</h3>
+  <div class="caps">
+    <div class="cap"><div class="id"><span>plan 8</span><span class="pill ship">complete</span></div><h4>One visitor submission as one response on a public instrument</h4></div>
+    <div class="cap"><div class="id"><span>plan 9</span><span class="pill ship">complete</span></div><h4>The isolated public endpoint with a JSON form read and submission</h4></div>
+    <div class="cap"><div class="id"><span>plan 10</span><span class="pill ship">complete</span></div><h4>Bounded intake with limits and a built-in automation check</h4></div>
+    <div class="cap"><div class="id"><span>plan 11</span><span class="pill ship">complete</span></div><h4>The embeddable HTML form and plain form posts</h4></div>
+    <div class="cap"><div class="id"><span>plan 12</span><span class="pill ship">complete</span></div><h4>Discard visitor responses singly and in bulk</h4></div>
+  </div>
+
+  <h3>Before the public endpoint is exposed</h3>
+  <ul class="waits">
+    <li><b>Boundary review</b><span>A walk of the abuse cases against the running processes by someone who did not write the endpoint, and a security review of its changes. Findings are fixed or recorded as accepted risks. <code>mondo-public</code> is deployed nowhere before this.</span></li>
+    <li><b>Provisional answers</b><span>The public boundary's rules were built as provisional and await the owner's approval: only a person marks an instrument public, an answer to a skipped question is dropped, a failed behavior check is answered as accepted, and one service ships as two deployables.</span></li>
+    <li><b>Provisional defaults</b><span>Rate limits, token ages, proof of work and the daily cap are configurable, and their defaults stand until the first public instrument runs.</span></li>
+  </ul>
+
+  <h3>Acceptance scenarios</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>#</th><th>Scenario</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td class="n">1</td><td>A response submitted against revision 1 reads back with revision 1's wording after revision 2 is published</td><td><span class="pill ship">holds</span></td></tr>
+        <tr><td class="n">2</td><td>Resume on another device; an answer outside its domain is refused with the question named; submitting twice changes nothing</td><td><span class="pill ship">holds</span></td></tr>
+        <tr><td class="n">3</td><td>With only PostgreSQL running, a browser with no session submits a public instrument; no cookie, no read, one refusal over the limit, a replay recorded once</td><td><span class="pill ship">holds</span></td></tr>
+        <tr><td class="n">4</td><td>A link opens only its own response, expires and can be revoked; unknown and revoked links get the same answer</td><td><span class="pill ship">holds</span></td></tr>
+        <tr><td class="n">5</td><td>A respondent who scores 9 or 10 is not asked the low-score follow-up; no model call is made</td><td><span class="pill ship">holds</span></td></tr>
+        <tr class="planned"><td class="n">6</td><td>A free-text answer leads to the authored follow-up through a decision program with a default path and a stored evaluation</td><td><span class="pill pend">planned</span></td></tr>
+        <tr class="planned"><td class="n">7</td><td>Under the confidential policy the owner sees that nine of eleven submitted and cannot read which answers belong to whom</td><td><span class="pill pend">planned</span></td></tr>
+        <tr><td class="n">8</td><td>A response past its retention period is removed; erasing a person removes their responses, and no replay brings them back</td><td><span class="pill ship">holds</span></td></tr>
+        <tr><td class="n">9</td><td>The core builds and its tests pass with no Kikan package among its dependencies</td><td><span class="pill ship">holds</span></td></tr>
+        <tr class="planned"><td class="n">10</td><td>Inviting a team of eleven and three agents records fourteen invitations resolved from the directory, each with one signal and one reminder</td><td><span class="pill pend">needs the binding</span></td></tr>
+        <tr class="planned"><td class="n">11</td><td>Closing an instrument publishes one answer-free fact, and a declared agent reads the responses under its starter's authority</td><td><span class="pill pend">needs the binding</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Specified, not built yet</h3>
+  <ul class="waits">
+    <li><b>Confidential and anonymous policies</b><span>Storing answers with no readable link to the respondent on a log that keeps order and time. No confidential instrument is built before this is settled.</span></li>
+    <li><b>Decision programs</b><span>Model-chosen paths over free text on <code>mori://shinzui/shikumi</code>, with an evaluation over labelled examples before publication. Who supplies the examples is open.</span></li>
+    <li><b>The Kikan binding</b><span>The eight ports above. Kikan describes the composed behavior in <code>mori://shinzui/kikan/okf/use-cases/concepts/UC-51</code> to <code>UC-55</code>.</span></li>
+    <li><b>Erasure from Kikan</b><code>mori://shinzui/kikan/okf/improvement-requests/concepts/IR-21</code></li>
+    <li><b>A canonical reference scheme</b><span>For an instrument, a revision and a response. Mondo introduces no private scheme, and one in Kikan's shared vocabulary needs Kikan's approval.</span></li>
+    <li><b>Also open</b><span>Whether a submitted response can be amended before the deadline, delivery of facts to a topic, continuous integration, and whether Mondo is published openly.</span></li>
+  </ul>
+  <div class="prose"><p>The need, the services that do not cover it and the decision to build Mondo as an independent project are recorded in <code>mori://shinzui/kikan/okf/research/concepts/RES-8</code>.</p></div>
+
+  <h3>What Mondo does not own</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Concern</th><th>Owner</th></tr></thead>
+      <tbody>
+        <tr><td>Authentication of people and agents</td><td><code>mori://shinzui/shomei</code></td></tr>
+        <tr><td>Principals, and the teams an audience is resolved from</td><td><code>mori://shinzui/meibo</code></td></tr>
+        <tr><td>Authorization decisions and the relationship schema</td><td><code>mori://shinzui/en</code>, <code>mori://shinzui/kikan-en</code></td></tr>
+        <tr><td>Delivery of invitations, reminders and escalation</td><td><code>mori://shinzui/kizashi</code></td></tr>
+        <tr><td>A conversation in which answers are collected or results discussed</td><td><code>mori://shinzui/danwa</code></td></tr>
+        <tr><td>Decision types and how an answer is derived from evidence</td><td><code>mori://shinzui/shikumi</code></td></tr>
+        <tr><td>Runs that analyze responses</td><td><code>mori://shinzui/shikigami</code></td></tr>
+        <tr><td>The outside person and the touchpoint</td><td><code>mori://shinzui/jinmyaku</code></td></tr>
+        <tr><td>Retrospective results as reflections, and appraisal of reported evidence</td><td><code>mori://shinzui/rei</code>, <code>mori://shinzui/keiei</code></td></tr>
+        <tr><td>Counts of views, starts and submissions, and activity history</td><td><code>mori://shinzui/kansoku</code>, <code>mori://shinzui/kawa</code></td></tr>
+        <tr><td>Member surfaces, including a visual builder</td><td><code>mori://shinzui/madoguchi</code>, <code>mori://shinzui/hiroba</code></td></tr>
+        <tr><td>The public endpoint's domain and network isolation</td><td><code>mori://shinzui/nagare</code></td></tr>
+        <tr><td>Page building, site hosting, file uploads, payments, signatures, scoring, translation and analysis of responses</td><td>Later or separate work, outside Mondo</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  Source: <code>mori://shinzui/mondo/docs/initial-spec</code>, <code>mori://shinzui/mondo/docs/readme</code>, decision records <code>mori://shinzui/mondo/okf/adrs/concepts/ADR-1</code> to <code>ADR-26</code>, MasterPlans 1 and 2 and ExecPlans 1 to 12 under <code>mori://shinzui/mondo/masterplans</code> and <code>mori://shinzui/mondo/plans</code>, and the two OpenAPI documents, as of 2026-12-16. Hosts and identifiers in the diagrams are illustrative.
+</footer>
+
+</div>
+</body>
+</html>
