@@ -25,6 +25,7 @@ dimensions:
   - test-coverage
 produced:
   - "mori://shinzui/mondo/plans/14-close-the-boundary-review-findings-before-first-exposure"
+  - "mori://shinzui/mondo/okf/adr/concepts/ADR-28"
 context: "A fresh Claude Code session that had not written the code, on the same model as the author. The whole public endpoint (the mondo-public executable and the http-edge and public-endpoint libraries of mondo-server, its grants and migrations) was introduced in c0bf9f6..5574157 and examined in full; the visitor discard routes of mondo-server were examined only as abuse-table row 12. Scope was the abuse table of mori://shinzui/mondo/masterplans/2-serve-landing-pages-public-instruments-behind-an-abuse-resistant-endpoint plus a /security-review-style code review of c0bf9f6..5574157. HEAD moved from 1e91992 to 5574157 during the review; rows 1-11, 13 and 14 were attacked on 1e91992's binaries, whose code 5574157 does not touch, and row 12 and the drop oracle were repeated on 5574157. The slash command could not run without an origin remote, so an independent agent ran the same review."
 ---
 

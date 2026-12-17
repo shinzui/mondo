@@ -65,7 +65,10 @@ data DropReason = DropTooFast | DropDecoy | DropWork
 data Verdict
   = Pass !VisitorKey
   | DeriveAfterValidation
-  | Drop !DropReason
+  | -- | Answered as accepted. The key is the one the submission would have
+    -- been recorded under, when it has one, so that a retry under it can be
+    -- answered the same way.
+    Drop !DropReason !(Maybe VisitorKey)
   | Refuse !ProblemCode
   deriving stock (Eq, Show)
 
@@ -92,10 +95,11 @@ checkSubmission settings now form presented = case presented.token of
       | payload.instrument /= form.instrument = Refuse FormExpired
       | payload.issuedAt - clockSkew > millis || age > milliseconds settings.maximumSeconds = Refuse FormExpired
       | payload.revision /= form.revision || presented.revision /= payload.revision = Refuse FormChanged
-      | age < milliseconds settings.minimumSeconds = Drop DropTooFast
-      | otherwise = behavioral (Just raw) (Pass (VisitorKey TokenNonce (nonceText payload)))
+      | age < milliseconds settings.minimumSeconds = Drop DropTooFast (Just key)
+      | otherwise = behavioral (Just raw) (Pass key)
       where
         age = millis - payload.issuedAt
+        key = VisitorKey TokenNonce (nonceText payload)
     millis = epochMilliseconds now
     milliseconds :: Int -> Int64
     milliseconds = (* 1000) . fromIntegral
@@ -107,9 +111,13 @@ checkSubmission settings now form presented = case presented.token of
     -- Steps 5 and 6: the decoy, then the proof of work, which only a
     -- token-bearing submission can carry.
     behavioral raw passing
-      | maybe False (not . Text.null) presented.decoy = Drop DropDecoy
-      | form.access.proofOfWork, not (maybe False (\token -> maybe False (validWork settings.workBits token) presented.work) raw) = Drop DropWork
+      | maybe False (not . Text.null) presented.decoy = Drop DropDecoy key
+      | form.access.proofOfWork, not (maybe False (\token -> maybe False (validWork settings.workBits token) presented.work) raw) = Drop DropWork key
       | otherwise = passing
+      where
+        key = case passing of
+          Pass visitor -> Just visitor
+          _ -> Nothing
     -- Step 7 for a tokenless post.
     tokenlessKey = case presented.explicitKey of
       Just key

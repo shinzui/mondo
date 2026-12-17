@@ -4,6 +4,8 @@ module Mondo.Public.Boot (runPublic) where
 
 import Control.Concurrent.Async (withAsync)
 import Control.Monad (forM_)
+import Data.String (fromString)
+import Data.Text qualified as Text
 import Database.PostgreSQL.Migrate (MigrationPlan)
 import Mondo.App.Config (AppConfig (..), withVerifiedAppConfig)
 import Mondo.Http.Listener (serveWith)
@@ -22,7 +24,7 @@ runPublic plan = do
     withVerifiedAppConfig plan settings.app $ \config -> do
       counters <- newCounters config.meter
       withAsync (runFlusher config counters) $ \_ ->
-        serveWith listener config settings.port (mkPublicApp counters config settings)
+        serveWith (listener . maybe id (Warp.setHost . fromString . Text.unpack) settings.host) config settings.port (mkPublicApp counters config settings)
   where
     -- An idle connection is closed after 15 seconds, the request line and
     -- headers together may not exceed 8 KiB, and no Server header names

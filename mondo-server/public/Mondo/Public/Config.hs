@@ -19,6 +19,9 @@ import Settei
 data PublicSettings = PublicSettings
   { app :: !Settings,
     port :: !Int,
+    -- | The interface to listen on, such as the proxy's network. Every
+    -- interface when unset.
+    host :: !(Maybe Text),
     -- | Bytes the process buffers of one request body.
     requestBytes :: !Int,
     -- | Answer entries one submission may carry.
@@ -89,6 +92,7 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
     environment =
       environmentKeys
         <> [ ("MONDO_PUBLIC_HTTP_PORT", "public.port"),
+             ("MONDO_PUBLIC_HTTP_HOST", "public.host"),
              ("MONDO_PUBLIC_REQUEST_BYTES", "public.request-bytes"),
              ("MONDO_PUBLIC_FIELD_LIMIT", "public.fields"),
              ("MONDO_PUBLIC_TRUSTED_PROXIES", "public.trusted-proxies"),
@@ -109,6 +113,7 @@ publicSettingsConfig =
   PublicSettings
     <$> settingsConfig
     <*> setting "public.port" "Public HTTP bind port" 8081
+    <*> optional (publicSetting (keyOf "public.host") "Interface the public listener binds, such as 10.0.0.5; every interface when unset" textDecoder)
     <*> setting "public.request-bytes" "Bytes in a public request body" 65536
     <*> setting "public.fields" "Answer entries in a public submission" 200
     <*> withDefault

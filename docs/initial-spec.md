@@ -353,14 +353,18 @@ The endpoint is settled as a separate process
 ([ADR-22](adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)). It
 reads the form and accepts a JSON submission. An unknown, malformed, draft, closed or
 withdrawn form is one refusal on every method. A browser's origin must be one the owner
-allowed. The size and field limits are checked before any lookup.
+allowed. The size and field limits are checked before any lookup. Its database role may
+write only a new response stream with its one visitor event, and read only open
+instruments
+([ADR-28](adr/28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md)).
 
 The limits and the automation check are settled. Each process limits submissions and reads
-per client and submissions in total, in memory and before any lookup; a client is named by
-`X-Forwarded-For` only behind a configured proxy. Each form read issues a signed,
-single-use token, and a submission that fills the hidden decoy field, comes sooner than the
-minimum fill time or lacks a required proof of work is answered as accepted and stores
-nothing. A token that is missing, expired or for an old revision is refused so the page can
+per client, per IPv6 /48 and submissions in total, in memory and before any lookup; a
+client is named by `X-Forwarded-For`, read from the right, only behind a configured proxy.
+Each form read issues a signed, single-use token, and a submission that fills the hidden
+decoy field, comes sooner than the minimum fill time or lacks a required proof of work is
+answered as accepted and stores nothing; a retry of its token is answered as a retry of an
+acceptance would be. A token that is missing, expired or for an old revision is refused so the page can
 read the form again. No third-party service is called
 ([ADR-23](adr/23-check-public-submissions-for-automation-without-a-third-party.md)). Each
 public instrument accepts at most its daily cap of responses in a UTC day, counted in

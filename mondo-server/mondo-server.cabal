@@ -175,6 +175,7 @@ library public-endpoint
     Mondo.Public.ClientKey
     Mondo.Public.Config
     Mondo.Public.Counters
+    Mondo.Public.DropMemory
     Mondo.Public.FormBody
     Mondo.Public.FormToken
     Mondo.Public.Handler

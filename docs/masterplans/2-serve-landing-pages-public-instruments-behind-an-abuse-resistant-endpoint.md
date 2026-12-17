@@ -313,6 +313,7 @@ Points.
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Complete |
 | 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Complete |
 | 6 | Let an agent acting for the owner discard visitor responses | docs/plans/13-let-an-agent-acting-for-the-owner-discard-visitor-responses.md | EP-5 | None | Complete |
+| 7 | Close the boundary review findings before first exposure | docs/plans/14-close-the-boundary-review-findings-before-first-exposure.md | EP-6 | None | Complete |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
 Hard Deps and Soft Deps reference other rows by their # prefix (e.g., EP-1, EP-3).
@@ -546,7 +547,13 @@ and EP-5, [discarding](../plans/12-discard-visitor-responses-singly-and-in-bulk.
 [agent discards](../plans/13-let-an-agent-acting-for-the-owner-discard-visitor-responses.md),
 was added on 2026-12-17 and is complete. Every child is complete. The endpoint remains
 local until the boundary review passes. Both halves of the drill pass in conformance.
-Only the boundary review gate remains open.
+Only the boundary review gate remains open. The first review,
+[REV-1](../reviews/1-boundary-review-of-the-public-endpoint-before-first-exposure.md),
+requested changes. EP-7,
+[closing its findings](../plans/14-close-the-boundary-review-findings-before-first-exposure.md),
+is complete: each finding is fixed, or accepted in
+[ADR-28](../adr/28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md).
+A second review by a different model decides the gate.
 
 Four gates span the initiative.
 
@@ -832,6 +839,14 @@ Other constraints verified against MP-1 follow.
   limit, and the audit records the role `owner-agent` and no identity. EP-6 builds it.
   Rationale: The owner's decision. A triage agent should be able to clear a flood. The
   previewed count still guards a window. ADR-17 keeps audits free of identities.
+  Date: 2026-12-17
+
+- Decision: REV-1's findings are closed by EP-7, added after EP-6, rather than by reopening
+  EP-2, EP-3 and EP-4. Accepted risks are named in ADR-28. The boundary review gate is
+  decided by a second review by another model.
+  Rationale: The findings cut across three completed children, so one plan can fix them
+  together and be checked against REV-1 as a whole. The first review ran on the author's
+  model, so a different model checks the fixes.
   Date: 2026-12-17
 
 - Decision: Abuse control is implemented before the HTML form, and the retention timer for

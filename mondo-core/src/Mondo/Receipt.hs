@@ -63,12 +63,12 @@ parseVisitorKey raw = case parseRequestKey raw of
   _ -> Nothing
 
 data VisitorKeySource = TokenNonce | ExplicitKey | DerivedKey
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | Where a visitor's key came from and its material. The material is never
 -- stored: only a keyed digest of it is.
 data VisitorKey = VisitorKey !VisitorKeySource !Text
-  deriving stock (Eq)
+  deriving stock (Eq, Ord)
 
 instance Show VisitorKey where
   show (VisitorKey source _) = "VisitorKey " <> show source <> " <redacted>"

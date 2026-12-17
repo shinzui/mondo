@@ -8,7 +8,7 @@ date: 2026-12-17
 generated:
   by: claude-code/claude-opus-5-5
   at: 2026-12-17T02:21:37Z
-timestamp: 2026-12-17T02:21:37Z
+timestamp: 2026-12-17T18:58:00Z
 originatingPlan: docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md
 ---
 
@@ -71,6 +71,20 @@ answer: the body limit, the rate limit, a form that is not served, the
 origin, the token, the behavioral checks, and then the answers. A filled
 decoy therefore wins over invalid answers, and a foreign origin wins over a
 filled decoy.
+
+## Amendment
+
+On 2026-12-17 the first boundary review
+([REV-1](../reviews/1-boundary-review-of-the-public-endpoint-before-first-exposure.md))
+showed that a drop could be told from an acceptance. Invalid answers
+answered `200` when the decoy was filled and `422` otherwise, and a retry of
+a dropped token with other answers did not answer `409`. The answers are now
+checked before the behavioral verdict takes effect: a drop with invalid
+answers is `422 answer_invalid`, as an acceptance would be. The process
+remembers each dropped token with its answers' fingerprint, so a retry
+answers as an acceptance's retry would
+([ADR-28](28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md)).
+A foreign origin still wins over everything after the rate limit.
 
 ## Consequences
 

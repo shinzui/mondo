@@ -319,7 +319,6 @@ beginRemoval job request claim = case request of
 
 -- | Who may discard: the operator, the instrument's owner, or an agent
 -- acting for the owner. The audit records which role, never who.
--- An agent acting for the owner may not.
 discardAuthority :: Caller -> SubjectRef -> Maybe DiscardAuthority
 discardAuthority caller owner
   | authorizeOperator caller == Permit = Just ByOperator

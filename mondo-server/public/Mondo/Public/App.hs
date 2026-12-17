@@ -11,6 +11,7 @@ import Mondo.Http.Problem (bodyLimit, errorFormatters, formatRejections)
 import Mondo.Http.RequestLog (TraceContext (..), observeRequests)
 import Mondo.Public.Config (PublicSettings (..))
 import Mondo.Public.Counters (Counters, countRequests, newOutcomeKey)
+import Mondo.Public.DropMemory (newDropMemory)
 import Mondo.Public.Handler (PublicRuntime (..), publicServer)
 import Mondo.Public.Headers (newGrantKey, publicHeaders)
 import Mondo.Public.Pages (formPages)
@@ -31,6 +32,7 @@ mkPublicAppWith :: Limiter -> Counters -> AppConfig -> PublicSettings -> ProbeCh
 mkPublicAppWith limiter counters config settings liveCheck readyCheck = do
   grants <- newGrantKey
   outcomes <- newOutcomeKey
+  drops <- newDropMemory 100000 monotonicSeconds
   let shared = config.settings
       runtime =
         PublicRuntime
@@ -39,7 +41,8 @@ mkPublicAppWith limiter counters config settings liveCheck readyCheck = do
             keys = makeReceiptKeyring (revealSecret shared.receiptKey) (map revealSecret shared.previousReceiptKeys),
             window = fromIntegral shared.receiptHours * 3600,
             grants,
-            outcomes
+            outcomes,
+            drops
           }
   pure
     ( observeRequests IgnoreCallerTrace publicRoute config.tracer

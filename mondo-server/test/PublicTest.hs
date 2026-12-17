@@ -14,6 +14,7 @@ import Data.ByteString qualified as Bytes
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.CaseInsensitive (CI)
+import Data.Char (toUpper)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
@@ -40,7 +41,7 @@ import Mondo.Public.App qualified as Public
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, validWork)
 import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.Config (PublicSettings (..))
-import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey)
+import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey, reportFound)
 import Mondo.Public.FormBody (renderFormPairs)
 import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
 import Mondo.Public.RateLimit (Limiter, RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
@@ -53,7 +54,7 @@ import Mondo.Subject (Caller (..), SubjectKind (..), parseSubjectRef)
 import Network.HTTP.Types (Method, methodGet, methodOptions, methodPost, methodPut, status200, statusCode)
 import Network.HTTP.Types.Header (HeaderName, hContentType)
 import Network.Socket (SockAddr (..), tupleToHostAddress, tupleToHostAddress6)
-import Network.Wai (Application, RequestBodyLength (..), defaultRequest, remoteHost, requestBodyLength, requestHeaders, requestMethod, responseLBS)
+import Network.Wai (Application, RequestBodyLength (..), defaultRequest, remoteHost, requestBodyLength, requestHeaders, requestMethod, responseLBS, vault)
 import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, srequest)
 import ResponseHttpFixture (fixtureSubject, sendJson, withFixtureApp)
 import Servant.Health.Check (boolCheck)
@@ -86,7 +87,7 @@ main =
       let healthy = boolCheck "all" (pure True)
           -- No minimum fill time, so the functional checks need not wait;
           -- the automation checks build their own applications.
-          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin}
+          public = PublicSettings {app = settings, port = 0, host = Nothing, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin}
       -- The functional checks send many requests from one peer; the rate
       -- checks below use their own limiter and clock.
       unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
@@ -171,6 +172,9 @@ verifySubmission config app caller instrument path = do
   expectStatus 200 first
   unless (decode first.simpleBody == Just (object ["status" .= ("received" :: Text)])) (fail "The submission did not answer received.")
   unless (header "Access-Control-Allow-Origin" first == Just allowed) (fail "The submission did not name the allowed origin.")
+  -- The grant names the allowed origin, not the request's spelling of it.
+  shouted <- send app methodGet path [("Origin", Char8.map toUpper allowed <> ":443")] Nothing
+  unless (header "Access-Control-Allow-Origin" shouted == Just allowed) (fail ("The grant echoed the request's spelling: " <> show (header "Access-Control-Allow-Origin" shouted)))
   replay <- post "public-submission-0099" [("Origin", allowed)] body
   unless (replay.simpleStatus == first.simpleStatus && replay.simpleBody == first.simpleBody) (fail "A replay answered differently.")
   conflict <- post "" [] (withToken token (submissionBody 1 [(q1, boolean False), (q2, text "ada@example.com")]))
@@ -335,6 +339,13 @@ verifyAutomation config owner caller public unlimited instrument path = do
   decoy <- post app path (withDecoy (withToken decoyToken answers))
   expectReceived decoy
   unless (decoy.simpleBody == tooFast.simpleBody) (fail "Two drops answered differently.")
+  -- A dropped token is answered from memory as an accepted one would be:
+  -- the same answers again as received, other answers as a key conflict.
+  -- Answers that do not validate are refused before anything is dropped.
+  post app path (withToken decoyToken answers) >>= expectReceived
+  post app path (withToken decoyToken (submissionBody 1 [(q1, boolean False), (q2, text "dave@example.com")])) >>= expectProblem 409 "request_key_conflict"
+  invalidDecoy <- formToken app path
+  post app path (withDecoy (withToken invalidDecoy (submissionBody 1 [(q1, boolean True), (q2, text "not an address")]))) >>= expectProblem 422 "answer_invalid"
   after <- visitors
   unless (after == before) (fail ("A dropped submission was stored: " <> show (before, after)))
   -- A token of another form, an old token and a future token have expired.
@@ -358,8 +369,12 @@ verifyAutomation config owner caller public unlimited instrument path = do
       passes = \case
         Pass _ -> True
         _ -> False
-  unless (verdict 1999 == Drop DropTooFast && passes (verdict 2000)) (fail "The minimum fill time was not exact.")
-  unless (verdict (-5000) == Drop DropTooFast && verdict (-5001) == Refuse FormExpired) (fail "A future token was not bounded.")
+      -- A drop keeps the token's key, so a retry can be answered alike.
+      droppedAs reason = \case
+        Drop found (Just _) -> found == reason
+        _ -> False
+  unless (droppedAs DropTooFast (verdict 1999) && passes (verdict 2000)) (fail "The minimum fill time was not exact.")
+  unless (droppedAs DropTooFast (verdict (-5000)) && verdict (-5001) == Refuse FormExpired) (fail "A future token was not bounded.")
   unless (passes (verdict 7200000) && verdict 7200001 == Refuse FormExpired) (fail "The maximum age was not exact.")
   unless (checkSubmission (automationWith 2 [] tokenKey) (at' 3000) current (presentedAt 2) == Refuse FormChanged) (fail "A revision unlike the token's was not form_changed.")
   otherForm <- openInstrument config owner caller "Second public form"
@@ -541,6 +556,12 @@ verifyCounterBounds config = do
   forM_ [1 .. 1001] $ \index -> send counting methodGet ("/f/" <> Text.encodeUtf8 (identifier index)) [] Nothing
   held <- bufferedInstruments counters
   unless (held == 1000) (fail ("The counters held " <> show held <> " instruments."))
+  -- A form the handler found has a budget of its own, so invented
+  -- identifiers counted before any lookup cannot displace its counts.
+  let found request reply = reportFound key (vault request) >> reply (responseLBS status200 [] "")
+  forM_ [1 .. 10 :: Int] $ \_ -> send (countRequests counters key found) methodGet ("/f/" <> Text.encodeUtf8 (identifier 5000)) [] Nothing
+  kept <- bufferedInstruments counters
+  unless (kept == 1001) (fail ("A found form was displaced by invented identifiers: " <> show kept))
 
 -- | Accepted totals follow the disclosure policy, and no breakdown reveals a
 -- suppressed count.
@@ -736,6 +757,11 @@ verifyServedPosts url config owner caller public unlimited app = do
   decoyToken <- pageToken app path
   post (("website", "https://spam.example") : answers decoyToken valid) >>= expectConfirmation
   (`expectCount` "2") =<< responses
+  -- The dropped token again: its answers are confirmed, other answers meet
+  -- the conflict page, and nothing is stored.
+  post (answers decoyToken valid) >>= expectConfirmation
+  post (answers decoyToken [(questionIdText q1, "no"), (questionIdText qn, "4")]) >>= expectStatus 409
+  (`expectCount` "2") =<< responses
   -- A forged or expired token: the form again with a new token, the values
   -- and the notice; sending it again is accepted.
   expired <- post (answers (Text.dropEnd 2 decoyToken <> "zz") [(questionIdText q1, "yes"), (questionIdText qn, "7")])
@@ -764,6 +790,13 @@ verifyServedPosts url config owner caller public unlimited app = do
   redirected <- formPost app (path <> "?next=https://evil.example") [("Origin", self)] (answers successToken [(questionIdText q1, "yes"), (questionIdText qn, "9")])
   expectStatus 303 redirected
   unless (header "Location" redirected == Just "https://www.example.com/thanks") (fail ("The redirect is not the owner's page: " <> show redirected.simpleHeaders))
+  -- A success URL that spells its origin another way, accepted when it was
+  -- set, is read the same way when it is used.
+  setAccess owner instrument "public-access-served-success-port" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "successUrl" .= ("https://WWW.example.com:443/thanks" :: Text)])
+  spelledToken <- pageToken app path
+  spelled <- formPost app path [("Origin", self)] (answers spelledToken [(questionIdText q1, "yes"), (questionIdText qn, "8")])
+  expectStatus 303 spelled
+  unless (header "Location" spelled == Just "https://WWW.example.com:443/thanks") (fail ("A success URL with its default port was not used: " <> show spelled.simpleHeaders))
   -- A new revision: the old page gets the new consent and no old values.
   saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing] "Revised consent 2c9e."))
   unless (saved == AcceptedDraft 2) (fail ("The second draft failed: " <> show saved))
@@ -778,7 +811,7 @@ verifyServedPosts url config owner caller public unlimited app = do
     (fail ("The changed form is not as specified: " <> show changed.simpleBody))
   resent <- formPost app path [("Origin", self)] [("mondo_token", newToken), ("mondo_revision", "2"), (questionIdText q1, "no")]
   expectStatus 303 resent
-  (`expectCount` "5") =<< responses
+  (`expectCount` "6") =<< responses
   -- A full daily cap is the rate page with the delay until midnight.
   capped <- openInstrument config owner caller "Capped served form"
   setAccess owner capped "public-access-served-cap" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "dailyCap" .= (1 :: Int)])
@@ -1011,7 +1044,11 @@ verifyLimiterUnits = do
   unless (clientKey noTrustedProxies direct (forwarded "198.51.100.7") == v4 192 0 2 50) (fail "An untrusted peer chose its key through X-Forwarded-For.")
   unless (clientKey proxies proxy (forwarded "198.51.100.7, 10.1.2.3") == v4 198 51 100 7) (fail "The rightmost untrusted hop was not the client.")
   unless (clientKey proxies proxy (forwarded "10.1.2.3") == v4 127 0 0 1) (fail "A header naming only proxies did not fall back to the peer.")
-  unless (clientKey proxies proxy (forwarded "not-an-address") == v4 127 0 0 1) (fail "A malformed header did not fall back to the peer.")
+  -- The hop the trusted proxy wrote is the client, whatever the client wrote
+  -- to its left, and a hop the proxy could not name is never the proxy.
+  unless (clientKey proxies proxy (forwarded "unknown, 192.0.2.5") == v4 192 0 2 5) (fail "An unparsable hop on the left changed the client.")
+  unless (clientKey proxies proxy (forwarded "not-an-address") == ClientUnknown) (fail "An unparsable client hop was keyed as the proxy.")
+  unless (clientKey proxies proxy (forwarded "192.0.2.5, unknown, 10.1.2.3") == ClientUnknown) (fail "An unparsable hop right of the client was passed over.")
   unless (clientKey proxies proxy [] == v4 127 0 0 1) (fail "A missing header did not fall back to the peer.")
   unless (clientKey proxies proxy (forwarded "[2001:db8::1]:443, 198.51.100.9:8080") == v4 198 51 100 9) (fail "A hop with a port was not read.")
   unless (clientKey proxies proxy [("Forwarded", "for=198.51.100.7"), ("X-Real-IP", "198.51.100.7")] == v4 127 0 0 1) (fail "Forwarded or X-Real-IP was believed.")
@@ -1026,6 +1063,14 @@ verifyLimiterUnits = do
   unless (tracked <= 100000) (fail ("The limiter tracked " <> show tracked <> " clients."))
   newcomers <- traverse (\index -> takeRequest bounded (ClientV4 (fromIntegral (300000 + index))) SubmitRequest) [1 .. 7 :: Int]
   unless (length [() | Right () <- newcomers] == 6) (fail ("New clients did not share one overflow bucket: " <> show newcomers))
+  -- The /64s of one /48 share their network's allowance of four clients,
+  -- and another /48 keeps its own.
+  networks <- newLimiter defaultRates (pure 0)
+  let slash64 site index = ClientV6 (0x20010db800000000 + site * 0x10000 + index)
+  site <- traverse (\index -> takeRequest networks (slash64 1 index) ReadRequest) [0 .. 255]
+  unless (length [() | Right () <- site] == 240) (fail ("One /48 took more than four clients' reads: " <> show (length [() | Right () <- site])))
+  neighbour <- takeRequest networks (slash64 2 0) ReadRequest
+  unless (neighbour == Right ()) (fail "Another /48 was refused with the first.")
   -- The process-wide submission limit applies across clients.
   everyone <- newLimiter defaultRates (pure 0)
   outcomes <- traverse (\index -> takeRequest everyone (ClientV4 (fromIntegral index)) SubmitRequest) [1 .. 21 :: Int]

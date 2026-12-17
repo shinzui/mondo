@@ -94,6 +94,7 @@ main =
 
     withAppConfig plan settings $ \config -> do
       (instrument, form) <- publicInstrument config
+      privateInstrument config
       seedInvitedResponse config instrument
       registrationBefore <- registrationSnapshot url
 
@@ -122,6 +123,7 @@ main =
       unless (registrationBefore == registrationAfter) (fail "Starting the public process changed the registered catalog.")
 
       verifyDenials url publicUrl
+      verifyConfinement url publicUrl
       verifyRefusedStartup plan url publicSettings
 
 settingsFor :: Text -> IO Settings
@@ -159,6 +161,21 @@ publicInstrument config = do
   _ <- run (ConfigurePublicAccess access)
   form <- readPublicForm config instrument >>= either (fail . show) pure
   pure (instrument, form)
+
+-- | A published instrument that is not public: the role must not see it.
+privateInstrument :: AppConfig -> IO ()
+privateInstrument config = do
+  owner <- maybe (fail "Invalid fixture owner.") pure (parseSubjectRef "person:public-role-owner")
+  title <- maybe (fail "Invalid fixture title.") pure (parseInstrumentTitle "Private role fixture")
+  now <- getCurrentTime
+  let caller = Caller owner Person Nothing False
+  created <- prepareCreate caller title Attributed now >>= either (fail . Text.unpack) pure
+  status <- applyCreateInstrument config created (pure (Right ()))
+  unless (status == Created) (fail "Creation failed.")
+  let run request = runAuthoring config caller created.instrumentId request (\_ _ -> pure (Right ())) >>= either (fail . show) pure
+  _ <- run (SaveDraft (Definition [Question q1 "Private prompt" (FreeText 200) True Nothing] "Private consent."))
+  _ <- run (PublishDraft 1 0)
+  pure ()
 
 -- | An unrelated invited response whose answer must stay unreadable.
 seedInvitedResponse :: AppConfig -> InstrumentId -> IO ()
@@ -219,6 +236,46 @@ verifyDenials owner public = do
         fail ("The public role may change intake counts: " <> Text.unpack statement)
   (counted, admissions, countErrors) <- sql public "SELECT coalesce(sum(count), 0) FROM mondo.public_intake_counts WHERE outcome = 'accepted'"
   unless (counted == ExitSuccess && trim admissions == "1") (fail ("The visitor's admission was not counted: " <> admissions <> countErrors))
+
+-- | What REV-1 found the role could change beyond one submission: each
+-- write is refused or reaches no row, and only public instruments are
+-- visible.
+verifyConfinement :: Text -> Text -> IO ()
+verifyConfinement owner public = do
+  forM_
+    [ ("UPDATE kiroku.streams SET deleted_at = now()", "permission denied"),
+      ("UPDATE kiroku.streams SET stream_version = stream_version + 2 WHERE stream_id = 0", "advance $all by one"),
+      ("INSERT INTO kiroku.streams (stream_name) VALUES ('instrument-forged')", "row-level security"),
+      ("INSERT INTO kiroku.events (event_type, data) VALUES ('InstrumentClosed', '{}')", "row-level security"),
+      ( "INSERT INTO kiroku.streams (stream_name) VALUES ('response-forged'); "
+          <> "INSERT INTO kiroku.events (event_id, event_type, data) VALUES ('22222222-2222-7222-8222-222222222222', 'VisitorResponseSubmitted', '{}'); "
+          <> "INSERT INTO kiroku.stream_events (event_id, stream_id, stream_version, original_stream_id, original_stream_version) "
+          <> "SELECT '22222222-2222-7222-8222-222222222222', stream_id, stream_version + 1, stream_id, stream_version + 1 FROM kiroku.streams "
+          <> "WHERE category = 'response' AND stream_name <> 'response-forged' ORDER BY stream_id LIMIT 1",
+        "row-level security"
+      ),
+      ("UPDATE keiro.keiro_timers SET fire_at = 'infinity'", "permission denied"),
+      ("UPDATE keiro.keiro_outbox SET status = 'published'", "permission denied")
+    ]
+    $ \(statement, expected) -> do
+      (code, _, refusal) <- sql public statement
+      unless (code /= ExitSuccess && expected `isInfixOf` refusal) $
+        fail ("The public role was not refused: " <> Text.unpack statement <> " -> " <> refusal)
+  forM_
+    [ "WITH changed AS (UPDATE kiroku.streams SET stream_version = stream_version + 1 WHERE stream_id <> 0 RETURNING 1) SELECT count(*) FROM changed",
+      "WITH removed AS (DELETE FROM mondo.command_receipts RETURNING 1) SELECT count(*) FROM removed"
+    ]
+    $ \statement -> do
+      (code, out, errors) <- sql public statement
+      unless (code == ExitSuccess && trim out == "0") $
+        fail ("The public role reached rows it must not: " <> Text.unpack statement <> " -> " <> out <> errors)
+  -- The owner sees both instruments and their revisions; the role sees the
+  -- public one alone.
+  forM_ ["mondo.instrument_state", "mondo.revisions", "mondo.question_domains"] $ \table -> do
+    everything <- scalarAs owner ("SELECT count(DISTINCT instrument_id) FROM " <> table)
+    visible <- scalarAs public ("SELECT count(DISTINCT instrument_id) FROM " <> table)
+    unless (everything == "2" && visible == "1") $
+      fail ("The public role sees instruments that are not public in " <> Text.unpack table <> ": " <> Text.unpack visible <> " of " <> Text.unpack everything)
 
 -- | Missing or mismatched registration, pending migrations and outstanding
 -- response replay each prevent the public process from starting.

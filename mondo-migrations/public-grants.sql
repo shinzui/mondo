@@ -27,10 +27,14 @@ GRANT UPDATE (updated_at) ON keiro.keiro_projection_rebuild_groups TO :"public_r
 GRANT SELECT, UPDATE (updated_at) ON mondo.instrument_state TO :"public_role";
 GRANT SELECT ON mondo.revisions, mondo.question_domains TO :"public_role";
 
--- The event store. An append inserts the stream, its events and their links.
--- Hydrating a new stream still runs the stream read, which names the payload
--- column, so the role may select events but sees none of them.
-GRANT SELECT, INSERT, UPDATE ON kiroku.streams TO :"public_role";
+-- The event store. An append inserts the stream, its events and their links,
+-- and adds the event count to the $all row's version, the only column the
+-- role may change. Hydrating a new stream still runs the stream read, which
+-- names the payload column, so the role may select events but sees none of
+-- them. Row-level security below confines each statement to the new stream.
+REVOKE UPDATE ON kiroku.streams FROM :"public_role";
+GRANT SELECT, INSERT ON kiroku.streams TO :"public_role";
+GRANT UPDATE (stream_version) ON kiroku.streams TO :"public_role";
 GRANT SELECT, INSERT ON kiroku.stream_events, kiroku.events TO :"public_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA kiroku TO :"public_role";
 
@@ -43,7 +47,10 @@ GRANT INSERT ON mondo.fact_deliveries TO :"public_role";
 -- The daily cap reads today's admissions and increments the hour's count.
 GRANT SELECT, INSERT ON mondo.public_intake_counts TO :"public_role";
 GRANT UPDATE (count) ON mondo.public_intake_counts TO :"public_role";
-GRANT SELECT, INSERT, UPDATE ON keiro.keiro_timers, keiro.keiro_outbox TO :"public_role";
+-- The retention timer and the outbox row are inserted with ON CONFLICT DO
+-- NOTHING, so neither is ever updated.
+REVOKE UPDATE ON keiro.keiro_timers, keiro.keiro_outbox FROM :"public_role";
+GRANT SELECT, INSERT ON keiro.keiro_timers, keiro.keiro_outbox TO :"public_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA keiro TO :"public_role";
 
 -- Row-level confinement --------------------------------------------------
@@ -53,6 +60,53 @@ DROP POLICY IF EXISTS mondo_unrestricted ON kiroku.events;
 CREATE POLICY mondo_unrestricted ON kiroku.events USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS mondo_public_hidden ON kiroku.events;
 CREATE POLICY mondo_public_hidden ON kiroku.events AS RESTRICTIVE FOR SELECT TO :"public_role" USING (false);
+-- A visitor submission appends one event of one type.
+DROP POLICY IF EXISTS mondo_public_visitor_events ON kiroku.events;
+CREATE POLICY mondo_public_visitor_events ON kiroku.events AS RESTRICTIVE FOR INSERT TO :"public_role"
+    WITH CHECK (event_type = 'VisitorResponseSubmitted');
+
+-- The role creates response streams and moves only the $all row, and sees
+-- no other stream.
+ALTER TABLE kiroku.streams ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mondo_unrestricted ON kiroku.streams;
+CREATE POLICY mondo_unrestricted ON kiroku.streams USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS mondo_public_response_streams ON kiroku.streams;
+CREATE POLICY mondo_public_response_streams ON kiroku.streams AS RESTRICTIVE FOR SELECT TO :"public_role"
+    USING (stream_id = 0 OR category = 'response');
+DROP POLICY IF EXISTS mondo_public_new_response ON kiroku.streams;
+CREATE POLICY mondo_public_new_response ON kiroku.streams AS RESTRICTIVE FOR INSERT TO :"public_role"
+    WITH CHECK (category = 'response');
+DROP POLICY IF EXISTS mondo_public_all_only ON kiroku.streams;
+CREATE POLICY mondo_public_all_only ON kiroku.streams AS RESTRICTIVE FOR UPDATE TO :"public_role"
+    USING (stream_id = 0) WITH CHECK (stream_id = 0);
+-- One visitor event moves $all by exactly one. The trigger fires for this
+-- role alone, so every other append is untouched.
+CREATE OR REPLACE FUNCTION mondo.refuse_public_all_jump() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'The public role may advance $all by one event';
+END;
+$$;
+DROP TRIGGER IF EXISTS mondo_public_all_by_one ON kiroku.streams;
+CREATE TRIGGER mondo_public_all_by_one BEFORE UPDATE ON kiroku.streams FOR EACH ROW
+    WHEN (current_user = :'public_role' AND NEW.stream_version IS DISTINCT FROM OLD.stream_version + 1)
+    EXECUTE FUNCTION mondo.refuse_public_all_jump();
+
+-- Every link the role inserts belongs to the stream this session created in
+-- the same statement: the sequence's current value is that stream's id, and
+-- its one event is at version 1. A policy cannot look the new stream up,
+-- because a statement's subqueries do not see its own inserts.
+ALTER TABLE kiroku.stream_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mondo_unrestricted ON kiroku.stream_events;
+CREATE POLICY mondo_unrestricted ON kiroku.stream_events USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS mondo_public_own_links ON kiroku.stream_events;
+CREATE POLICY mondo_public_own_links ON kiroku.stream_events AS RESTRICTIVE FOR INSERT TO :"public_role"
+    WITH CHECK (
+        original_stream_id = currval('kiroku.streams_stream_id_seq')
+        AND original_stream_version = 1
+        AND ((stream_id = original_stream_id AND stream_version = 1)
+             OR (stream_id = 0 AND category = 'response'))
+    );
 
 ALTER TABLE mondo.command_receipts ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mondo_unrestricted ON mondo.command_receipts;
@@ -60,6 +114,10 @@ CREATE POLICY mondo_unrestricted ON mondo.command_receipts USING (true) WITH CHE
 DROP POLICY IF EXISTS mondo_public_visitors ON mondo.command_receipts;
 CREATE POLICY mondo_public_visitors ON mondo.command_receipts AS RESTRICTIVE TO :"public_role"
     USING (actor_kind = 'visitor') WITH CHECK (actor_kind = 'visitor');
+-- Only an expired receipt is cleared, so a spent key stays spent.
+DROP POLICY IF EXISTS mondo_public_expired_only ON mondo.command_receipts;
+CREATE POLICY mondo_public_expired_only ON mondo.command_receipts AS RESTRICTIVE FOR DELETE TO :"public_role"
+    USING (expires_at <= statement_timestamp());
 
 ALTER TABLE mondo.response_state ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mondo_unrestricted ON mondo.response_state;
@@ -82,6 +140,25 @@ CREATE POLICY mondo_unrestricted ON mondo.instrument_state USING (true) WITH CHE
 DROP POLICY IF EXISTS mondo_public_lock_only ON mondo.instrument_state;
 CREATE POLICY mondo_public_lock_only ON mondo.instrument_state AS RESTRICTIVE FOR UPDATE TO :"public_role"
     USING (true) WITH CHECK (false);
+-- Only instruments open to visitors are visible, with their published
+-- definitions. Any other instrument is as absent as an unknown one.
+DROP POLICY IF EXISTS mondo_public_open_only ON mondo.instrument_state;
+CREATE POLICY mondo_public_open_only ON mondo.instrument_state AS RESTRICTIVE FOR SELECT TO :"public_role"
+    USING ((public_access ->> 'enabled')::boolean IS TRUE);
+
+ALTER TABLE mondo.revisions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mondo_unrestricted ON mondo.revisions;
+CREATE POLICY mondo_unrestricted ON mondo.revisions USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS mondo_public_open_only ON mondo.revisions;
+CREATE POLICY mondo_public_open_only ON mondo.revisions AS RESTRICTIVE FOR SELECT TO :"public_role"
+    USING (EXISTS (SELECT 1 FROM mondo.instrument_state open WHERE open.instrument_id = revisions.instrument_id));
+
+ALTER TABLE mondo.question_domains ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mondo_unrestricted ON mondo.question_domains;
+CREATE POLICY mondo_unrestricted ON mondo.question_domains USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS mondo_public_open_only ON mondo.question_domains;
+CREATE POLICY mondo_public_open_only ON mondo.question_domains AS RESTRICTIVE FOR SELECT TO :"public_role"
+    USING (EXISTS (SELECT 1 FROM mondo.instrument_state open WHERE open.instrument_id = question_domains.instrument_id));
 
 ALTER TABLE keiro.keiro_projection_rebuild_groups ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mondo_unrestricted ON keiro.keiro_projection_rebuild_groups;

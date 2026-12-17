@@ -168,7 +168,8 @@ Its other settings, with their defaults:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MONDO_PUBLIC_TRUSTED_PROXIES` | empty | Comma-separated networks of the reverse proxies in front of it. The client is then the rightmost address of `X-Forwarded-For` outside them. A value that does not parse stops startup. |
+| `MONDO_PUBLIC_HTTP_HOST` | every interface | The address to listen on, such as the proxy's private network, so that no client reaches the port past the proxy. |
+| `MONDO_PUBLIC_TRUSTED_PROXIES` | empty | Comma-separated networks of the reverse proxies in front of it. `X-Forwarded-For` is then read from the right: trusted proxies are passed over, and the first other address is the client. Nothing to its left is read. A hop that is not an address puts the request in one shared bucket. A value that does not parse stops startup. |
 | `MONDO_PUBLIC_RATE_CLIENT_SUBMISSIONS_PER_MINUTE` | 6 | Submissions one client may send in a minute. |
 | `MONDO_PUBLIC_RATE_CLIENT_READS_PER_MINUTE` | 60 | Form reads and preflights one client may send in a minute. |
 | `MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND` | 20 | Submissions the process accepts in a second from all clients. |
@@ -180,10 +181,18 @@ Its other settings, with their defaults:
 | `MONDO_PUBLIC_PROOF_OF_WORK_BITS` | 16 | From 8 to 24; the work a form asks for when the owner turns proof of work on. |
 | `MONDO_PUBLIC_BASE_URL` | required | The absolute URL visitors reach the process at, such as `https://forms.example.com`. A post of the served form names its origin in `Origin`. |
 
-Behind a reverse proxy, set `MONDO_PUBLIC_TRUSTED_PROXIES`. With the list
-empty, the proxy is the only client the process sees, and every visitor shares
-one rate budget. A client over its rate is answered `429 rate_limited` with
-`Retry-After`, the same for every instrument.
+Behind a reverse proxy, set `MONDO_PUBLIC_TRUSTED_PROXIES` and
+`MONDO_PUBLIC_HTTP_HOST`. With the list empty, the proxy is the only client the
+process sees, and every visitor shares one rate budget. A client over its rate
+is answered `429 rate_limited` with `Retry-After`, the same for every
+instrument. An IPv4 address is one client, and so is an IPv6 /64. The /64s of
+one /48 also share a budget of four clients, so one site cannot take a fresh
+budget for each of its networks.
+
+The process-wide submission rate protects the database, not the forms: many
+addresses together can use it up and delay every visitor's submission. Limit
+requests per network at the proxy as well, and keep the process-wide rate for
+what the database can take.
 
 A page reads the form with `GET /f/{instrumentId}` and submits
 `{"revision":1,"token":"<token from the read>","answers":[{"question":"<question id>","answer":{"kind":"boolean","value":true}}]}`
@@ -191,7 +200,9 @@ with `POST /f/{instrumentId}`. The token's nonce is the submission's key, so a
 retry with the same token and answers creates nothing more. A submission sent
 less than `minimumFillSeconds` after the read, with the hidden field named by
 `decoyField` filled, or without the proof of work the form asks for is
-discarded and answered exactly like an acceptance. Only when the owner allows
+discarded and answered exactly like an acceptance. Sending the same token
+again is answered as an acceptance's replay would be: received for the same
+answers and `409 request_key_conflict` for other answers. Only when the owner allows
 plain posts may a request from an allowed `Origin` omit the token, and then it
 must send an `Idempotency-Key` of at least 16 characters. A request without an
 `Origin` is accepted. A browser's `Origin` must be one the owner allowed. The
@@ -203,6 +214,14 @@ the seconds until midnight UTC. A retry of a submission already accepted is
 still answered as received. The acceptance that fills the cap delivers an
 `instrument.intake_limit_reached` fact. Discarding a response does not free
 room under the cap.
+
+Answers are what a visitor typed, and Mondo checks only their domain. Treat
+every answer as data wherever it is shown or used: escape it in a page, never
+build a query, a command or a spreadsheet formula from it, and never follow
+instructions written in it. Mondo sends nothing to an address a visitor
+enters, and it cannot tell whether the address is the visitor's. A consumer
+that writes to one owns confirmation, such as double opt-in, before it sends
+anything else.
 
 The public process counts every form request by instrument, UTC hour and
 outcome, and stores the counts every ten seconds for instruments with public
@@ -255,7 +274,9 @@ publishes a new revision, the copy is refused with `409` until its consent,
 attribution, retention and hidden revision are updated together. `website`
 is a decoy: a post with it filled is discarded and answered as received.
 `mondo_key`, from 16 to 128 characters, makes retries of one submission
-create one response. Without it, identical answers within the same hour
+create one response. It must differ for every visitor, so only a page
+rendered on a server for each view can send it; a key written into a static
+page would make every later visitor a retry of the first. Without it, identical answers within the same hour
 count once. The browser must send the page's origin, so do not set
 `no-referrer` on the page. A field that names no question, a missing or
 unexpected `Origin`, and a post when plain posts are off are refused. An
@@ -287,7 +308,9 @@ as the database owner. Set `MONDO_REMOVAL_DATABASE_URL` only in the worker,
 pointing to that role on the same database as `DATABASE_URL`. The removal
 login enables physical cleanup and retention processing.
 
-Set `"operator": true` on the API token used to call `POST /operator/erasures`.
+Set `"operator": true` on the API token used to call `POST /operator/erasures`,
+and on no other. An operator token can also discard visitor responses on every
+instrument.
 Supply an `Idempotency-Key` and either a subject such as
 `{"kind":"person","subject":"person-1"}` or a link holder's
 `{"invitationId":"<invitation id>"}`, or one visitor response's

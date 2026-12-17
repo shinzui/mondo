@@ -19,3 +19,4 @@ db/
 .pre-commit-config.yaml
 .bin/
 .artifacts/
+__pycache__/

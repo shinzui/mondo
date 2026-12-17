@@ -119,14 +119,33 @@ HTTP 403
 [Asserts]
 jsonpath "$.code" == "origin_not_allowed"
 
-# A filled decoy field wins over invalid answers, and over the full cap.
+# Invalid answers are refused with a filled decoy field, as they would be
+# without it, so the answer does not tell a sender the decoy was noticed.
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.101.9
 Content-Type: application/json
 {"revision":1,"token":"{{token_decoy}}","website":"https://spam.example","answers":[{"question":"{{visited}}","answer":{"kind":"text","value":"not a boolean"}}]}
+HTTP 422
+[Asserts]
+jsonpath "$.code" == "answer_invalid"
+
+# A filled decoy field wins over the full cap, and its retry with other
+# answers is a key conflict, as an acceptance's would be.
+POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.101.9
+Content-Type: application/json
+{"revision":1,"token":"{{token_decoy}}","website":"https://spam.example","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}}]}
 HTTP 200
 [Asserts]
 body == "{\"status\":\"received\"}"
+
+POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.101.10
+Content-Type: application/json
+{"revision":1,"token":"{{token_decoy}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":false}}]}
+HTTP 409
+[Asserts]
+jsonpath "$.code" == "request_key_conflict"
 
 GET {{base_url}}/instruments/{{instrument}}/progress
 Authorization: Bearer {{owner_token}}

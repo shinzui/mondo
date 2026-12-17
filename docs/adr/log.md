@@ -2,6 +2,12 @@
 
 ## 2026-12-17
 
+* **Update**: Amend ADR-23: answers are checked before a drop takes effect, and a dropped token's retry answers as an acceptance's would.
+
+
+* **Decision**: Record ADR-28: confine the public role per row and accept the boundary review's residual risks.
+
+
 * **Update**: Amend ADR-26: an agent acting for the owner may discard, recorded as owner-agent; retire discard_requires_person.
 
 

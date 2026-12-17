@@ -11,6 +11,7 @@ module Mondo.Instrument.PublicAccess
     Origin,
     parseOrigin,
     originText,
+    successUrlOrigin,
     PublicAccessInput (..),
     PublicAccessProblem (..),
     ValidPublicAccess,
@@ -91,6 +92,14 @@ parseOrigin raw = do
         && Text.all (\c -> isAsciiLower c || isDigit c || c == '-') label
         && Text.head label /= '-'
         && Text.last label /= '-'
+
+-- | The origin of a success URL: its @https@ authority, read the way it is
+-- read when the owner sets it, so that the check at that time and every
+-- later use name the same origin.
+successUrlOrigin :: Text -> Maybe Origin
+successUrlOrigin url = do
+  rest <- Text.stripPrefix "https://" url
+  parseOrigin ("https://" <> Text.takeWhile (`notElem` ("/?#" :: String)) rest)
 
 data PublicAccess = PublicAccess
   { enabled :: !Bool,
@@ -197,15 +206,11 @@ validatePublicAccess limits input =
         ]
     successProblems url
       | Text.length url > maximumSuccessUrlLength || Text.any (\c -> not (isAscii c && isPrint c) || isSpace c) url = ["success_url_invalid"]
-      | otherwise = case Text.stripPrefix "https://" url of
+      | otherwise = case successUrlOrigin url of
           Nothing -> ["success_url_invalid"]
-          Just rest ->
-            let authority = Text.takeWhile (`notElem` ("/?#" :: String)) rest
-             in case parseOrigin ("https://" <> authority) of
-                  Nothing -> ["success_url_invalid"]
-                  Just origin
-                    | origin `elem` parsedOrigins -> []
-                    | otherwise -> ["success_url_origin_not_allowed"]
+          Just origin
+            | origin `elem` parsedOrigins -> []
+            | otherwise -> ["success_url_origin_not_allowed"]
 
 publicAccessFixtures :: FixtureCases PublicAccess
 publicAccessFixtures =

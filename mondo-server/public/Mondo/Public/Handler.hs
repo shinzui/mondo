@@ -30,17 +30,19 @@ import Mondo.Http.Problem (problemError)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
 import Mondo.Instrument.Definition (Definition (..), Question (..), QuestionId, questionIdText, validatedDefinition)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
-import Mondo.Instrument.PublicAccess (PublicAccess (..), originText, parseOrigin)
+import Mondo.Instrument.PublicAccess (PublicAccess (..), originText, parseOrigin, successUrlOrigin)
 import Mondo.Public.Api
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, decoyFieldName, workAlgorithm)
 import Mondo.Public.Config (PublicSettings (..))
-import Mondo.Public.Counters (Outcome, OutcomeKey, reportOutcome)
+import Mondo.Public.Counters (Outcome, OutcomeKey, reportFound, reportOutcome)
 import Mondo.Public.Counters qualified as Outcome
+import Mondo.Public.DropMemory (DropMemory, Latency (..), Recalled (..), answerFingerprint, recall, recordLatency, remember, waitLike)
 import Mondo.Public.FormBody (Decoded (..), Envelope (..), FieldResult (..), conversionProblems, decodeFormBody, decodedPatch, parseFormPairs, splitEnvelope)
 import Mondo.Public.FormToken (issueToken)
 import Mondo.Public.Headers (CorsGrant (..), GrantKey, PagePolicy (..), grantOrigin, grantPage)
 import Mondo.Public.Html (FormPage (..), QuestionView (..), contentSecurityPolicy, formPage, messagePolicy, problemsPage, renderPage)
 import Mondo.Public.Pages (confirmationPage, conflictPage, fixedPage, stalePage, tokenRequiredPage, unknownFieldPage)
+import Mondo.Public.RateLimit (monotonicSeconds)
 import Mondo.Public.Wording qualified as Wording
 import Mondo.Receipt (ReceiptKeyring, VisitorKey (..), VisitorKeySource (..))
 import Mondo.Response.Answer (AnswerProblem (..))
@@ -61,7 +63,8 @@ data PublicRuntime = PublicRuntime
     keys :: !ReceiptKeyring,
     window :: !NominalDiffTime,
     grants :: !GrantKey,
-    outcomes :: !OutcomeKey
+    outcomes :: !OutcomeKey,
+    drops :: !DropMemory
   }
 
 publicServer :: ProbeCheck -> ProbeCheck -> PublicRuntime -> PublicApi (AsServerT Handler)
@@ -106,6 +109,7 @@ formHandlers runtime rawInstrument cells origin =
                   case fromJSON value of
                     Aeson.Error _ -> answer (resultFor InvalidRequest)
                     Aeson.Success (AutomationInputs revision token decoy work) -> do
+                      started <- monotonicSeconds
                       now <- getCurrentTime
                       let presented =
                             Presented
@@ -117,19 +121,41 @@ formHandlers runtime rawInstrument cells origin =
                                 origin = origin >>= either (const Nothing) Just,
                                 explicitKey = either (const "") id <$> key
                               }
+                      let normalized answers continue = case normalizeSubmission runtime.config.settings.limits current.definition answers of
+                            Left problems -> answer (resultWithProblems AnswerInvalid (Just (answerItems (NonEmpty.toList problems))))
+                            Right (kept, _) -> continue (answerFingerprint (visitorFingerprintValues revision kept))
+                          -- A key a drop was answered under is answered
+                          -- from memory, as its receipt would be.
+                          recalled visitor fingerprint unknown =
+                            recall runtime.drops visitor fingerprint >>= \case
+                              Nothing -> unknown
+                              Just (SameAnswers reason) -> do
+                                waitLike runtime.drops Replay started
+                                report (droppedOutcome reason)
+                                pure (Right (Success received))
+                              Just OtherAnswers -> do
+                                waitLike runtime.drops Replay started
+                                answer (resultFor RequestKeyConflict)
+                          -- A discarded submission is answered like an
+                          -- acceptance, after as long as one takes.
+                          discarded reason = do
+                            waitLike runtime.drops FirstAcceptance started
+                            report (droppedOutcome reason)
+                            pure (Right (Success received))
                       case checkSubmission automation now current presented of
                         Refuse code -> answer (resultFor code)
-                        -- A discarded submission is answered like an acceptance.
-                        Drop reason -> do
-                          report $ case reason of
-                            DropTooFast -> Outcome.DroppedTooFast
-                            DropDecoy -> Outcome.DroppedDecoy
-                            DropWork -> Outcome.DroppedWork
-                          pure (Right (Success received))
                         -- Only an HTML post may derive its key from its answers.
                         DeriveAfterValidation -> answer (resultFor InvalidRequest)
+                        Drop reason dropKey -> case submission value of
+                          Nothing -> answer (resultFor InvalidRequest)
+                          Just (_, answers) -> normalized answers $ \fingerprint -> case dropKey of
+                            Nothing -> discarded reason
+                            Just visitor -> recalled visitor fingerprint $ do
+                              remember runtime.drops visitor fingerprint reason (lifetimeOf visitor)
+                              discarded reason
                         Pass visitor -> case submission value of
-                          Just (_, answers) -> accept instrument current revision answers visitor
+                          Just (_, answers) -> normalized answers $ \fingerprint ->
+                            recalled visitor fingerprint (accept started instrument current revision answers visitor)
                           Nothing -> answer (resultFor InvalidRequest)
 
     -- A refusal's outcome follows from its problem.
@@ -142,7 +168,7 @@ formHandlers runtime rawInstrument cells origin =
     report :: Outcome -> IO ()
     report = reportOutcome runtime.outcomes cells
 
-    accept instrument current revision answers visitor = do
+    accept started instrument current revision answers visitor = do
       outcome <-
         submitVisitorResponse runtime.config runtime.keys runtime.window $
           VisitorSubmission
@@ -155,6 +181,7 @@ formHandlers runtime rawInstrument cells origin =
             }
       case outcome of
         Right accepted -> do
+          took started accepted
           report (if accepted.replayed then Outcome.Replayed else Outcome.Accepted)
           pure (Right (Success received))
         Left VisitorFormUnavailable -> answer (resultFor FormNotFound)
@@ -190,6 +217,7 @@ formHandlers runtime rawInstrument cells origin =
       Just raw -> case readNatural =<< envelope.revision of
         Nothing -> Right <$> fixedAnswer Outcome.InvalidRequest SubmitPageInvalid 400
         Just revision -> do
+          started <- monotonicSeconds
           now <- getCurrentTime
           let presented =
                 Presented
@@ -206,20 +234,36 @@ formHandlers runtime rawInstrument cells origin =
             Refuse FormExpired -> Right <$> servedAgain instrument current (Just Wording.expiredNotice) (decoded current).entered
             Refuse FormChanged -> Right <$> servedAgain instrument current (Just Wording.changedNotice) Map.empty
             Refuse _ -> Right <$> fixedAnswer Outcome.InvalidRequest SubmitPageInvalid 400
-            Drop reason -> do
-              report $ case reason of
-                DropTooFast -> Outcome.DroppedTooFast
-                DropDecoy -> Outcome.DroppedDecoy
-                DropWork -> Outcome.DroppedWork
-              Right <$> succeeded current
-            Pass key -> answered (Just key)
-            DeriveAfterValidation -> answered Nothing
+            -- A discarded submission takes the same path as an accepted
+            -- one up to the command, and is answered like it.
+            Drop reason (Just key) -> answered (Just key) $ \visitor fingerprint ->
+              recalled started visitor fingerprint $ do
+                remember runtime.drops visitor fingerprint reason (lifetimeOf visitor)
+                discarded started reason
+            Drop reason Nothing -> answered Nothing (\_ _ -> discarded started reason)
+            Pass key -> answered (Just key) $ \visitor fingerprint ->
+              recalled started visitor fingerprint (submitted started revision visitor)
+            DeriveAfterValidation -> answered Nothing (\visitor _ -> submitted started revision visitor)
           where
             from = maybe StaticPage (const ServedForm) envelope.token
-            answered key
+            answered key onValid
               -- A static copy must show the current revision's consent.
               | from == StaticPage && revision /= current.revision = Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage stalePage))
-              | otherwise = validated revision (fromMaybe (VisitorKey DerivedKey "") key)
+              | otherwise = validated revision (fromMaybe (VisitorKey DerivedKey "") key) onValid
+            recalled started visitor fingerprint unknown =
+              recall runtime.drops visitor fingerprint >>= \case
+                Nothing -> unknown
+                Just (SameAnswers reason) -> do
+                  waitLike runtime.drops Replay started
+                  report (droppedOutcome reason)
+                  Right <$> succeeded current
+                Just OtherAnswers -> do
+                  waitLike runtime.drops Replay started
+                  Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage conflictPage))
+            discarded started reason = do
+              waitLike runtime.drops FirstAcceptance started
+              report (droppedOutcome reason)
+              Right <$> succeeded current
       where
         -- Only the process's own origin, for its served form, and the
         -- origins the owner allows may post.
@@ -227,15 +271,15 @@ formHandlers runtime rawInstrument cells origin =
           Just (Right raw)
             | Just parsed <- parseOrigin raw,
               parsed == runtime.settings.baseOrigin || parsed `elem` current.access.allowedOrigins ->
-                Just raw
+                Just (originText parsed)
           _ -> Nothing
 
         definition = validatedDefinition current.definition
         decoded form = decodeFormBody (validatedDefinition form.definition) envelope.fields
 
-        validated revision key
+        validated revision key onValid
           | (decoded current).unknownField = invalid []
-          | null problems = submitted revision key
+          | null problems = onValid key fingerprint
           | otherwise = invalid problems
           where
             given = Map.fromList [(identifier, value) | (identifier, Converted value) <- Map.toList (decoded current).results]
@@ -243,9 +287,13 @@ formHandlers runtime rawInstrument cells origin =
             asked = Set.fromList [step.questionId | step <- path.steps, step.asked]
             conversion = conversionProblems asked (decoded current)
             unreadable = Set.fromList [problem.questionId | problem <- conversion]
-            core = case normalizeSubmission runtime.config.settings.limits current.definition (decodedPatch definition (decoded current)) of
+            normalizedAnswers = normalizeSubmission runtime.config.settings.limits current.definition (decodedPatch definition (decoded current))
+            core = case normalizedAnswers of
               Left found -> [problem | problem <- NonEmpty.toList found, not (problem.code == "answer_required" && problem.questionId `Set.member` unreadable)]
               Right _ -> []
+            fingerprint = answerFingerprint $ case normalizedAnswers of
+              Right (kept, _) -> visitorFingerprintValues revision kept
+              Left _ -> []
             problems = conversion <> core
 
         -- Invalid answers: the served form again, with its token, the
@@ -271,7 +319,7 @@ formHandlers runtime rawInstrument cells origin =
           where
             from = maybe StaticPage (const ServedForm) envelope.token
 
-        submitted revision key = do
+        submitted started revision key = do
           outcome <-
             submitVisitorResponse runtime.config runtime.keys runtime.window $
               VisitorSubmission
@@ -284,6 +332,7 @@ formHandlers runtime rawInstrument cells origin =
                 }
           case outcome of
             Right accepted -> do
+              took started accepted
               report (if accepted.replayed then Outcome.Replayed else Outcome.Accepted)
               Right <$> succeeded current
             Left VisitorFormUnavailable -> Right <$> fixedAnswer Outcome.Unavailable SubmitPageMissing 404
@@ -310,6 +359,23 @@ formHandlers runtime rawInstrument cells origin =
       now <- getCurrentTime
       token <- issueToken automation.keys instrument current.revision now
       formAnswer SubmitPageConflict current.access (servedForm automation instrument current token notice entered Map.empty)
+
+    -- How long an accepted or replayed submission took, which a drop waits
+    -- out.
+    took started accepted = do
+      finished <- monotonicSeconds
+      recordLatency runtime.drops (if accepted.replayed then Replay else FirstAcceptance) (finished - started)
+
+    -- A token's key can be presented until the token expires; a key the
+    -- page chose, for as long as a receipt would answer it.
+    lifetimeOf = \case
+      VisitorKey TokenNonce _ -> fromIntegral automation.maximumSeconds + 5
+      _ -> realToFrac runtime.window
+
+    droppedOutcome = \case
+      DropTooFast -> Outcome.DroppedTooFast
+      DropDecoy -> Outcome.DroppedDecoy
+      DropWork -> Outcome.DroppedWork
 
     -- Accepted and discarded submissions get the same answer: the owner's
     -- success page when it is still allowed, otherwise the confirmation.
@@ -354,7 +420,9 @@ formHandlers runtime rawInstrument cells origin =
         case current of
           Left FormUnavailable -> refuse FormNotFound
           Left FormDependencyUnavailable -> refuse DependencyUnavailable
-          Right value -> found instrument value
+          Right value -> do
+            reportFound runtime.outcomes cells
+            found instrument value
 
     -- The served form. Every refusal is a fixed page that names no form.
     readFormPage =
@@ -378,7 +446,9 @@ formHandlers runtime rawInstrument cells origin =
       Nothing -> NoOrigin
       Just (Left _) -> OriginRefused
       Just (Right raw) -> case parseOrigin raw of
-        Just parsed | parsed `elem` access.allowedOrigins -> OriginAllowed raw
+        -- The grant names the origin as it was allowed, never the bytes
+        -- the request sent.
+        Just parsed | parsed `elem` access.allowedOrigins -> OriginAllowed (originText parsed)
         _ -> OriginRefused
 
 data OriginCheck = NoOrigin | OriginAllowed !Text | OriginRefused
@@ -425,12 +495,12 @@ formPolicy access =
   where
     origins = map originText access.allowedOrigins
 
--- | The origin of the owner's success page: it was checked to lie under
--- one of the allowed origins when the owner set it.
+-- | The origin of the owner's success page, read as it was read when the
+-- owner set it, and still one of the allowed origins.
 successOrigin :: PublicAccess -> Maybe Text
 successOrigin access = do
-  url <- access.successUrl
-  find (\origin -> url == origin || (origin <> "/") `Text.isPrefixOf` url) (map originText access.allowedOrigins)
+  origin <- successUrlOrigin =<< access.successUrl
+  if origin `elem` access.allowedOrigins then Just (originText origin) else Nothing
 
 -- | The confirmation may be framed where the form was, and holds no form.
 confirmationPolicy :: PublicAccess -> PagePolicy
