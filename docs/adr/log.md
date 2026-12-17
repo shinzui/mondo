@@ -2,6 +2,12 @@
 
 ## 2026-12-17
 
+* **Decision**: Record ADR-24 for the daily intake cap and its fact.
+
+
+* **Decision**: Record ADR-23 for the built-in automation check on public submissions.
+
+
 * **Decision**: Record ADR-22 for serving visitors from a separate process under a restricted role.
 
 

@@ -352,8 +352,20 @@ The endpoint is settled as a separate process
 ([ADR-22](adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)). It
 reads the form and accepts a JSON submission. An unknown, malformed, draft, closed or
 withdrawn form is one refusal on every method. A browser's origin must be one the owner
-allowed. The size and field limits are checked before any lookup. The rate limits, the
-daily cap, the automation check and the HTML form remain planned.
+allowed. The size and field limits are checked before any lookup.
+
+The limits and the automation check are settled. Each process limits submissions and reads
+per client and submissions in total, in memory and before any lookup; a client is named by
+`X-Forwarded-For` only behind a configured proxy. Each form read issues a signed,
+single-use token, and a submission that fills the hidden decoy field, comes sooner than the
+minimum fill time or lacks a required proof of work is answered as accepted and stores
+nothing. A token that is missing, expired or for an old revision is refused so the page can
+read the form again. No third-party service is called
+([ADR-23](adr/23-check-public-submissions-for-automation-without-a-third-party.md)). Each
+public instrument accepts at most its daily cap of responses in a UTC day, counted in
+PostgreSQL in the append transaction, and the acceptance that fills it publishes a fact
+([ADR-24](adr/24-cap-a-public-instruments-daily-intake-and-announce-the-full-cap.md)). The
+owner reads hourly counts of every outcome. The HTML form remains planned.
 
 ## 11. Logical commands and queries
 
@@ -403,8 +415,8 @@ A member who does not own an instrument reads only their own response.
 ## 12. Published facts
 
 Mondo publishes a fact when a revision is published, an instrument is opened or closed, an
-invitation is issued, revoked, or expires, a response is submitted or withdrawn, and a model
-budget is spent.
+invitation is issued, revoked, or expires, a response is submitted or withdrawn, a public
+instrument reaches its daily cap, and a model budget is spent.
 
 - A fact carries references and no answer. A consumer that needs an answer reads it through
   section 11 under its own authority.
@@ -512,8 +524,12 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    and a respondent can still resume; what an operator can learn; and what a confidential
    response may publish into Kikan. Kikan has no rule for the last. No confidential
    instrument is built before this is settled.
-2. **The public boundary.** The automation check and what it costs a visitor's privacy, the
-   limits, and whether a visitor's submission may ever cause a model call.
+2. **The public boundary.** The automation check is built in and calls no third party,
+   approved on 2026-12-16 (section 10). It costs a visitor no cookie and no account, and
+   keeps no record of who read a form. The rate limits, token ages, proof of work and daily
+   cap are configurable, and their defaults are provisional until the first public
+   instrument runs. Whether a visitor's submission may ever cause a model call remains
+   open.
 3. **Erasure and withdrawal.** The standalone operator route, retention clocks and
    bounded withdrawal delivery in section 13 were approved on 2026-12-16. The binding
    that carries an erasure request from Kikan remains open. Kikan's request is

@@ -192,6 +192,21 @@ must send an `Idempotency-Key` of at least 16 characters. A request without an
 `Origin` is accepted. A browser's `Origin` must be one the owner allowed. The
 contract is in [the public OpenAPI document](docs/openapi-public.json).
 
+Once a public instrument has accepted its daily cap of responses in a UTC
+day, a new submission is answered `429 rate_limited` with `Retry-After` set to
+the seconds until midnight UTC. A retry of a submission already accepted is
+still answered as received. The acceptance that fills the cap delivers an
+`instrument.intake_limit_reached` fact. Discarding a response does not free
+room under the cap.
+
+The public process counts every form request by instrument, UTC hour and
+outcome, and stores the counts every ten seconds for instruments with public
+access on. The owner or their agent reads them with
+`GET /instruments/{instrumentId}/intake?from=<time>&to=<time>`, for at most 31
+days. Accepted counts follow the instrument's disclosure threshold. The
+worker removes counts older than `MONDO_PUBLIC_INTAKE_COUNT_DAYS` (90 whole
+UTC days). Set it on the worker.
+
 ### Removal
 
 Create a separate login role for hard deletion and apply

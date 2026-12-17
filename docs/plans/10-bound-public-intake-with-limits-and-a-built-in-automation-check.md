@@ -126,8 +126,22 @@ removes what gets through.
       group of five hides a small total, hourly accepted counts and replays while any
       hour is small, and keeps other outcomes. `mondo-server-visitor` prunes 1,500 old
       rows as 1,000 then 501 and keeps the edge day and today.)
-- [ ] M5: The four-thousand-submission drill passes inside `scripts/http-conformance`, the
+- [x] M5: The four-thousand-submission drill passes inside `scripts/http-conformance`, the
       `intake` Hurl suite passes, and the ADRs and README are written.
+      (2026-12-17: `nix develop -c just check` exits 0; its conformance run,
+      `.artifacts/http-conformance/run.eviztN`, has `PASS  intake` and the drill's
+      `intake-drill.json`: of 4,000 submissions, 3,947 were `429`, 20 were
+      `400 form_token_required` and 33 were received. Stored outcomes are
+      `refused_rate=3842`, `refused_cap=105`, `accepted=25`, `refused_token=20` and
+      `dropped_too_fast=8`. That makes 4,000, with one row per hour and outcome. There
+      are 25 visitor responses and 25 receipts. The webhook received 25 distinct
+      `response.submitted` facts, none with a subject, and one
+      `instrument.intake_limit_reached` with cap 25 and today's date. Another owner's
+      report read is `404`. A new client's submission to a second form is accepted.
+      After the public process is stopped before its next flush and started again, the
+      accepted count is still 25 and a new valid submission is `429`. No log or OTLP
+      file contains `203.0.113.`, any issued token or the answer marker. ADR-23 and
+      ADR-24, the README and sections 10, 12 and 16 of the specification are written.)
 
 
 ## Surprises & Discoveries
@@ -140,6 +154,14 @@ removes what gets through.
   COMMITTED, is exact. The per-instrument advisory lock is kept as the plan prescribes:
   it is uncontended, always taken after the store lock so it cannot deadlock, and keeps
   the cap correct if the store lock is ever narrowed. The test cannot detect its removal.
+
+- 2026-12-17: In the drill the limiter, not the automation check, refuses almost every
+  submission: 3,842 of 4,000 never reach a lookup. At twenty submissions a second for
+  the whole process, a flood spends the global budget and real visitors share the
+  remainder until it refills. The cap was still reached, because 130 valid attempts got
+  through. A fresh token sent at once with the decoy filled is dropped as too fast,
+  because the time check runs before the decoy check, so `dropped_decoy` stays zero in
+  the drill while `mondo-server-public` covers it directly.
 
 - 2026-12-17: `instrument_00000000000000000000000000` does not parse as an instrument
   identifier, so a request for it never reaches the store. The checks that must prove "no
@@ -275,6 +297,25 @@ key through expiry. The existing API result union also lacks a 429 alternative.
 
 
 ## Outcomes & Retrospective
+
+2026-12-17: Complete. A public form is now bounded at three layers. Per-process limits
+refuse a flood before any lookup and keep answering while PostgreSQL is down. A signed,
+single-use token with a decoy field, a minimum fill time and optional proof of work drops
+casual scripts silently and refuses token problems so pages can recover. A durable daily
+cap counted inside the guarded append holds across restarts and replicas and announces
+itself with `instrument.intake_limit_reached`. Owners read hourly counts of every outcome
+at `GET /instruments/{instrumentId}/intake`. ADR-23 and ADR-24 record the two durable
+decisions.
+
+The main lesson: the guarded append is already serialized store-wide, so the advisory
+lock cannot be shown to matter by any test here (Surprises). Should Kiroku ever narrow
+its append lock, the fifty-way cap test is the one to rerun. The limiter's global budget,
+not the automation check, carries the load in a flood. Its default of twenty submissions
+a second is the value most worth revisiting when the first real instrument runs.
+
+Friction: none was recorded under this plan. Its one migration again needed a
+hand-written file and manifest line, the workaround of FRIC-7 in `docs/friction-log/`
+(logged under EP-1 and still `logged`); the MasterPlan records the recurrence.
 
 Revision 2026-12-16. Reconciled key selection with both encodings, ordered retry
 and cap checks, and separated durable admission from best-effort reporting.

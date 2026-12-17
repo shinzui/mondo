@@ -26,6 +26,11 @@ provenance:
       at: 2026-12-17T01:25:41Z
       mode: "implement"
       note: "EP-1 and EP-2 complete; registry and cross-plan discoveries updated"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T02:25:48Z
+      mode: "implement"
+      note: "EP-1 to EP-3 complete; registry, progress and cross-plan surprises updated"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -294,7 +299,7 @@ Points.
 |---|-------|------|-----------|-----------|--------|
 | 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | Complete |
 | 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Complete |
-| 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | In Progress |
+| 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Complete |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Not Started |
 | 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Not Started |
 
@@ -519,8 +524,11 @@ policy (EP-4); and discarding as a removal cause held by a person who owns the i
 
 EP-1, [the visitor response](../plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md),
 and EP-2, [the isolated public endpoint](../plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md),
-are complete. EP-3 and EP-5 are unblocked; EP-4 waits for EP-3. The endpoint remains local
-until the boundary review passes.
+are complete, and so is EP-3,
+[bounded intake](../plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md).
+EP-4 and EP-5 are unblocked. The endpoint remains local until the boundary review passes.
+The drill's first half (4,000 outcomes reconciled, 25 responses, 25 facts, one cap fact, a
+second instrument accepted) passes in conformance. Its discard half waits for EP-5.
 
 Four gates span the initiative.
 
@@ -579,6 +587,30 @@ Four gates span the initiative.
   `Idempotency-Key` leniently, so EP-3 can replace the required header with the token's
   nonce without changing the refusal order. `docs/openapi-public.json` marks the key
   required until then.
+
+- 2026-12-17 (EP-3): The public middleware order is now request log, response headers,
+  outcome counting, rejection formatting, body limit, rate limit, then routes
+  (`Mondo.Public.App.mkPublicAppWith`). EP-4's HTML routes are counted, limited and
+  checked like the JSON ones if they report their outcome through
+  `Mondo.Public.Counters.reportOutcome`. A route that does not report one is counted by
+  status alone. `Mondo.Public.Automation.checkSubmission` already returns
+  `DeriveAfterValidation` for a tokenless form post from an allowed origin when plain
+  posts are on, and EP-4 derives the key after validating the answers.
+- 2026-12-17 (EP-3): A full daily cap is a thrown `429` with `Retry-After`, not a member
+  of the route's `Result` union, so an HTML form page must render it from the status. The
+  cap counts acceptances in `mondo.public_intake_counts`, and EP-5's discard must not
+  decrease that count ([ADR-24](../adr/24-cap-a-public-instruments-daily-intake-and-announce-the-full-cap.md)).
+  The drill leaves its instrument, token list and question IDs in the runner's
+  scratch file `drill`, so EP-5 can add the discard half of the gate as a third phase.
+- 2026-12-17 (EP-3): Under Kiroku every guarded append is serialized by the store-wide
+  append lock, so per-instrument locks inside a guard are uncontended and no test can
+  show they matter. EP-5's bulk discard runs in the same store and inherits the same
+  ordering.
+- 2026-12-17 (EP-3): FRIC-7 recurred. EP-3's migration `0019` again needed a hand-written
+  file and manifest line, after EP-1's two. It costs minutes once known, and it is still
+  `logged` against `mori://shinzui/pg-migrate`. It is the candidate for promotion if EP-4
+  or EP-5 needs a migration
+  ([FRIC-7](../friction-log/7-creating-a-migration-yields-an-unnamed-file-that-breaks-the-migrate-cli.md)).
 
 The 2026-12-16 review against MP-1 found three integration risks.
 
