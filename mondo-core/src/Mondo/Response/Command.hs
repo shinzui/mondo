@@ -51,6 +51,7 @@ runResponseCommand config cmd guard = do
         OpenResponse payload -> payload.responseId
         SaveAnswers payload -> payload.responseId
         SubmitResponse payload -> payload.responseId
+        SubmitVisitorResponse payload -> payload.responseId
         ExpireResponse payload -> payload.responseId
         WithdrawResponse payload -> payload.responseId
   result <-

@@ -140,6 +140,7 @@ applyResponseAuthorityWriterLive event _ = do
   case event of
     Response.ResponseOpened opened -> scheduleResponseRetention opened.responseId
     Response.ResponseSubmitted submitted -> scheduleResponseRetention submitted.responseId
+    Response.VisitorResponseSubmitted submitted -> scheduleResponseRetention submitted.responseId
     Response.ResponseExpired expired -> scheduleResponseRetention expired.responseId
     _ -> pure ()
 
@@ -177,5 +178,6 @@ responseTarget =
     Response.ResponseOpened event -> event.responseId
     Response.AnswersSaved event -> event.responseId
     Response.ResponseSubmitted event -> event.responseId
+    Response.VisitorResponseSubmitted event -> event.responseId
     Response.ResponseExpired event -> event.responseId
     Response.ResponseWithdrawn event -> event.responseId

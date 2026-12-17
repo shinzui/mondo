@@ -45,7 +45,14 @@ behaviorWitnesses =
     LiveWitness (BehaviorKey "behavior-v1-b4d11492fcb40c5c") [opened, withdrawn] (save 0) (RejectedWith ResponseEnded),
     LiveWitness (BehaviorKey "behavior-v1-e5c74a07d2c4c891") [opened, withdrawn] (submit 0) (RejectedWith ResponseEnded),
     LiveWitness (BehaviorKey "behavior-v1-5db352db680ec40b") [opened, withdrawn] expire (NoOpWith ResponseUnchanged),
-    LiveWitness (BehaviorKey "behavior-v1-6eacf2c7297d280a") [opened, withdrawn] withdraw (NoOpWith ResponseUnchanged)
+    LiveWitness (BehaviorKey "behavior-v1-6eacf2c7297d280a") [opened, withdrawn] withdraw (NoOpWith ResponseUnchanged),
+    -- A visitor response is created submitted in one event.
+    LiveWitness (BehaviorKey "behavior-v1-06ea90178805929d") [] (visit 1) (Emits (visited :| [])),
+    LiveWitness (BehaviorKey "behavior-v1-ff8e51e139c58b8f") [] (visit 0) (RejectedWith InvalidResponseRevision),
+    LiveWitness (BehaviorKey "behavior-v1-6545af4dc66d4e92") [opened] (visit 1) (NoOpWith ResponseUnchanged),
+    LiveWitness (BehaviorKey "behavior-v1-37d22f0005eab3e6") [visited] (visit 1) (NoOpWith ResponseUnchanged),
+    LiveWitness (BehaviorKey "behavior-v1-0b8f94bb30bcd7fe") [opened, expired] (visit 1) (NoOpWith ResponseUnchanged),
+    LiveWitness (BehaviorKey "behavior-v1-d10236cc9a2d7610") [opened, withdrawn] (visit 1) (NoOpWith ResponseUnchanged)
   ]
 
 open :: Natural -> ResponseCommand
@@ -102,6 +109,12 @@ withdraw = WithdrawResponse (WithdrawResponseData response command at)
 
 withdrawn :: ResponseEvent
 withdrawn = ResponseWithdrawn (ResponseWithdrawnData response command at)
+
+visit :: Natural -> ResponseCommand
+visit revision = SubmitVisitorResponse (SubmitVisitorResponseData response instrument revision Attributed ViaForm patch path command at)
+
+visited :: ResponseEvent
+visited = VisitorResponseSubmitted (VisitorResponseSubmittedData response instrument 1 Attributed ViaForm patch path command at)
 
 path :: Path
 path = case pathFixtures of FixtureCases ((_, value) :| _) -> value

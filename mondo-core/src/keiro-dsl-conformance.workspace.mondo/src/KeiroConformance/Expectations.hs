@@ -67,7 +67,23 @@ expectedServiceConformanceFacts =
     ("mapped-surface/aggregate-command/Response/StoredResponsePath/Response command SubmitResponse .submittedPath : StoredResponsePath", responseConsequences),
     ("mapped-surface/private-event-payload/Response/StoredResponsePath/Response event ResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences),
     ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/StoredResponsePath/Response event ResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences <> responseAuthorityTarget),
-    ("mapped-surface/projection-event-consumer/catalog-projection:response_view_writer:Response/StoredResponsePath/Response event ResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences <> responseViewTarget)
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_view_writer:Response/StoredResponsePath/Response event ResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences <> responseViewTarget),
+    ("mapped-surface/aggregate-command/Response/AnswerPatch/Response command SubmitVisitorResponse .answerPatch : AnswerPatch", responseConsequences),
+    ("mapped-surface/aggregate-command/Response/ResponsePathReason/Response command SubmitVisitorResponse .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences),
+    ("mapped-surface/aggregate-command/Response/ResponsePathStep/Response command SubmitVisitorResponse .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences),
+    ("mapped-surface/aggregate-command/Response/StoredResponsePath/Response command SubmitVisitorResponse .submittedPath : StoredResponsePath", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/AnswerPatch/Response event VisitorResponseSubmitted .answerPatch : AnswerPatch", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/ResponsePathReason/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/ResponsePathStep/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences),
+    ("mapped-surface/private-event-payload/Response/StoredResponsePath/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/AnswerPatch/Response event VisitorResponseSubmitted .answerPatch : AnswerPatch", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponsePathReason/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/ResponsePathStep/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_authority_writer:Response/StoredResponsePath/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences <> responseAuthorityTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_view_writer:Response/AnswerPatch/Response event VisitorResponseSubmitted .answerPatch : AnswerPatch", responseConsequences <> responseViewTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_view_writer:Response/ResponsePathReason/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep .reason : ResponsePathReason", responseConsequences <> responseViewTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_view_writer:Response/ResponsePathStep/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath [] : ResponsePathStep", responseConsequences <> responseViewTarget),
+    ("mapped-surface/projection-event-consumer/catalog-projection:response_view_writer:Response/StoredResponsePath/Response event VisitorResponseSubmitted .submittedPath : StoredResponsePath", responseConsequences <> responseViewTarget)
   ]
 
 mappedConsequences :: String

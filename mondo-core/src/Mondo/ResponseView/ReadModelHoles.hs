@@ -154,6 +154,40 @@ applyResponseView = \case
           )
           (Decode.singleRow (Decode.column (Decode.nonNullable Decode.bool)))
     requireApplied applied
+  VisitorResponseSubmitted submitted ->
+    -- One event carries the whole visitor response. A redelivery finds the row
+    -- already present and writes no second copy of its answers or steps.
+    Tx.statement submitted $
+      preparable
+        ( "WITH created AS ("
+            <> " INSERT INTO "
+            <> responseViewQualifiedTable
+            <> " (response_id,instrument_id,revision,identity_policy,respondent_kind,subject_ref,collection_mode,run_reference,state,opened_at,submitted_at,submitted_path,projected_save_count)"
+            <> " VALUES ($1,$2,$3,$4,'visitor',NULL,$5,NULL,'submitted',$6,$6,$7,0)"
+            <> " ON CONFLICT (response_id) DO NOTHING RETURNING response_id,instrument_id,revision"
+            <> "), final_path AS ("
+            <> " SELECT step->>'question' AS question_id, (step->>'asked')::boolean AS asked"
+            <> " FROM jsonb_array_elements($7::jsonb) AS step"
+            <> "), steps AS ("
+            <> " INSERT INTO mondo.response_path_steps (response_id,instrument_id,revision,question_id,asked)"
+            <> " SELECT live.response_id,live.instrument_id,live.revision,path.question_id,path.asked"
+            <> " FROM final_path path CROSS JOIN created live"
+            <> ") INSERT INTO mondo.response_answers (response_id,instrument_id,revision,question_id,answer)"
+            <> " SELECT live.response_id,live.instrument_id,live.revision,entry->>'question',entry->'answer'"
+            <> " FROM jsonb_array_elements($8::jsonb) AS entry CROSS JOIN created live"
+            <> " WHERE entry->'answer' IS NOT NULL AND EXISTS ("
+            <> " SELECT 1 FROM final_path path WHERE path.question_id=entry->>'question' AND path.asked)"
+        )
+        ( ((.responseId) >$< responseParam)
+            <> ((instrumentIdText . (.instrumentId)) >$< textParam)
+            <> ((fromIntegral . (.revisionNumber)) >$< Encode.param (Encode.nonNullable Encode.int8))
+            <> ((identityPolicyText . (.identityPolicy)) >$< textParam)
+            <> ((collectionModeText . (.collectionMode)) >$< textParam)
+            <> ((.submittedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
+            <> ((toJSON . (.submittedPath)) >$< Encode.param (Encode.nonNullable Encode.jsonb))
+            <> ((toJSON . (.answerPatch)) >$< Encode.param (Encode.nonNullable Encode.jsonb))
+        )
+        Decode.noResult
   ResponseExpired expired ->
     Tx.statement expired.responseId $
       preparable

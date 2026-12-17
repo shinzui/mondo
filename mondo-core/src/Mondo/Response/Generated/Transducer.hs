@@ -48,6 +48,26 @@ responseTransducer =
           d.revisionNumber .== K.lit (0 :: Natural)
         B.noEmit
         B.goto ResponseMissing
+      B.onCmd inCtorSubmitVisitorResponse $ \d -> B.do
+        B.requireGuard $
+          d.revisionNumber .> K.lit (0 :: Natural)
+        B.emit wireVisitorResponseSubmitted (VisitorResponseSubmittedTermFields
+          { responseId = d.responseId
+          , instrumentId = d.instrumentId
+          , revisionNumber = d.revisionNumber
+          , identityPolicy = d.identityPolicy
+          , collectionMode = d.collectionMode
+          , answerPatch = d.answerPatch
+          , submittedPath = d.submittedPath
+          , commandId = d.commandId
+          , submittedAt = d.submittedAt
+          })
+        B.goto ResponseSubmittedState
+      B.onCmd inCtorSubmitVisitorResponse $ \d -> B.do
+        B.requireGuard $
+          d.revisionNumber .== K.lit (0 :: Natural)
+        B.noEmit
+        B.goto ResponseMissing
       B.onCmd inCtorSaveAnswers $ \_d -> B.do
         B.noEmit
         B.goto ResponseMissing
@@ -62,6 +82,9 @@ responseTransducer =
         B.goto ResponseMissing
     B.from ResponseInProgress do
       B.onCmd inCtorOpenResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseInProgress
+      B.onCmd inCtorSubmitVisitorResponse $ \_d -> B.do
         B.noEmit
         B.goto ResponseInProgress
       B.onCmd inCtorSaveAnswers $ \d -> B.do
@@ -112,6 +135,9 @@ responseTransducer =
           })
         B.goto ResponseWithdrawnState
     B.from ResponseSubmittedState do
+      B.onCmd inCtorSubmitVisitorResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseSubmittedState
       B.onCmd inCtorOpenResponse $ \_d -> B.do
         B.noEmit
         B.goto ResponseSubmittedState
@@ -139,6 +165,9 @@ responseTransducer =
           })
         B.goto ResponseWithdrawnState
     B.from ResponseExpiredState do
+      B.onCmd inCtorSubmitVisitorResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseExpiredState
       B.onCmd inCtorOpenResponse $ \_d -> B.do
         B.noEmit
         B.goto ResponseExpiredState
@@ -155,6 +184,9 @@ responseTransducer =
         B.noEmit
         B.goto ResponseExpiredState
     B.from ResponseWithdrawnState do
+      B.onCmd inCtorSubmitVisitorResponse $ \_d -> B.do
+        B.noEmit
+        B.goto ResponseWithdrawnState
       B.onCmd inCtorOpenResponse $ \_d -> B.do
         B.noEmit
         B.goto ResponseWithdrawnState
@@ -176,7 +208,7 @@ responseTransducer =
     _ -> False
 
 responseFoldFingerprint :: Text
-responseFoldFingerprint = "dd54fb502ac676441570722c0e4b04d2"
+responseFoldFingerprint = "de7e74ca28b5c87fbfa33aa4d973c26c"
 
 data BehaviorOwnership = GeneratedOwned | HoleOwned
   deriving stock (Eq, Show)
@@ -187,33 +219,39 @@ responsePredicateVerifications :: IO [(Text, BehaviorOwnership, S.PredicateVerif
 responsePredicateVerifications = sequence
   [ verifyTransition "transition1MissingOpenResponse" GeneratedOwned ResponseMissing 0
   , verifyTransition "transition2MissingOpenResponse" GeneratedOwned ResponseMissing 1
-  , verifyTransition "transition4MissingSaveAnswers" GeneratedOwned ResponseMissing 2
-  , verifyTransition "transition7MissingSubmitResponse" GeneratedOwned ResponseMissing 3
-  , verifyTransition "transition10MissingExpireResponse" GeneratedOwned ResponseMissing 4
-  , verifyTransition "transition21MissingWithdrawResponse" GeneratedOwned ResponseMissing 5
+  , verifyTransition "transition4MissingSubmitVisitorResponse" GeneratedOwned ResponseMissing 2
+  , verifyTransition "transition5MissingSubmitVisitorResponse" GeneratedOwned ResponseMissing 3
+  , verifyTransition "transition10MissingSaveAnswers" GeneratedOwned ResponseMissing 4
+  , verifyTransition "transition13MissingSubmitResponse" GeneratedOwned ResponseMissing 5
+  , verifyTransition "transition16MissingExpireResponse" GeneratedOwned ResponseMissing 6
+  , verifyTransition "transition27MissingWithdrawResponse" GeneratedOwned ResponseMissing 7
   , verifyTransition "transition3InProgressOpenResponse" GeneratedOwned ResponseInProgress 0
-  , verifyTransition "transition5InProgressSaveAnswers" GeneratedOwned ResponseInProgress 1
-  , verifyTransition "transition6InProgressSaveAnswers" GeneratedOwned ResponseInProgress 2
-  , verifyTransition "transition8InProgressSubmitResponse" GeneratedOwned ResponseInProgress 3
-  , verifyTransition "transition9InProgressSubmitResponse" GeneratedOwned ResponseInProgress 4
-  , verifyTransition "transition11InProgressExpireResponse" GeneratedOwned ResponseInProgress 5
-  , verifyTransition "transition22InProgressWithdrawResponse" GeneratedOwned ResponseInProgress 6
-  , verifyTransition "transition12SubmittedStateOpenResponse" GeneratedOwned ResponseSubmittedState 0
-  , verifyTransition "transition13SubmittedStateSaveAnswers" GeneratedOwned ResponseSubmittedState 1
-  , verifyTransition "transition14SubmittedStateSubmitResponse" GeneratedOwned ResponseSubmittedState 2
-  , verifyTransition "transition15SubmittedStateSubmitResponse" GeneratedOwned ResponseSubmittedState 3
-  , verifyTransition "transition16SubmittedStateExpireResponse" GeneratedOwned ResponseSubmittedState 4
-  , verifyTransition "transition23SubmittedStateWithdrawResponse" GeneratedOwned ResponseSubmittedState 5
-  , verifyTransition "transition17ExpiredStateOpenResponse" GeneratedOwned ResponseExpiredState 0
-  , verifyTransition "transition18ExpiredStateSaveAnswers" GeneratedOwned ResponseExpiredState 1
-  , verifyTransition "transition19ExpiredStateSubmitResponse" GeneratedOwned ResponseExpiredState 2
-  , verifyTransition "transition20ExpiredStateExpireResponse" GeneratedOwned ResponseExpiredState 3
-  , verifyTransition "transition24ExpiredStateWithdrawResponse" GeneratedOwned ResponseExpiredState 4
-  , verifyTransition "transition25WithdrawnStateOpenResponse" GeneratedOwned ResponseWithdrawnState 0
-  , verifyTransition "transition26WithdrawnStateSaveAnswers" GeneratedOwned ResponseWithdrawnState 1
-  , verifyTransition "transition27WithdrawnStateSubmitResponse" GeneratedOwned ResponseWithdrawnState 2
-  , verifyTransition "transition28WithdrawnStateExpireResponse" GeneratedOwned ResponseWithdrawnState 3
-  , verifyTransition "transition29WithdrawnStateWithdrawResponse" GeneratedOwned ResponseWithdrawnState 4
+  , verifyTransition "transition6InProgressSubmitVisitorResponse" GeneratedOwned ResponseInProgress 1
+  , verifyTransition "transition11InProgressSaveAnswers" GeneratedOwned ResponseInProgress 2
+  , verifyTransition "transition12InProgressSaveAnswers" GeneratedOwned ResponseInProgress 3
+  , verifyTransition "transition14InProgressSubmitResponse" GeneratedOwned ResponseInProgress 4
+  , verifyTransition "transition15InProgressSubmitResponse" GeneratedOwned ResponseInProgress 5
+  , verifyTransition "transition17InProgressExpireResponse" GeneratedOwned ResponseInProgress 6
+  , verifyTransition "transition28InProgressWithdrawResponse" GeneratedOwned ResponseInProgress 7
+  , verifyTransition "transition7SubmittedStateSubmitVisitorResponse" GeneratedOwned ResponseSubmittedState 0
+  , verifyTransition "transition18SubmittedStateOpenResponse" GeneratedOwned ResponseSubmittedState 1
+  , verifyTransition "transition19SubmittedStateSaveAnswers" GeneratedOwned ResponseSubmittedState 2
+  , verifyTransition "transition20SubmittedStateSubmitResponse" GeneratedOwned ResponseSubmittedState 3
+  , verifyTransition "transition21SubmittedStateSubmitResponse" GeneratedOwned ResponseSubmittedState 4
+  , verifyTransition "transition22SubmittedStateExpireResponse" GeneratedOwned ResponseSubmittedState 5
+  , verifyTransition "transition29SubmittedStateWithdrawResponse" GeneratedOwned ResponseSubmittedState 6
+  , verifyTransition "transition8ExpiredStateSubmitVisitorResponse" GeneratedOwned ResponseExpiredState 0
+  , verifyTransition "transition23ExpiredStateOpenResponse" GeneratedOwned ResponseExpiredState 1
+  , verifyTransition "transition24ExpiredStateSaveAnswers" GeneratedOwned ResponseExpiredState 2
+  , verifyTransition "transition25ExpiredStateSubmitResponse" GeneratedOwned ResponseExpiredState 3
+  , verifyTransition "transition26ExpiredStateExpireResponse" GeneratedOwned ResponseExpiredState 4
+  , verifyTransition "transition30ExpiredStateWithdrawResponse" GeneratedOwned ResponseExpiredState 5
+  , verifyTransition "transition9WithdrawnStateSubmitVisitorResponse" GeneratedOwned ResponseWithdrawnState 0
+  , verifyTransition "transition31WithdrawnStateOpenResponse" GeneratedOwned ResponseWithdrawnState 1
+  , verifyTransition "transition32WithdrawnStateSaveAnswers" GeneratedOwned ResponseWithdrawnState 2
+  , verifyTransition "transition33WithdrawnStateSubmitResponse" GeneratedOwned ResponseWithdrawnState 3
+  , verifyTransition "transition34WithdrawnStateExpireResponse" GeneratedOwned ResponseWithdrawnState 4
+  , verifyTransition "transition35WithdrawnStateWithdrawResponse" GeneratedOwned ResponseWithdrawnState 5
   ]
  where
   verifyTransition label owner source edgeIndex =

@@ -30,9 +30,11 @@ harnessAssertions =
   , ("golden round-trip: ResponseOpened", roundTrips sampleEventResponseOpened)
   , ("golden round-trip: AnswersSaved", roundTrips sampleEventAnswersSaved)
   , ("golden round-trip: ResponseSubmitted", roundTrips sampleEventResponseSubmitted)
+  , ("golden round-trip: VisitorResponseSubmitted", roundTrips sampleEventVisitorResponseSubmitted)
   , ("golden round-trip: ResponseExpired", roundTrips sampleEventResponseExpired)
   , ("golden round-trip: ResponseWithdrawn", roundTrips sampleEventResponseWithdrawn)
   , ("accepts OpenResponse from ResponseMissing", acceptOpenResponse)
+  , ("accepts SubmitVisitorResponse from ResponseMissing", acceptSubmitVisitorResponse)
   , ("accepts SaveAnswers from ResponseMissing", acceptSaveAnswers)
   , ("accepts SubmitResponse from ResponseMissing", acceptSubmitResponse)
   , ("accepts ExpireResponse from ResponseMissing", acceptExpireResponse)
@@ -40,6 +42,7 @@ harnessAssertions =
   ]
   ++ mappedConformanceAssertions
   ++ forwardReplayOpenResponse
+  ++ forwardReplaySubmitVisitorResponse
 
 roundTrips :: ResponseEvent -> Bool
 roundTrips e = parseResponseEvent (eventType responseCodec e) (encodeResponseEvent e) == Right e
@@ -74,6 +77,9 @@ sampleEventAnswersSaved = AnswersSaved (AnswersSavedData sampleResponseId (snd (
 sampleEventResponseSubmitted :: ResponseEvent
 sampleEventResponseSubmitted = ResponseSubmitted (ResponseSubmittedData sampleResponseId (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) 0 sampleCommandId sampleTime)
 
+sampleEventVisitorResponseSubmitted :: ResponseEvent
+sampleEventVisitorResponseSubmitted = VisitorResponseSubmitted (VisitorResponseSubmittedData sampleResponseId sampleInstrumentId 0 Attributed ViaForm (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) sampleCommandId sampleTime)
+
 sampleEventResponseExpired :: ResponseEvent
 sampleEventResponseExpired = ResponseExpired (ResponseExpiredData sampleResponseId sampleCommandId sampleTime)
 
@@ -87,6 +93,20 @@ acceptOpenResponse =
   or
     [ lands (OpenResponse (OpenResponseData sampleResponseId sampleInstrumentId 0 Attributed PersonRespondent (snd (NonEmpty.head (fixtureCases Bindings.responseSubjectFixtures))) ViaForm (snd (NonEmpty.head (fixtureCases Bindings.runReferenceFixtures))) sampleCommandId sampleTime)) ResponseInProgress
     , lands (OpenResponse (OpenResponseData sampleResponseId sampleInstrumentId 0 Attributed PersonRespondent (snd (NonEmpty.head (fixtureCases Bindings.responseSubjectFixtures))) ViaForm (snd (NonEmpty.head (fixtureCases Bindings.runReferenceFixtures))) sampleCommandId sampleTime)) ResponseMissing
+    ]
+  where
+    lands command target =
+      case step responseTransducer (ResponseMissing, initialResponseRegs) command of
+        Just (v, _, _) -> v == target
+        Nothing -> False
+
+-- Several guarded transitions leave ResponseMissing for this command; the probe
+-- passes when one of them fires on its own sample and reaches its target.
+acceptSubmitVisitorResponse :: Bool
+acceptSubmitVisitorResponse =
+  or
+    [ lands (SubmitVisitorResponse (SubmitVisitorResponseData sampleResponseId sampleInstrumentId 0 Attributed ViaForm (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) sampleCommandId sampleTime)) ResponseSubmittedState
+    , lands (SubmitVisitorResponse (SubmitVisitorResponseData sampleResponseId sampleInstrumentId 0 Attributed ViaForm (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) sampleCommandId sampleTime)) ResponseMissing
     ]
   where
     lands command target =
@@ -138,6 +158,26 @@ forwardReplayOpenResponse =
   where
     prefix = "forward/replay equality: OpenResponse from ResponseMissing -- "
 
+-- forward/replay equality (plan 147): cross the persisted codec boundary,
+-- replay the emitted chain, and compare the final vertex and every register.
+forwardReplaySubmitVisitorResponse :: [(String, Bool)]
+forwardReplaySubmitVisitorResponse =
+  case step responseTransducer (ResponseMissing, initialResponseRegs) (SubmitVisitorResponse (SubmitVisitorResponseData sampleResponseId sampleInstrumentId 0 Attributed ViaForm (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) sampleCommandId sampleTime)) of
+    Nothing -> [(prefix <> "forward step accepted", False)]
+    Just (_, _, []) -> []
+    Just (forwardVertex, forwardRegs, emitted) ->
+      case mapM (\event -> parseResponseEvent (eventType responseCodec event) (encodeResponseEvent event)) emitted of
+        Left _ -> [(prefix <> "emitted chain decodes", False)]
+        Right decodedEvents ->
+          case applyEventsEither responseTransducer (ResponseMissing, initialResponseRegs) decodedEvents of
+            Left _ -> [(prefix <> "replay succeeds", False)]
+            Right (replayVertex, replayRegs) ->
+              [ (prefix <> "final vertex", replayVertex == forwardVertex)
+              , (prefix <> "register saveCount", (replayRegs ! #saveCount) == (forwardRegs ! #saveCount))
+              ]
+  where
+    prefix = "forward/replay equality: SubmitVisitorResponse from ResponseMissing -- "
+
 mappedConformanceAssertions :: [(String, Bool)]
 mappedConformanceAssertions =
   concat
@@ -145,6 +185,8 @@ mappedConformanceAssertions =
     , responseOpenedRunReferenceAssertions
     , answersSavedAnswerPatchAssertions
     , responseSubmittedSubmittedPathAssertions
+    , visitorResponseSubmittedAnswerPatchAssertions
+    , visitorResponseSubmittedSubmittedPathAssertions
     , structuralWirePolicyAssertions
     ]
 
@@ -169,6 +211,18 @@ answersSavedAnswerPatchAssertions =
 responseSubmittedSubmittedPathAssertions :: [(String, Bool)]
 responseSubmittedSubmittedPathAssertions =
   [ ("mapped codec round-trip: ResponseSubmitted/submittedPath/" <> T.unpack label, roundTrips (ResponseSubmitted (ResponseSubmittedData sampleResponseId mappedValue 0 sampleCommandId sampleTime)))
+  | (label, mappedValue) <- NonEmpty.toList (fixtureCases Fixtures.pathFixtures)
+  ]
+
+visitorResponseSubmittedAnswerPatchAssertions :: [(String, Bool)]
+visitorResponseSubmittedAnswerPatchAssertions =
+  [ ("mapped codec round-trip: VisitorResponseSubmitted/answerPatch/" <> T.unpack label, roundTrips (VisitorResponseSubmitted (VisitorResponseSubmittedData sampleResponseId sampleInstrumentId 0 Attributed ViaForm mappedValue (snd (NonEmpty.head (fixtureCases Fixtures.pathFixtures))) sampleCommandId sampleTime)))
+  | (label, mappedValue) <- NonEmpty.toList (fixtureCases Fixtures.answerPatchFixtures)
+  ]
+
+visitorResponseSubmittedSubmittedPathAssertions :: [(String, Bool)]
+visitorResponseSubmittedSubmittedPathAssertions =
+  [ ("mapped codec round-trip: VisitorResponseSubmitted/submittedPath/" <> T.unpack label, roundTrips (VisitorResponseSubmitted (VisitorResponseSubmittedData sampleResponseId sampleInstrumentId 0 Attributed ViaForm (snd (NonEmpty.head (fixtureCases Fixtures.answerPatchFixtures))) mappedValue sampleCommandId sampleTime)))
   | (label, mappedValue) <- NonEmpty.toList (fixtureCases Fixtures.pathFixtures)
   ]
 

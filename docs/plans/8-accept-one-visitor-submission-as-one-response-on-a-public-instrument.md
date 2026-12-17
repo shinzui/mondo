@@ -17,6 +17,11 @@ provenance:
       at: 2026-12-17T00:05:24Z
       mode: "update"
       note: "Align projection writes, consent, receipt suppression and both retention paths with MP-1."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T00:13:38Z
+      mode: "implement"
+      note: "Implement the visitor response command, projections and public access"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -55,10 +60,14 @@ a visitor through the core function, and reads the count back over HTTP.
 
 ## Progress
 
-- [ ] M1: `Response` accepts `SubmitVisitorResponse` from the missing state and goes straight
+- [x] M1: `Response` accepts `SubmitVisitorResponse` from the missing state and goes straight
       to submitted. The generated harness round-trips the new event, `just keiro-diff`
       reports that existing response history replays unchanged, and the conformance suite
-      passes with `--behavior-complete`.
+      passes with `--behavior-complete`. (2026-12-16: `.artifacts/replay-impact.json` is
+      `{"verdict":"replay-neutral"}`; Response behavior 35/35 filled; migration 0016 applies;
+      `mondo-core-domain`, `mondo-migrations-test`, `mondo-workers-removal` and
+      `mondo-server-authoring-replay` pass. The projected rows, timer and absent
+      reservation are asserted by `mondo-server-visitor` in M3.)
 - [ ] M2: A person who owns an instrument sets and reads its public access over HTTP. An
       agent is refused. An invalid origin is refused with the problem named. The
       `public-access` Hurl suite passes.
@@ -73,12 +82,26 @@ a visitor through the core function, and reads the count back over HTTP.
 
 ## Surprises & Discoveries
 
+- 2026-12-16: Adding `VisitorRespondent=visitor` to the shared `RespondentKind` enum made
+  `just keiro-diff` report `EnumCtorAdded` on `ResponseOpened.respondentKind` and a replay
+  verdict of `affected`, because that enum is part of the stored `ResponseOpened` payload.
+  Following this plan's recovery rule, the enum value was removed. `VisitorResponseSubmitted`
+  carries no respondent kind, so `visitor` exists only on the read side: the text written to
+  `mondo.responses.respondent_kind` and returned by the owner's reads. The diff is then
+  `replay-neutral`.
+
 MP-1 schedules timers in its live authority writer after inserting the state row.
 Both worker paths currently require a reservation. A visitor needs explicit coverage
 in both, including recovery when the timer is missing.
 
 
 ## Decision Log
+
+- Decision: The respondent kind `visitor` is not a value of the DSL enum `RespondentKind`.
+  It is a read-side value only, written by the response view for `VisitorResponseSubmitted`.
+  Rationale: Adding it to the enum changed the schema of the stored `ResponseOpened`
+  payload, which the replay gate forbids, and no event needs it.
+  Date: 2026-12-16
 
 - Decision: Public access is one command on Instrument, `SetPublicAccess`, that carries the
   whole settings record as one versioned JSON value.
@@ -272,8 +295,9 @@ it.
 
 ## Plan of Work
 
-**Milestone 1: one command, one submitted response.** In `domain/mondo/shared.keiro` add
-`VisitorRespondent=visitor` to `RespondentKind`. In `domain/mondo/response.keiro` add the
+**Milestone 1: one command, one submitted response.** Leave `RespondentKind` in
+`domain/mondo/shared.keiro` unchanged: adding a value there changes the stored
+`ResponseOpened` payload (see Surprises & Discoveries). In `domain/mondo/response.keiro` add the
 command `SubmitVisitorResponse` with the response, the instrument, the revision number, the
 identity policy, the collection mode, the answers as an `AnswerPatch` under the wire name
 `answers`, the path as a `StoredResponsePath` under the wire name `path`, the command
@@ -693,7 +717,7 @@ What exists after this plan, for the plans that follow:
   unavailable. `VisitorAccepted` holds the response identifier and whether it was a replay.
 - `Mondo.Response.Path.normalizeSubmission`.
 - The command `SubmitVisitorResponse`, the event `VisitorResponseSubmitted`, and the
-  respondent kind `visitor`.
+  read-side respondent kind `visitor`.
 - `mondo.response_state.visitor`, used for progress, retention and discard selection.
   Daily admission uses durable acceptance counts that survive removal.
 - `visitorSubmissions` in progress.

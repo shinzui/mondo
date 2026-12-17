@@ -1,0 +1,33 @@
+---
+type: Friction Entry
+title: "Creating a migration yields an unnamed file that breaks the migrate CLI"
+description: "The pg-migrate new command writes NNNN.sql without the description slug and the next CLI call, even --help, fails on the comment-only file, so each new migration needs a manual rename and manifest edit."
+generated:
+  by: "claude-code/claude-opus-5-5"
+  at: "2026-12-17T00:14:01Z"
+frictionId: FRIC-7
+status: logged
+impact: nuisance
+kind: tooling
+origin: "mori://shinzui/mondo"
+affects: "mori://shinzui/pg-migrate"
+plan: "docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md"
+workaround: "Renamed the file to the slugged name, edited the manifest, and wrote the SQL before calling the CLI again"
+---
+# Creating a migration yields an unnamed file that breaks the migrate CLI
+
+## Attempted
+
+just new-migration "add public access and visitor responses"
+
+## Encountered
+
+Created mondo-migrations/migrations/application/0016.sql; mondo-migrate new --help then failed with InvalidSql EmptySql
+
+```text
+user error (InvalidSql EmptySql)
+```
+
+## Workaround
+
+Renamed the file to the slugged name, edited the manifest, and wrote the SQL before calling the CLI again

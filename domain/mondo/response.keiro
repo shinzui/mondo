@@ -95,6 +95,13 @@ aggregate Response
   }
   event ResponseSubmitted = fields(SubmitResponse)
 
+  command SubmitVisitorResponse {
+    responseId:ResponseId instrumentId:InstrumentId revisionNumber:Natural identityPolicy:IdentityPolicy
+    collectionMode:CollectionMode answerPatch as "answers":AnswerPatch submittedPath as "path":StoredResponsePath
+    commandId:CommandId submittedAt:Time
+  }
+  event VisitorResponseSubmitted = fields(SubmitVisitorResponse)
+
   command ExpireResponse {
     responseId:ResponseId commandId:CommandId changedAt:Time
   }
@@ -119,6 +126,33 @@ aggregate Response
   InProgress -- OpenResponse -->
     outcome no-op ResponseNoOp.ResponseUnchanged
     goto InProgress
+
+  Missing -- SubmitVisitorResponse -->
+    guard cmd.revisionNumber > 0
+    outcome accepted
+    emit VisitorResponseSubmitted
+    goto SubmittedState
+
+  Missing -- SubmitVisitorResponse -->
+    guard cmd.revisionNumber == 0
+    outcome rejected ResponseRejection.InvalidResponseRevision
+    goto Missing
+
+  InProgress -- SubmitVisitorResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto InProgress
+
+  SubmittedState -- SubmitVisitorResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto SubmittedState
+
+  ExpiredState -- SubmitVisitorResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto ExpiredState
+
+  WithdrawnState -- SubmitVisitorResponse -->
+    outcome no-op ResponseNoOp.ResponseUnchanged
+    goto WithdrawnState
 
   Missing -- SaveAnswers -->
     outcome rejected ResponseRejection.ResponseNotFound
@@ -249,6 +283,10 @@ operation SaveAnswers
 
 
 operation SubmitResponse
+  command on Response
+    stream from responseId via responseStream
+
+operation SubmitVisitorResponse
   command on Response
     stream from responseId via responseStream
 

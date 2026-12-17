@@ -13,3 +13,4 @@
 0013-store-removal-audit-and-worklist.sql
 0014-track-withdrawal-delivery.sql
 0015-store-response-retention-clocks.sql
+0016-add-public-access-and-visitor-responses.sql

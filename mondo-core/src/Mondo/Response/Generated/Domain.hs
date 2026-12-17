@@ -47,6 +47,19 @@ data SubmitResponseData = SubmitResponseData
   }
   deriving stock (Generic, Eq, Show)
 
+data SubmitVisitorResponseData = SubmitVisitorResponseData
+  { responseId :: !ResponseId
+  , instrumentId :: !InstrumentId
+  , revisionNumber :: !Natural
+  , identityPolicy :: !IdentityPolicy
+  , collectionMode :: !CollectionMode
+  , answerPatch :: !AnswerPatch
+  , submittedPath :: !Path
+  , commandId :: !CommandId
+  , submittedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ExpireResponseData = ExpireResponseData
   { responseId :: !ResponseId
   , commandId :: !CommandId
@@ -64,6 +77,7 @@ data WithdrawResponseData = WithdrawResponseData
 data ResponseCommand = OpenResponse !OpenResponseData
   | SaveAnswers !SaveAnswersData
   | SubmitResponse !SubmitResponseData
+  | SubmitVisitorResponse !SubmitVisitorResponseData
   | ExpireResponse !ExpireResponseData
   | WithdrawResponse !WithdrawResponseData
   deriving stock (Generic, Eq, Show)
@@ -100,6 +114,19 @@ data ResponseSubmittedData = ResponseSubmittedData
   }
   deriving stock (Generic, Eq, Show)
 
+data VisitorResponseSubmittedData = VisitorResponseSubmittedData
+  { responseId :: !ResponseId
+  , instrumentId :: !InstrumentId
+  , revisionNumber :: !Natural
+  , identityPolicy :: !IdentityPolicy
+  , collectionMode :: !CollectionMode
+  , answerPatch :: !AnswerPatch
+  , submittedPath :: !Path
+  , commandId :: !CommandId
+  , submittedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data ResponseExpiredData = ResponseExpiredData
   { responseId :: !ResponseId
   , commandId :: !CommandId
@@ -117,6 +144,7 @@ data ResponseWithdrawnData = ResponseWithdrawnData
 data ResponseEvent = ResponseOpened !ResponseOpenedData
   | AnswersSaved !AnswersSavedData
   | ResponseSubmitted !ResponseSubmittedData
+  | VisitorResponseSubmitted !VisitorResponseSubmittedData
   | ResponseExpired !ResponseExpiredData
   | ResponseWithdrawn !ResponseWithdrawnData
   deriving stock (Generic, Eq, Show)

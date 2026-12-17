@@ -155,7 +155,7 @@ parseStoredResponsePathShape :: Value -> Parser StoredResponsePath.StoredRespons
 parseStoredResponsePathShape = \value0 -> do items0 <- (parseJSON value0 :: Parser [Value]); traverse (\(index0, item0) -> (parseResponsePathStepShape) item0 <?> Index index0) (zip [0..] items0)
 
 responseEventTypes :: NonEmpty EventType
-responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved", EventType "ResponseSubmitted", EventType "ResponseExpired", EventType "ResponseWithdrawn"]
+responseEventTypes = EventType "ResponseOpened" :| [EventType "AnswersSaved", EventType "ResponseSubmitted", EventType "VisitorResponseSubmitted", EventType "ResponseExpired", EventType "ResponseWithdrawn"]
 
 responseCodec :: Codec ResponseEvent
 responseCodec =
@@ -165,6 +165,7 @@ responseCodec =
         ResponseOpened{} -> EventType "ResponseOpened"
         AnswersSaved{} -> EventType "AnswersSaved"
         ResponseSubmitted{} -> EventType "ResponseSubmitted"
+        VisitorResponseSubmitted{} -> EventType "VisitorResponseSubmitted"
         ResponseExpired{} -> EventType "ResponseExpired"
         ResponseWithdrawn{} -> EventType "ResponseWithdrawn"
     , schemaVersion = 1
@@ -206,6 +207,19 @@ encodeResponseEvent = \case
       , "expectedSaveCount" .= payload.expectedSaveCount
       , "commandId" .= commandIdText payload.commandId
       , "changedAt" .= payload.changedAt
+      ]
+  VisitorResponseSubmitted payload ->
+    object
+      [ "kind" .= ("VisitorResponseSubmitted" :: Text)
+      , "responseId" .= responseIdText payload.responseId
+      , "instrumentId" .= instrumentIdText payload.instrumentId
+      , "revisionNumber" .= payload.revisionNumber
+      , "identityPolicy" .= identityPolicyText payload.identityPolicy
+      , "collectionMode" .= collectionModeText payload.collectionMode
+      , "answers" .= toJSON payload.answerPatch
+      , "path" .= encodeStoredResponsePathMapped payload.submittedPath
+      , "commandId" .= commandIdText payload.commandId
+      , "submittedAt" .= payload.submittedAt
       ]
   ResponseExpired payload ->
     object
@@ -258,6 +272,19 @@ parseResponseEvent (EventType tag) = mapLeftText . parseEither (withObject "Resp
                     <*> o .: "expectedSaveCount"
                     <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
                     <*> o .: "changedAt"
+                )
+        "VisitorResponseSubmitted" ->
+          VisitorResponseSubmitted
+            <$> ( VisitorResponseSubmittedData
+                    <$> (unsafeResponseIdFromLegacyText <$> o .: "responseId")
+                    <*> (unsafeInstrumentIdFromLegacyText <$> o .: "instrumentId")
+                    <*> o .: "revisionNumber"
+                    <*> explicitParseField (withText "IdentityPolicy" parseIdentityPolicy) o "identityPolicy"
+                    <*> explicitParseField (withText "CollectionMode" parseCollectionMode) o "collectionMode"
+                    <*> o .: "answers"
+                    <*> explicitParseField parseStoredResponsePathMapped o "path"
+                    <*> (unsafeCommandIdFromLegacyText <$> o .: "commandId")
+                    <*> o .: "submittedAt"
                 )
         "ResponseExpired" ->
           ResponseExpired

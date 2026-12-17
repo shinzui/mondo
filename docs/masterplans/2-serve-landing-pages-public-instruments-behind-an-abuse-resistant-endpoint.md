@@ -16,6 +16,11 @@ provenance:
       at: 2026-12-17T00:05:24Z
       mode: "update"
       note: "Reconcile MP-1 completion, visitor retry protection and the shared acceptance gates."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T00:13:38Z
+      mode: "implement"
+      note: "Start EP-1 and track child progress"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -282,7 +287,7 @@ Points.
 
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
-| 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | Not Started |
+| 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | In Progress |
 | 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Not Started |
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Not Started |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Not Started |

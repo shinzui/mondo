@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-17
+* **Addition**: FRIC-7 records nuisance tooling friction with mori://shinzui/postgresql-migrate: Creating a migration yields an unnamed file that breaks the migrate CLI
+
 ## 2026-12-16
 
 * **Update**: FRIC-6 accepted: Verified the corrected order in conformance and exercised the foreign key across an Invitation authority rebuild.

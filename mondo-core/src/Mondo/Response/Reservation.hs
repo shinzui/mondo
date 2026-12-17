@@ -21,7 +21,7 @@ import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Mondo.Generated.Nominals (InvitationId, invitationIdText)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
-import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseExpiredData (..), ResponseOpenedData (..), ResponseSubmittedData (..), ResponseWithdrawnData (..))
+import Mondo.Response.Generated.Domain (AnswersSavedData (..), ResponseEvent (..), ResponseExpiredData (..), ResponseOpenedData (..), ResponseSubmittedData (..), ResponseWithdrawnData (..), VisitorResponseSubmittedData (..))
 import Mondo.Response.Identity
 import Numeric.Natural (Natural)
 
@@ -105,6 +105,20 @@ applyResponseState (ResponseOpened event) =
           )
           Decode.noResult
     _ -> Tx.sql "DO $$ BEGIN RAISE EXCEPTION 'Invalid stored Response identifiers'; END $$"
+applyResponseState (VisitorResponseSubmitted event) = do
+  -- A visitor response starts submitted. It has no reservation, so the flag
+  -- is the only record that it was never an invited response.
+  rows <-
+    Tx.statement event $
+      preparable
+        "INSERT INTO mondo.response_state (response_id,instrument_id,revision,state,save_count,opened_at,submitted_at,retention_due_at,visitor) SELECT $1,$2,$3,'submitted',0,$4,$4,$4+instrument.retention_days*interval '24 hours',true FROM mondo.instrument_state instrument WHERE instrument.instrument_id=$2 AND instrument.retention_days > 0"
+        ( ((responseIdText . (.responseId)) >$< textParam)
+            <> ((instrumentIdText . (.instrumentId)) >$< textParam)
+            <> ((fromIntegral . (.revisionNumber)) >$< Encode.param (Encode.nonNullable Encode.int8))
+            <> ((.submittedAt) >$< Encode.param (Encode.nonNullable Encode.timestamptz))
+        )
+        Decode.rowsAffected
+  requireSingleUpdate rows
 applyResponseState (AnswersSaved event) = do
   rows <-
     Tx.statement event $
