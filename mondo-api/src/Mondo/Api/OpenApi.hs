@@ -7,6 +7,7 @@ import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.OpenApi
 import Data.OpenApi qualified as OpenApi
 import Data.Proxy (Proxy (..))
+import Data.Text (Text)
 import Mondo.Api (ServiceApi)
 import Mondo.Api.Auth (Authenticated)
 import Mondo.Api.Problem (Problem)
@@ -113,7 +114,21 @@ publicOpenApi =
       ?~ "The form as an HTML page to embed in a frame. The response's Content-Security-Policy lets only the allowed origins frame it (with X-Frame-Options: DENY when there are none), and every refusal is a fixed page that names no form. A browser is answered with a page whatever its Accept header says."
     & paths . ix "/f/{instrumentId}/form" . get . traverse . responses . responses %~ withoutStatuses [400]
     & paths . ix "/f/{instrumentId}/form" . get . traverse . responses . responses . at 429 ?~ rateLimitedPage
+    & paths . ix "/f/{instrumentId}/form" . post . traverse . operationId ?~ "submitPublicFormPage"
+    & paths . ix "/f/{instrumentId}/form" . post . traverse . description
+      ?~ "Post the served form, or a static page's own form. Refusals come in this order, each a fixed page that names no form: 429 for a client over its rate, 413 for a body over the limit, 415 for a body that is not form-encoded, 400 for an unreadable body, too many fields or a repeated mondo_ field, 404 when the form is unavailable, 403 unless Origin is this endpoint's own origin or one the owner allows, 400 without mondo_revision, then 400 without a token unless the owner allows plain posts from that origin. A token past its age, forged, or for a changed revision gets 409 and the current form with a new token. A submission sent too soon after the read, with the decoy field filled, or without required proof of work is discarded and answered exactly like an acceptance. Invalid answers get 422: the served form again with a message beside each failing question, or for a static page the failing questions by prompt and no value. A field that names no question is 422 and is never echoed. An accepted submission gets the owner's success page by 303, or the confirmation; no request can choose the target. A full daily cap is 429 with Retry-After until the next UTC midnight."
+    & paths . ix "/f/{instrumentId}/form" . post . traverse . responses . responses . at 429 ?~ rateLimitedPage
+    & paths . ix "/f/{instrumentId}/form" . post . traverse . responses . responses . at 413 ?~ fixedPageResponse "The fixed page for a body over the limit; checked before any lookup"
+    & paths . ix "/f/{instrumentId}/form" . post . traverse . responses . responses . at 415 ?~ fixedPageResponse "The fixed page for a body that is not form-encoded"
     & nullableProbeTimestamp
+
+fixedPageResponse :: Text -> Referenced Response
+fixedPageResponse text =
+  Inline
+    ( mempty
+        & description .~ text
+        & content .~ InsOrd.singleton "text/html;charset=utf-8" (mempty & schema ?~ Ref (Reference "HtmlPage"))
+    )
 
 -- | The limiter's refusal on an HTML route: the fixed page, with the same
 -- delay.

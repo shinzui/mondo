@@ -4,9 +4,12 @@ module Mondo.Public.Config (PublicSettings (..), loadPublicSettings, publicSetti
 
 import Data.ByteString qualified as Bytes
 import Data.Maybe (isJust)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Mondo.App.Settings
+import Mondo.Instrument.PublicAccess (parseOrigin)
+import Mondo.Instrument.PublicAccess qualified as PublicAccess
 import Mondo.Public.Automation (AutomationSettings (..))
 import Mondo.Public.ClientKey (TrustedProxies, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.FormToken (TokenKeys (..))
@@ -23,7 +26,10 @@ data PublicSettings = PublicSettings
     -- | Proxies whose @X-Forwarded-For@ names the client.
     trustedProxies :: !TrustedProxies,
     rate :: !RateSettings,
-    automation :: !AutomationSettings
+    automation :: !AutomationSettings,
+    -- | The origin visitors' browsers see this process at. A post of the
+    -- served form names it in @Origin@.
+    baseOrigin :: !PublicAccess.Origin
   }
 
 loadPublicSettings :: IO (Maybe PublicSettings)
@@ -94,7 +100,8 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
              ("MONDO_PUBLIC_PREVIOUS_FORM_TOKEN_KEYS", "public.previous-form-token-keys"),
              ("MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS", "public.form-token-minimum-seconds"),
              ("MONDO_PUBLIC_FORM_TOKEN_MAXIMUM_SECONDS", "public.form-token-maximum-seconds"),
-             ("MONDO_PUBLIC_PROOF_OF_WORK_BITS", "public.proof-of-work-bits")
+             ("MONDO_PUBLIC_PROOF_OF_WORK_BITS", "public.proof-of-work-bits"),
+             ("MONDO_PUBLIC_BASE_URL", "public.base-url")
            ]
 
 publicSettingsConfig :: Config PublicSettings
@@ -120,6 +127,7 @@ publicSettingsConfig =
             <*> setting "public.form-token-maximum-seconds" "Seconds a form token is accepted" 7200
             <*> setting "public.proof-of-work-bits" "Leading zero bits of proof of work a form asks for" 16
         )
+    <*> required (publicSetting (keyOf "public.base-url") "The absolute URL visitors reach this process at, such as https://forms.example.com" (parsedDecoder "absolute URL" parseBaseUrl))
   where
     automationSettings current previous minimumSeconds maximumSeconds workBits =
       AutomationSettings
@@ -132,3 +140,10 @@ publicSettingsConfig =
       withDefault
         (publicSetting (keyOf name) description boundedIntegralDecoder)
         (constantDefault (RuleName ("default-" <> name)) description value)
+
+-- | The origin of an absolute URL with no path beyond @/@: @https@, or
+-- @http@ for a loopback host, as an allowed origin.
+parseBaseUrl :: Text -> Either Text PublicAccess.Origin
+parseBaseUrl raw =
+  maybe (Left "Use an absolute https URL with no path, such as https://forms.example.com.") Right $
+    parseOrigin (maybe raw id (Text.stripSuffix "/" (Text.strip raw)))

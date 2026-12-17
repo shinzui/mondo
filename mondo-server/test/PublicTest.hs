@@ -31,6 +31,7 @@ import Mondo.Instrument.Command (CreateDecision (..), applyCreateInstrument, pre
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Event (CreateInstrumentData (..))
 import Mondo.Instrument.Identity (IdentityPolicy (..), InstrumentId, instrumentIdText)
+import Mondo.Instrument.PublicAccess (Origin, parseOrigin)
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
@@ -40,6 +41,7 @@ import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encodi
 import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.Config (PublicSettings (..))
 import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey)
+import Mondo.Public.FormBody (renderFormPairs)
 import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
 import Mondo.Public.RateLimit (Limiter, RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
 import Mondo.Response.Visitor (readPublicForm)
@@ -84,7 +86,7 @@ main =
       let healthy = boolCheck "all" (pure True)
           -- No minimum fill time, so the functional checks need not wait;
           -- the automation checks build their own applications.
-          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey}
+          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin}
       -- The functional checks send many requests from one peer; the rate
       -- checks below use their own limiter and clock.
       unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
@@ -111,6 +113,8 @@ main =
       verifyCounterBounds config
       verifyDisclosure
       verifyFormPage config owner caller app limited
+      verifyServedPosts url config owner caller public unlimited app
+      verifyPlainPosts url config owner caller app
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
       verifyDisconnected url app limited path
@@ -639,9 +643,10 @@ verifyFormPage config owner caller app limited = do
   unless (ended == AcceptedInstrument) (fail "Closing failed.")
   off <- openInstrument config owner caller "Withdrawn page"
   setAccess owner off "public-access-page-off-01" (object ["enabled" .= False, "allowedOrigins" .= ([] :: [Text])])
-  missing <-
-    traverse (\target -> send app methodGet target [("Origin", allowed)] Nothing) $
-      [wellFormedUnknown <> "/form", "/f/not-an-identifier/form", pagePath draft, pagePath closed, pagePath off]
+  let unavailable = [wellFormedUnknown <> "/form", "/f/not-an-identifier/form", pagePath draft, pagePath closed, pagePath off]
+  pageReads <- traverse (\target -> send app methodGet target [("Origin", allowed)] Nothing) unavailable
+  posts <- traverse (\target -> formPost app target [("Origin", self)] [("mondo_revision", "1"), (questionIdText q1, "yes")]) unavailable
+  let missing = pageReads <> posts
   forM_ missing $ \response -> do
     expectStatus 404 response
     expectPageHeaders False response
@@ -665,6 +670,270 @@ verifyFormPage config owner caller app limited = do
       (before, after)
         | Bytes.null after -> [before]
         | otherwise -> before : splitOn needle (Bytes.drop (Bytes.length needle) after)
+
+-- Posting the served form -------------------------------------------------------
+
+-- | The served form's post: acceptance and replay, a message per failing
+-- question with the entered values, silent drops, a fresh form for an
+-- expired token or a changed revision, the owner's success page, and pages
+-- for every refusal.
+verifyServedPosts :: Text -> AppConfig -> Application -> Caller -> PublicSettings -> Limiter -> Application -> IO ()
+verifyServedPosts url config owner caller public unlimited app = do
+  let healthy = boolCheck "all" (pure True)
+      qn = question "question_01h455vb4pex5vsknk084sn0nn"
+      qs = question "question_01h455vb4pex5vsknk084sn0ss"
+  instrument <-
+    openInstrumentWith config owner caller "Served posts" $
+      Definition
+        [ Question q1 "Did you visit before?" YesNo True Nothing,
+          Question qn "How many times?" (NumberRange 0 100) True Nothing,
+          Question qs "Why not?" (FreeText 200) False (Just (Conditional (Equals q1 (Bool False)))),
+          Question q3 "Anything else?" (FreeText 200) False Nothing
+        ]
+        "The team reads these answers."
+  let path = pagePathOf instrument
+      responses = visitorResponses url instrument
+      post = formPost app path [("Origin", self)]
+      answers token values = ("mondo_token", token) : ("mondo_revision", "1") : values
+      valid = [(questionIdText q1, "yes"), (questionIdText qn, "3"), (questionIdText qs, "skipped because the visitor came before"), (questionIdText q3, "Kept answer 41a7")]
+  token <- pageToken app path
+  accepted <- post (answers token valid)
+  expectConfirmation accepted
+  (`expectCount` "1") =<< responses
+  -- The appended event holds the kept answers and not the skipped one.
+  kept <- psqlScalar url "SELECT count(*) FROM kiroku.events WHERE data::text LIKE '%Kept answer 41a7%'"
+  skipped <- psqlScalar url "SELECT count(*) FROM kiroku.events WHERE data::text LIKE '%skipped because the visitor came before%'"
+  unless (kept == "1" && skipped == "0") (fail ("A skipped answer was stored, or a kept one lost: " <> kept <> " " <> skipped))
+  replayed <- post (answers token valid)
+  expectConfirmation replayed
+  (`expectCount` "1") =<< responses
+  -- A required answer missing and text in a number field: both messages,
+  -- the other values kept and escaped.
+  second <- pageToken app path
+  invalid <- post (answers second [(questionIdText qn, "ten"), (questionIdText q3, "\"><script>alert(1)</script>")])
+  expectStatus 422 invalid
+  expectPageHeaders True invalid
+  unless
+    ( bodyHas "This question needs an answer." invalid
+        && bodyHas "This answer is not in the expected form." invalid
+        && bodyHas ("aria-describedby=\"" <> Text.encodeUtf8 (questionIdText qn) <> "-problem\"") invalid
+        && bodyHas "value=\"ten\"" invalid
+        && bodyHas "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</textarea>" invalid
+        && countBody "<script" invalid == 1
+        && bodyHas (Text.encodeUtf8 second) invalid
+    )
+    (fail ("The invalid form is not as specified: " <> show invalid.simpleBody))
+  (`expectCount` "1") =<< responses
+  -- After correcting it, the same token is accepted.
+  corrected <- post (answers second [(questionIdText q1, "no"), (questionIdText qn, "0")])
+  expectConfirmation corrected
+  (`expectCount` "2") =<< responses
+  -- Drops: too soon, or the decoy filled, answered as received.
+  counted <- newCounters config.meter
+  patient <- Public.mkPublicAppWith unlimited counted config public {automation = automationWith 60 [] tokenKey} healthy healthy
+  early <- pageToken patient path
+  formPost patient path [("Origin", self)] (answers early valid) >>= expectConfirmation
+  decoyToken <- pageToken app path
+  post (("website", "https://spam.example") : answers decoyToken valid) >>= expectConfirmation
+  (`expectCount` "2") =<< responses
+  -- A forged or expired token: the form again with a new token, the values
+  -- and the notice; sending it again is accepted.
+  expired <- post (answers (Text.dropEnd 2 decoyToken <> "zz") [(questionIdText q1, "yes"), (questionIdText qn, "7")])
+  expectStatus 409 expired
+  fresh <- tokenIn expired
+  unless
+    (bodyHas "This form expired before it was sent." expired && bodyHas "value=\"7\"" expired && fresh /= decoyToken)
+    (fail ("The expired form is not as specified: " <> show expired.simpleBody))
+  post (answers fresh [(questionIdText q1, "yes"), (questionIdText qn, "7")]) >>= expectConfirmation
+  (`expectCount` "3") =<< responses
+  -- No origin, a null origin and another origin are refused.
+  forM_ [[], [("Origin", "null")], [("Origin", other)]] $ \headers -> do
+    refusedToken <- pageToken app path
+    refused <- formPost app path headers (answers refusedToken valid)
+    expectStatus 403 refused
+    expectPageHeaders False refused
+  -- Unexpected fields cannot choose a target and are never echoed.
+  forM_ ["next", "redirect", "successUrl"] $ \field -> do
+    fieldToken <- pageToken app path
+    unexpected <- post ((field, "https://evil.example") : answers fieldToken valid)
+    expectStatus 422 unexpected
+    unless (bodyHas "The form sent a field it does not have." unexpected && not (bodyHas "evil.example" unexpected)) (fail "An unknown field was reflected.")
+  -- The owner's success page, which no request can change.
+  setAccess owner instrument "public-access-served-success" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "successUrl" .= ("https://www.example.com/thanks" :: Text)])
+  successToken <- pageToken app path
+  redirected <- formPost app (path <> "?next=https://evil.example") [("Origin", self)] (answers successToken [(questionIdText q1, "yes"), (questionIdText qn, "9")])
+  expectStatus 303 redirected
+  unless (header "Location" redirected == Just "https://www.example.com/thanks") (fail ("The redirect is not the owner's page: " <> show redirected.simpleHeaders))
+  -- A new revision: the old page gets the new consent and no old values.
+  saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing] "Revised consent 2c9e."))
+  unless (saved == AcceptedDraft 2) (fail ("The second draft failed: " <> show saved))
+  republished <- author config caller instrument (PublishDraft 2 1)
+  unless (republished == AcceptedRevision 2) (fail "Republication failed.")
+  staleToken <- pure successToken
+  changed <- post (answers staleToken [(questionIdText q1, "yes"), (questionIdText qn, "4")])
+  expectStatus 409 changed
+  newToken <- tokenIn changed
+  unless
+    (bodyHas "Revised consent 2c9e." changed && bodyHas "This form has changed" changed && not (bodyHas "value=\"4\"" changed) && bodyHas "name=\"mondo_revision\" value=\"2\"" changed)
+    (fail ("The changed form is not as specified: " <> show changed.simpleBody))
+  resent <- formPost app path [("Origin", self)] [("mondo_token", newToken), ("mondo_revision", "2"), (questionIdText q1, "no")]
+  expectStatus 303 resent
+  (`expectCount` "5") =<< responses
+  -- A full daily cap is the rate page with the delay until midnight.
+  capped <- openInstrument config owner caller "Capped served form"
+  setAccess owner capped "public-access-served-cap" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "dailyCap" .= (1 :: Int)])
+  firstToken <- pageToken app (pagePathOf capped)
+  formPost app (pagePathOf capped) [("Origin", self)] [("mondo_token", firstToken), ("mondo_revision", "1"), (questionIdText q1, "yes"), (questionIdText q2, "cap@example.com")] >>= expectConfirmation
+  lateToken <- pageToken app (pagePathOf capped)
+  full <- formPost app (pagePathOf capped) [("Origin", self)] [("mondo_token", lateToken), ("mondo_revision", "1"), (questionIdText q1, "no"), (questionIdText q2, "late@example.com")]
+  expectStatus 429 full
+  expectPageHeaders False full
+  unless
+    (maybe False (\delay -> maybe False (> 0) (readMaybe (Char8.unpack delay) :: Maybe Int)) (header "Retry-After" full) && bodyHas "Too many submissions" full)
+    (fail ("The full cap page is not as specified: " <> show full.simpleHeaders))
+  -- Malformed bodies are fixed pages before any lookup.
+  forM_ [path, wellFormedUnknown <> "/form"] $ \target -> do
+    repeated <- formPost app target [("Origin", self)] [("mondo_revision", "1"), ("mondo_revision", "1")]
+    expectStatus 400 repeated
+    expectPageHeaders False repeated
+    many <- formPost app target [("Origin", self)] (replicate 201 ("mondo_revision", "1"))
+    expectStatus 400 many
+  noRevision <- formPost app path [("Origin", self)] [("mondo_token", newToken)]
+  expectStatus 400 noRevision
+  notForm <- send app methodPost path (("Origin", self) : json) (Just "{}")
+  expectStatus 415 notForm
+  expectPageHeaders False notForm
+  -- A client over its rate gets the same fixed page for any form. This
+  -- limiter's clock stands still, so it has its own.
+  frozen <- newLimiter defaultRates (pure 5000)
+  limited <- Public.mkPublicAppWith frozen counted config public healthy healthy
+  drained <- traverse (const (formPost' limited (peer 41) path [])) [1 .. 7 :: Int]
+  unknown <- traverse (const (formPost' limited (peer 42) (wellFormedUnknown <> "/form") [])) [1 .. 7 :: Int]
+  case (last drained, last unknown) of
+    (left, right) -> do
+      forM_ [left, right] (expectStatus 429)
+      unless (left.simpleBody == right.simpleBody && left.simpleHeaders == right.simpleHeaders) (fail "The rate pages of a form post differ.")
+  where
+    formPost' application from target pairs =
+      sendFrom from application methodPost target ((hContentType, "application/x-www-form-urlencoded") : [("Origin", self)]) (Just (Lazy.fromStrict (renderFormPairs pairs)))
+
+-- Plain posts ---------------------------------------------------------------------
+
+-- | A static page's own form, with no token: accepted only with plain posts
+-- on and an allowed origin, recorded once per identical content in an hour,
+-- and answered with pages that show no entered value.
+verifyPlainPosts :: Text -> AppConfig -> Application -> Caller -> Application -> IO ()
+verifyPlainPosts url config owner caller app = do
+  instrument <- openInstrument config owner caller "Plain posts"
+  setAccess owner instrument "public-access-plain-on" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "plainPost" .= True])
+  let path = pagePathOf instrument
+      responses = visitorResponses url instrument
+      post headers values = formPost app path headers (("mondo_revision", "1") : values)
+      content email = [(questionIdText q1, "yes"), (questionIdText q2, email)]
+  post [("Origin", allowed)] (content "plain@example.com") >>= expectConfirmation
+  (`expectCount` "1") =<< responses
+  post [("Origin", allowed)] (content "plain@example.com") >>= expectConfirmation
+  (`expectCount` "1") =<< responses
+  post [("Origin", allowed)] (content "other@example.com") >>= expectConfirmation
+  (`expectCount` "2") =<< responses
+  -- An explicit key is the key; a short one is refused.
+  post [("Origin", allowed)] (("mondo_key", "plain-explicit-key-0001") : content "keyed@example.com") >>= expectConfirmation
+  post [("Origin", allowed)] (("mondo_key", "plain-explicit-key-0001") : content "keyed@example.com") >>= expectConfirmation
+  (`expectCount` "3") =<< responses
+  short <- post [("Origin", allowed)] (("mondo_key", "short") : content "short@example.com")
+  expectStatus 400 short
+  -- No origin, a null origin, another origin and the endpoint's own create
+  -- nothing.
+  forM_ [[], [("Origin", "null")], [("Origin", other)], [("Origin", self)]] $ \headers -> do
+    refused <- post headers (content "refused@example.com")
+    unless (statusCode refused.simpleStatus `elem` [400, 403]) (fail ("A plain post was not refused: " <> show refused.simpleStatus))
+  -- Invalid answers: the failing questions by prompt, and no value.
+  invalid <- post [("Origin", allowed)] [(questionIdText q2, "not-an-address<b>")]
+  expectStatus 422 invalid
+  unless
+    ( bodyHas "Did you visit before?" invalid
+        && bodyHas "This question needs an answer." invalid
+        && bodyHas "Your email" invalid
+        && bodyHas "This answer is not in the expected format." invalid
+        && not (bodyHas "not-an-address" invalid)
+    )
+    (fail ("The plain error page is not as specified: " <> show invalid.simpleBody))
+  unknownField <- post [("Origin", allowed)] (("redirect", "https://evil.example") : content "unknown@example.com")
+  expectStatus 422 unknownField
+  unless (not (bodyHas "redirect" unknownField) && bodyHas "The form sent a field it does not have." unknownField) (fail "A plain post reflected a field name.")
+  -- The revision is required, and a stale one is refused.
+  missing <- formPost app path [("Origin", allowed)] (content "norevision@example.com")
+  expectStatus 400 missing
+  saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing, Question q2 "Your email" (FormattedText Email) True Nothing] "Revised plain consent."))
+  unless (saved == AcceptedDraft 2) (fail "The plain draft failed.")
+  republished <- author config caller instrument (PublishDraft 2 1)
+  unless (republished == AcceptedRevision 2) (fail "Plain republication failed.")
+  stale <- post [("Origin", allowed)] (content "stale@example.com")
+  expectStatus 409 stale
+  unless (bodyHas "This form is out of date." stale) (fail "The stale page does not say so.")
+  (`expectCount` "3") =<< responses
+  receipts <- psqlScalar url ("SELECT count(*) FROM mondo.command_receipts receipt JOIN mondo.response_state state ON state.response_id = receipt.resource_id WHERE receipt.actor_kind = 'visitor' AND state.instrument_id = '" <> Text.unpack (instrumentIdText instrument) <> "'")
+  unless (receipts == "3") (fail ("Refused plain posts left receipts: " <> receipts))
+  -- With plain posts off, the same post needs a token.
+  setAccess owner instrument "public-access-plain-off" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed]])
+  off <- formPost app path [("Origin", allowed)] (("mondo_revision", "2") : content "off@example.com")
+  expectStatus 400 off
+  unless (bodyHas "This form can only be sent from its own page." off) (fail "The plain-off page does not say so.")
+  (`expectCount` "3") =<< responses
+
+self :: ByteString
+self = "https://forms.example.org"
+
+selfOrigin :: Origin
+selfOrigin = maybe (error "Invalid test origin.") id (parseOrigin (Text.decodeUtf8 self))
+
+pagePathOf :: InstrumentId -> ByteString
+pagePathOf instrument = "/f/" <> Text.encodeUtf8 (instrumentIdText instrument) <> "/form"
+
+formPost :: Application -> ByteString -> [(HeaderName, ByteString)] -> [(Text, Text)] -> IO SResponse
+formPost app path headers pairs =
+  send app methodPost path ((hContentType, "application/x-www-form-urlencoded") : headers) (Just (Lazy.fromStrict (renderFormPairs pairs)))
+
+-- | Read the served form and return its token.
+pageToken :: Application -> ByteString -> IO Text
+pageToken app path = send app methodGet path [] Nothing >>= tokenIn
+
+tokenIn :: SResponse -> IO Text
+tokenIn response =
+  case Bytes.breakSubstring prefix (Lazy.toStrict response.simpleBody) of
+    (_, rest)
+      | not (Bytes.null rest) -> pure (Text.decodeUtf8 (Bytes.takeWhile (/= 34) (Bytes.drop (Bytes.length prefix) rest)))
+    _ -> fail ("The page carries no token: " <> show response.simpleBody)
+  where
+    prefix = "name=\"mondo_token\" value=\""
+
+visitorResponses :: Text -> InstrumentId -> IO String
+visitorResponses url instrument = psqlScalar url ("SELECT count(*) FROM mondo.response_state WHERE visitor AND instrument_id = '" <> Text.unpack (instrumentIdText instrument) <> "'")
+
+expectCount :: String -> String -> IO ()
+expectCount actual expected = unless (actual == expected) (fail ("Expected " <> expected <> " visitor responses, found " <> actual))
+
+-- | The confirmation, which holds no form and may be framed where the form
+-- was.
+expectConfirmation :: SResponse -> IO ()
+expectConfirmation response = do
+  expectStatus 200 response
+  unless
+    ( header "Content-Type" response == Just "text/html;charset=utf-8"
+        && header "Referrer-Policy" response == Just "no-referrer"
+        && maybe False ("; frame-ancestors https://www.example.com" `Bytes.isSuffixOf`) (header "Content-Security-Policy" response)
+        && isNothing (header "Set-Cookie" response)
+        && bodyHas "Your answers were received." response
+    )
+    (fail ("Not the confirmation: " <> show response.simpleHeaders <> " " <> show response.simpleBody))
+
+countBody :: ByteString -> SResponse -> Int
+countBody needle response = go (Lazy.toStrict response.simpleBody)
+  where
+    go haystack = case Bytes.breakSubstring needle haystack of
+      (_, rest)
+        | Bytes.null rest -> 0
+        | otherwise -> 1 + go (Bytes.drop (Bytes.length needle) rest)
 
 bodyHas :: ByteString -> SResponse -> Bool
 bodyHas needle response = needle `Bytes.isInfixOf` Lazy.toStrict response.simpleBody

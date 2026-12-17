@@ -87,11 +87,41 @@ come back.
       drained client gets the same `429` page with `Retry-After` for an existing and
       an unknown form. The JS SHA-256 matches Bun's for every padding boundary and
       solves 16 bits in 56 ms under Bun.)
-- [ ] M3: A post of the served form is accepted, or comes back with a message per failing
+- [x] M3: A post of the served form is accepted, or comes back with a message per failing
       question and the entered values kept. Proof of work is computed by the form's script
       when the instrument requires it.
-- [ ] M4: A static page on an allowed origin posts its own form when the owner turned plain
+      (2026-12-17: `mondo-server-public` posts the served form with the endpoint's own
+      `Origin` and gets the confirmation: one response, whose event holds the kept
+      answers and not the value for the skipped question. The same post again is
+      confirmed and creates nothing. A required answer left empty and `ten` in a number
+      field give `422`: both messages, `aria-describedby` on the control, `ten` and an
+      escaped `"><script>` kept, one script element and the original token. After
+      correcting, the same token is accepted. A token posted too soon (an application
+      with a 60-second minimum), and the decoy filled, get the same confirmation and
+      create nothing. A forged token gets `409` with a new token, the entered `7` and
+      the expiry notice, and the resubmission is accepted. No `Origin`, `null` and
+      another origin get the `403` page. `next`, `redirect` and `successUrl` fields get
+      `422` and are not echoed. With a success URL, an accepted post to
+      `…/form?next=https://evil.example` gets `303` to exactly the owner's URL. After a
+      second revision, the old page's post gets `409` with the new consent, revision 2
+      and none of the old values, and its resubmission is accepted. A full cap of one
+      gets the `429` page with a positive `Retry-After`. A repeated reserved field and
+      201 fields get `400` pages for an existing and an unknown form, a JSON body gets
+      the `415` page, and POST to an unavailable form gets the GET's `404` page. The
+      7th post from a drained client gets the same `429` page for any form. The browser
+      timing of proof of work is recorded under M5.)
+- [x] M4: A static page on an allowed origin posts its own form when the owner turned plain
       posts on, and gets a confirmation, a redirect or an error page.
+      (2026-12-17: with plain posts on, a tokenless post from the allowed origin is
+      confirmed and creates one response. The identical post again creates nothing,
+      and other answers create a second. A valid `mondo_key` is the key, and `short`
+      gets `400`. No `Origin`, `null`, another origin and the endpoint's own create
+      nothing. Invalid answers get `422`, naming "Did you visit before?" and "Your
+      email" with their sentences and not the entered value. A `redirect` field gets
+      `422` without its name. A missing `mondo_revision` gets `400`. After a new
+      revision, the stale copy gets `409` "This form is out of date". There are still
+      three responses and three receipts. With plain posts off, the post gets the
+      `400` "only from its own page" page.)
 - [ ] M5: The `form` suite passes in `scripts/http-conformance`, the browser checks are
       recorded, and the embedding guide, the ADR and the specification are updated.
 
@@ -105,6 +135,25 @@ sharing its URL across origins. Keep the JSON default and reject null origins.
 
 
 ## Decision Log
+
+- Decision: The served form's post must name an origin: the endpoint's own
+  (`public.base-url`) or one the owner allows. A post without `Origin`, or with `null`,
+  is refused with the `403` page. The malformed-body checks (encoding, field count,
+  repeated reserved field) run before the lookup; a missing revision is checked after
+  the form and the origin, as the JSON route checks its envelope.
+  Rationale: Every browser in use sends `Origin` on a form post, and the served form's
+  `Referrer-Policy: same-origin` keeps it from being `null`. A post without one is not
+  from a browser on a page Mondo or the owner serves.
+  Date: 2026-12-17
+
+- Decision: Answers to an expired, forged or changed form get `409` with the current
+  form, not `200`. Invalid answers to the served form get `422` with the form, the
+  original token and the entered values. The confirmation's policy frames like the form
+  and holds no form.
+  Rationale: The plan's acceptance names these statuses, and a status other than 200
+  keeps the counters and a page's own script able to tell a refusal from a received
+  submission.
+  Date: 2026-12-17
 
 - Decision: The fixed pages that name no form (unavailable, too many, too large,
   unreadable, not allowed) carry `default-src 'none'; base-uri 'none'; style-src <hash>;

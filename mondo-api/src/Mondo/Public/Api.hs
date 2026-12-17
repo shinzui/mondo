@@ -17,13 +17,19 @@ module Mondo.Public.Api
     HTML,
     HtmlPage (..),
     FormPageResult (..),
+    FormEncoded,
+    FormFields (..),
+    SubmitPageResult (..),
   )
 where
 
-import Control.Lens ((&), (?~))
+import Control.Lens ((&), (.~), (?~))
 import Data.Aeson (FromJSON (..), Options (..), ToJSON (..), Value, defaultOptions, genericToEncoding, genericToJSON)
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
-import Data.OpenApi (NamedSchema (..), OpenApiType (..), OpenApiTypeValue (..), ToSchema (..), description, type_)
+import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
+import Data.OpenApi (NamedSchema (..), OpenApiType (..), OpenApiTypeValue (..), Referenced (..), ToSchema (..), additionalProperties, description, properties, type_)
+import Data.OpenApi qualified as OpenApi
 import Data.Proxy (Proxy (..))
 import Data.SOP (I (..), NS (..))
 import Data.Text (Text)
@@ -34,7 +40,7 @@ import Mondo.Instrument.AuthoringApi (JsonObject)
 import Network.HTTP.Media ((//), (/:))
 import Numeric.Natural (Natural)
 import Servant.API
-import Servant.API.MultiVerb (AsUnion (..), MultiVerb, Respond, RespondAs, RespondEmpty)
+import Servant.API.MultiVerb (AsUnion (..), MultiVerb, Respond, RespondAs, RespondEmpty, WithHeaders)
 import Servant.Health (HealthApi)
 
 data PublicApi mode = PublicApi
@@ -57,7 +63,12 @@ data PublicFormApi mode = PublicFormApi
           :> ReqBody' '[Required, Lenient] '[JSON] SubmissionBody
           :> MultiVerb 'POST '[JSON] (ProblemResponsesWith 200 "Submission received" "Form unavailable" Received) (Result Received),
     preflight :: mode :- MultiVerb 'OPTIONS '[JSON] PreflightResponses PreflightResult,
-    readPage :: mode :- "form" :> MultiVerb 'GET '[HTML] FormPageResponses FormPageResult
+    readPage :: mode :- "form" :> MultiVerb 'GET '[HTML] FormPageResponses FormPageResult,
+    submitPage ::
+      mode
+        :- "form"
+          :> ReqBody' '[Required, Lenient] '[FormEncoded] FormFields
+          :> MultiVerb 'POST '[HTML] SubmitPageResponses SubmitPageResult
   }
   deriving stock (Generic)
 
@@ -212,3 +223,78 @@ instance AsUnion FormPageResponses FormPageResult where
     S (Z (I page)) -> FormPageMissing page
     S (S (Z (I page))) -> FormPageUnavailable page
     S (S (S impossible)) -> case impossible of {}
+
+-- | @application/x-www-form-urlencoded@, as a browser sends an HTML form.
+data FormEncoded
+
+instance Accept FormEncoded where
+  contentType _ = "application" // "x-www-form-urlencoded"
+
+-- | The body of a form post, kept as received: the handler counts and
+-- decodes its fields after the limits and before any lookup.
+newtype FormFields = FormFields {encoded :: ByteString}
+  deriving stock (Eq, Show)
+
+instance MimeUnrender FormEncoded FormFields where
+  mimeUnrender _ = Right . FormFields . Lazy.toStrict
+
+instance MimeRender FormEncoded FormFields where
+  mimeRender _ fields = Lazy.fromStrict fields.encoded
+
+instance ToSchema FormFields where
+  declareNamedSchema _ =
+    pure . NamedSchema (Just "FormFields") $
+      mempty
+        & type_ ?~ OpenApiTypeSingle OpenApiObject
+        & description
+          ?~ "The fields of an HTML form. mondo_revision is required: the revision whose consent text the page shows. mondo_token is the served form's token; a static page with plain posts allowed omits it and may send mondo_key, a retry key of 16 or more characters. mondo_work is the proof-of-work counter and website the decoy field, left empty. Every other field is named by a question's identifier: yes or no, an option key (repeated for multiple choice), an integer, a decimal number, a YYYY-MM-DD date, or text. Any other field name is refused."
+        & properties
+          .~ InsOrd.fromList
+            [ (name, Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiString))
+            | name <- ["mondo_revision", "mondo_token", "mondo_key", "mondo_work", "website"]
+            ]
+        & OpenApi.required .~ ["mondo_revision"]
+        & additionalProperties ?~ OpenApi.AdditionalPropertiesSchema (Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiString))
+
+type SubmitPageResponses =
+  '[ Respond 200 "The confirmation, the same for an accepted and a discarded submission" HtmlPage,
+     WithHeaders '[Header "Location" Text] Text (RespondEmpty 303 "Received; continue at the owner's success page"),
+     Respond 400 "The fixed page for a missing revision, a missing token, a repeated reserved field or an unreadable body" HtmlPage,
+     Respond 403 "The fixed page for an origin the form does not allow" HtmlPage,
+     Respond 404 "The fixed page for a form that is not available" HtmlPage,
+     Respond 409 "The served form again with a new token, after a token past its age or a changed revision; a conflict with an earlier submission under the same key; or a static page whose revision is out of date" HtmlPage,
+     Respond 422 "The served form again with a message beside each failing question, or for a static page a list of the failing questions" HtmlPage,
+     Respond 503 "The fixed page for a dependency that is unavailable" HtmlPage
+   ]
+
+data SubmitPageResult
+  = SubmitPageShown !HtmlPage
+  | SubmitPageRedirect !Text
+  | SubmitPageInvalid !HtmlPage
+  | SubmitPageRefused !HtmlPage
+  | SubmitPageMissing !HtmlPage
+  | SubmitPageConflict !HtmlPage
+  | SubmitPageUnprocessable !HtmlPage
+  | SubmitPageUnavailable !HtmlPage
+  deriving stock (Eq, Show)
+
+instance AsUnion SubmitPageResponses SubmitPageResult where
+  toUnion = \case
+    SubmitPageShown page -> Z (I page)
+    SubmitPageRedirect target -> S (Z (I target))
+    SubmitPageInvalid page -> S (S (Z (I page)))
+    SubmitPageRefused page -> S (S (S (Z (I page))))
+    SubmitPageMissing page -> S (S (S (S (Z (I page)))))
+    SubmitPageConflict page -> S (S (S (S (S (Z (I page))))))
+    SubmitPageUnprocessable page -> S (S (S (S (S (S (Z (I page)))))))
+    SubmitPageUnavailable page -> S (S (S (S (S (S (S (Z (I page))))))))
+  fromUnion = \case
+    Z (I page) -> SubmitPageShown page
+    S (Z (I target)) -> SubmitPageRedirect target
+    S (S (Z (I page))) -> SubmitPageInvalid page
+    S (S (S (Z (I page)))) -> SubmitPageRefused page
+    S (S (S (S (Z (I page))))) -> SubmitPageMissing page
+    S (S (S (S (S (Z (I page)))))) -> SubmitPageConflict page
+    S (S (S (S (S (S (Z (I page))))))) -> SubmitPageUnprocessable page
+    S (S (S (S (S (S (S (Z (I page)))))))) -> SubmitPageUnavailable page
+    S (S (S (S (S (S (S (S impossible))))))) -> case impossible of {}

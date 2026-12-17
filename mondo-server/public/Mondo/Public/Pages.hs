@@ -6,6 +6,11 @@
 -- whether or not the form exists.
 module Mondo.Public.Pages
   ( fixedPage,
+    confirmationPage,
+    tokenRequiredPage,
+    conflictPage,
+    stalePage,
+    unknownFieldPage,
     formPages,
     isFormPath,
   )
@@ -44,6 +49,25 @@ tooLargePage = page Wording.tooLargeTitle [Wording.tooLarge]
 tooManyPage = page Wording.tooManyTitle [Wording.tooMany]
 unavailablePage = page Wording.unavailableTitle [Wording.unavailable]
 badRequestPage = page Wording.badRequestTitle [Wording.badRequest]
+
+-- | The answer to an accepted or a discarded submission, the same for both.
+confirmationPage :: Lazy.ByteString
+confirmationPage = page Wording.confirmationTitle [Wording.confirmation]
+
+tokenRequiredPage :: Lazy.ByteString
+tokenRequiredPage = page Wording.badRequestTitle [Wording.tokenRequired]
+
+conflictPage :: Lazy.ByteString
+conflictPage = page Wording.conflictTitle [Wording.conflict]
+
+-- | A static page whose revision is no longer the form's.
+stalePage :: Lazy.ByteString
+stalePage = page Wording.staleTitle [Wording.stale]
+
+-- | A static page that sent a field the form does not have; the field is
+-- never named.
+unknownFieldPage :: Lazy.ByteString
+unknownFieldPage = page Wording.problemsTitle [Wording.problemsIntro, Wording.problemSentence "unknown_field", Wording.goBack]
 
 page :: Text -> [Text] -> Lazy.ByteString
 page title sentences = renderPage (messagePage title sentences)

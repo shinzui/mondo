@@ -174,6 +174,7 @@ Its other settings, with their defaults:
 | `MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS` | 2 | A submission sent sooner after its form read is discarded. |
 | `MONDO_PUBLIC_FORM_TOKEN_MAXIMUM_SECONDS` | 7200 | A token older than this is refused as `form_expired`. It must be shorter than the receipt window, `MONDO_RECEIPT_HOURS`, so that no token outlives its receipt. |
 | `MONDO_PUBLIC_PROOF_OF_WORK_BITS` | 16 | From 8 to 24; the work a form asks for when the owner turns proof of work on. |
+| `MONDO_PUBLIC_BASE_URL` | required | The absolute URL visitors reach the process at, such as `https://forms.example.com`. A post of the served form names its origin in `Origin`. |
 
 Behind a reverse proxy, set `MONDO_PUBLIC_TRUSTED_PROXIES`. With the list
 empty, the proxy is the only client the process sees, and every visitor shares

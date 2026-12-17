@@ -71,6 +71,9 @@ main =
           statuses (at "get" page) @?= ["200", "404", "429", "503"]
           assertBool "every page response is HTML" (all (== ["text/html;charset=utf-8"]) (pageTypes (at "get" page)))
           at "operationId" (at "get" page) @?= String "readPublicFormPage"
+          statuses (at "post" page) @?= ["200", "303", "400", "403", "404", "409", "413", "415", "422", "429", "503"]
+          assertBool "every form post response but the redirect is HTML" (all (== ["text/html;charset=utf-8"]) (filter (not . null) (pageTypes (at "post" page))))
+          at "operationId" (at "post" page) @?= String "submitPublicFormPage"
           statuses (at "get" form) @?= ["200", "404", "429", "500", "503"]
           statuses (at "options" form) @?= ["204", "404", "429", "503"]
           statuses post @?= ["200", "400", "403", "404", "409", "413", "422", "429", "500", "503"]
