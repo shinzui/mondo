@@ -50,7 +50,10 @@ import Mondo.Removal.Timer (scheduleRemovalResume)
 import Mondo.Subject (Caller (..), SubjectKind, SubjectRef, parseSubjectRef, subjectKindText, subjectRefText)
 import Numeric.Natural (Natural)
 
-data ErasureTarget = EraseSubject !SubjectKind !SubjectRef | EraseLinkHolder !InvitationId
+-- | What the operator erases: everything of a subject, a link holder's
+-- invitation, or one visitor response, for a person who asks for their
+-- submission to be removed.
+data ErasureTarget = EraseSubject !SubjectKind !SubjectRef | EraseLinkHolder !InvitationId | EraseVisitorResponse !ResponseId
 
 data RemovalRequest
   = OperatorErasure !Caller !ErasureTarget
@@ -143,6 +146,24 @@ beginRemoval job request claim = case request of
                 ("SELECT removal_id FROM mondo.removal_streams WHERE target_kind='invitation' AND target_id=" <> Sql.param (invitationIdText invitation))
                 removalColumn
             maybe (pure (Right Nothing)) confirmed existing
+      -- The same lock order as a discard and visitor retention. Any other
+      -- identifier, or a response already being removed, has no target
+      -- data to erase.
+      EraseVisitorResponse response -> do
+        let reply = responseIdText response
+        lockRemovalTarget reply
+        live <-
+          selectRow
+            ( "SELECT live.response_id FROM mondo.response_state live WHERE live.response_id="
+                <> Sql.param reply
+                <> " AND live.visitor AND live.state='submitted'"
+                <> " AND NOT EXISTS (SELECT 1 FROM mondo.removal_streams pending WHERE pending.target_kind='response' AND pending.target_id=live.response_id)"
+                <> " FOR UPDATE OF live"
+            )
+            (column Decode.text)
+        case live of
+          Just _ -> create Erasure [Target "response" reply Nothing] [] Nothing Nothing
+          Nothing -> pure (Right Nothing)
 
     startErasure [] Nothing = pure (Right Nothing)
     startErasure invitations subject = do

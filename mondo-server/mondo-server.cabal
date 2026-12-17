@@ -275,6 +275,36 @@ test-suite mondo-server-visitor
     wai,
     wai-extra,
 
+test-suite mondo-server-discard
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: DiscardTest.hs
+  other-modules: ResponseHttpFixture
+  ghc-options: -threaded
+  build-depends:
+    aeson,
+    base,
+    bytestring,
+    crypton,
+    directory,
+    hasql,
+    hasql-dynamic-statements,
+    hasql-transaction,
+    http-types,
+    kiroku-store,
+    mondo-core,
+    mondo-migrations:test-support,
+    mondo-server,
+    mondo-workers,
+    relay-pagination,
+    servant-health,
+    text,
+    time,
+    wai,
+    wai-extra,
+    warp,
+
 test-suite mondo-server-form
   import: warnings, shared
   type: exitcode-stdio-1.0

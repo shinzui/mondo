@@ -79,6 +79,20 @@ openApi =
     & paths . ix "/instruments/{instrumentId}/responses" . get . traverse . description ?~ "List submitted responses from one revision. Use the revision returned by the first page on each continuation request."
     & paths . ix "/responses/{responseId}" . get . traverse . operationId ?~ "getResponseResult"
     & paths . ix "/operator/erasures" . post . traverse . operationId ?~ "eraseRespondent"
+    & paths . ix "/operator/erasures" . post . traverse . description
+      ?~ "Erase exactly one target: a subject (kind and subject), a link holder (invitationId), or one visitor response (responseId), for a person who asks for their submission to be removed. A response identifier that is not a live visitor response answers 200 as no target data remains."
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/discards/preview" . get . traverse . operationId ?~ "previewVisitorDiscard"
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/discards/preview" . get . traverse . description
+      ?~ "Count the visitor responses submitted in the window that a discard would remove now. The window starts at submittedFrom and ends before submittedTo, which must be no later than now. Nothing is locked: send the count as expectedCount when discarding. Only the instrument's owner as a person, or the operator, may preview; an agent gets 403 discard_requires_person."
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/discards" . post . traverse . operationId ?~ "discardVisitorWindow"
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/discards" . post . traverse . description
+      ?~ "Discard every visitor response submitted in the window. The responses leave results at once and are then hard-deleted; this cannot be undone. Refused with 409 discard_count_changed when the window holds another number of responses than expectedCount, and 422 discard_too_large over the configured maximum. A window with no visitor response and an expectedCount of 0 answers 200 with a count of 0. A retry under the same Idempotency-Key returns the same removal and count. No fact is published for a discard."
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/{responseId}/discard" . post . traverse . operationId ?~ "discardVisitorResponse"
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/{responseId}/discard" . post . traverse . description
+      ?~ "Discard one visitor response. A response from an invitation cannot be discarded (409 response_not_discardable); an identifier with no visitor response on this instrument is 404 response_not_found."
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/discards/{removalId}" . get . traverse . operationId ?~ "getVisitorDiscard"
+    & paths . ix "/instruments/{instrumentId}/visitor-responses/discards/{removalId}" . get . traverse . description
+      ?~ "Read a discard of this instrument: pending, waiting_on_lease or complete, and the number of responses. A removal of another instrument or with another cause is 404 removal_not_found."
     & paths . ix "/operator/removals/{removalId}" . get . traverse . operationId ?~ "getRemovalStatus"
     & components . schemas . ix "OpenResponseRequest" . required .~ ["acknowledgedRevision"]
     & components . schemas . ix "ResultMetrics" . description ?~ "Counts include zero-valued buckets. For wide scales, zeroRanges gives the inclusive ranges of levels with zero answers."

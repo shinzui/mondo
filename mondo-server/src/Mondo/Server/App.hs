@@ -2,6 +2,7 @@ module Mondo.Server.App (serviceServer, mkApp, mkRuntimeApp) where
 
 import Mondo.Api (ServiceApi (..))
 import Mondo.Api.Problem (ProblemCode (..), problemFor, resultFor)
+import Mondo.Api.Problem qualified as Problem
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Limits (..), Settings (..), revealSecret)
 import Mondo.Http.Problem (bodyLimit, errorFormatters, formatRejections, problemError)
@@ -12,7 +13,7 @@ import Mondo.Invitation.Api (AudienceResult (..), MyInvitationPage (..))
 import Mondo.Invitation.Handler (InvitationRuntime (..), myInvitationsHandler)
 import Mondo.Invitation.LinkHandler (declineSubjectHandler, linkHandlers, ownerInvitationHandlers, refusedLink, refusedOwnerInvitation)
 import Mondo.Receipt (makeReceiptKeyring)
-import Mondo.Removal.Handler (operatorRemovalHandlers, refusedRemoval)
+import Mondo.Removal.Handler (operatorRemovalHandlers, refusedDiscards, refusedRemoval, visitorDiscardHandlers)
 import Mondo.Response.Handler (linkResponseHandlers, refusedResponse, refusedSubjectResponse, subjectResponseHandlers)
 import Mondo.Results.Handler (instrumentResultsHandlers, refusedResults, responseResultHandler)
 import Mondo.Server.Identity (TokenDirectory, authenticateBearer)
@@ -41,7 +42,8 @@ serviceServer liveCheck readyCheck context =
           linkResponse = linkResponseHandlers runtime,
           results = instrumentResultsHandlers runtime.config,
           responseResult = responseResultHandler runtime.config,
-          operatorRemoval = operatorRemovalHandlers runtime
+          operatorRemoval = operatorRemovalHandlers runtime,
+          visitorDiscards = visitorDiscardHandlers runtime
         }
     Nothing ->
       ServiceApi
@@ -55,7 +57,8 @@ serviceServer liveCheck readyCheck context =
           linkResponse = \_ -> refusedResponse LinkNotFound,
           results = \_ _ -> refusedResults InstrumentNotFound,
           responseResult = \_ _ -> pure (resultFor ResponseNotFound),
-          operatorRemoval = \_ -> refusedRemoval
+          operatorRemoval = \_ -> refusedRemoval,
+          visitorDiscards = \_ _ -> refusedDiscards Problem.InstrumentNotFound
         }
   where
     health = healthServer liveCheck readyCheck

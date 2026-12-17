@@ -1,7 +1,7 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
-module Mondo.Client (client, instrumentClient, linkClient, subjectResponseClient, linkResponseClient, resultsClient, operatorRemovalClient, bearerToken) where
+module Mondo.Client (client, instrumentClient, linkClient, subjectResponseClient, linkResponseClient, resultsClient, operatorRemovalClient, visitorDiscardClient, bearerToken) where
 
 import Data.Text (Text)
 import Mondo.Api (ServiceApi (..))
@@ -10,6 +10,7 @@ import Mondo.Instrument.Api (InstrumentApi)
 import Mondo.Invitation.Api (LinkApi, MondoLink)
 import Mondo.Removal.Api (OperatorRemovalApi)
 import Mondo.Response.Api (ResponseApi, SubjectResponseApi)
+import Mondo.Response.DiscardApi (VisitorDiscardApi)
 import Mondo.Results.Api (InstrumentResultsApi)
 import Network.HTTP.Types (hAuthorization)
 import Servant.Client (ClientM)
@@ -38,6 +39,11 @@ resultsClient = client.results
 
 operatorRemovalClient :: AuthenticatedRequest Authenticated -> OperatorRemovalApi (AsClientT ClientM)
 operatorRemovalClient = client.operatorRemoval
+
+-- | The owner's or the operator's discard of visitor responses on one
+-- instrument.
+visitorDiscardClient :: AuthenticatedRequest Authenticated -> Text -> VisitorDiscardApi (AsClientT ClientM)
+visitorDiscardClient = client.visitorDiscards
 
 bearerToken :: Text -> AuthenticatedRequest Authenticated
 bearerToken token = mkAuthenticatedRequest token (\value -> addHeader hAuthorization ("Bearer " <> value))

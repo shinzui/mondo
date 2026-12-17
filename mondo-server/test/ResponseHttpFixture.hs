@@ -3,8 +3,10 @@
 module ResponseHttpFixture
   ( verifyResponseSaveHttp,
     withFixtureApp,
+    withFixtureAppTokens,
     fixtureSubject,
     sendJson,
+    sendJsonAs,
   )
 where
 
@@ -32,7 +34,13 @@ fixtureSubject = "person:response-recipient"
 -- | Run an action against the mounted application, authenticated as
 -- 'fixtureSubject'.
 withFixtureApp :: AppConfig -> (Application -> IO a) -> IO a
-withFixtureApp config use =
+withFixtureApp config =
+  withFixtureAppTokens config "[{\"sha256\":\"ac2c93e1056d494d07b603bba4029be00abbd9b9fbe9bfca40b4a6181950b927\",\"subject\":\"person:response-recipient\",\"kind\":\"person\"}]"
+
+-- | Run an action against the mounted application with the given token
+-- directory, a JSON array of token entries.
+withFixtureAppTokens :: AppConfig -> String -> (Application -> IO a) -> IO a
+withFixtureAppTokens config entries use =
   bracket makeTokens removeFile $ \file -> do
     tokens <- loadTokenDirectory file >>= either (const (fail "Invalid test token directory.")) pure
     let healthy = boolCheck "all" (pure True)
@@ -41,13 +49,17 @@ withFixtureApp config use =
     makeTokens = do
       directory <- getTemporaryDirectory
       (file, handle) <- openTempFile directory "mondo-response-test-tokens.json"
-      hPutStr handle "[{\"sha256\":\"ac2c93e1056d494d07b603bba4029be00abbd9b9fbe9bfca40b4a6181950b927\",\"subject\":\"person:response-recipient\",\"kind\":\"person\"}]"
+      hPutStr handle entries
       hClose handle
       pure file
 
 -- | Send one authenticated request with an optional idempotency key and body.
 sendJson :: Application -> Method -> ByteString -> Maybe ByteString -> Maybe Value -> IO SResponse
-sendJson app method path key body =
+sendJson = sendJsonAs "mondo-test-response-bearer"
+
+-- | Send one request with the given bearer token.
+sendJsonAs :: ByteString -> Application -> Method -> ByteString -> Maybe ByteString -> Maybe Value -> IO SResponse
+sendJsonAs bearer app method path key body =
   runSession
     ( srequest
         ( SRequest
@@ -57,7 +69,7 @@ sendJson app method path key body =
     )
     app
   where
-    credential = (hAuthorization, "Bearer mondo-test-response-bearer")
+    credential = (hAuthorization, "Bearer " <> bearer)
     keyHeader = maybe [] (\value -> [("Idempotency-Key", value)]) key
     contentType = maybe [] (const [(hContentType, "application/json")]) body
 

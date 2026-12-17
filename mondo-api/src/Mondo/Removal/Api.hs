@@ -18,10 +18,13 @@ import Numeric.Natural (Natural)
 import Servant.API
 import Servant.API.MultiVerb (AsUnion (..), MultiVerb, RespondAs)
 
+-- | Exactly one target: a subject's kind and reference, a link holder's
+-- invitation, or one visitor response.
 data ErasureRequest = ErasureRequest
   { kind :: !(Maybe Text),
     subject :: !(Maybe Text),
-    invitationId :: !(Maybe Text)
+    invitationId :: !(Maybe Text),
+    responseId :: !(Maybe Text)
   }
   deriving stock (Eq, Generic)
   deriving anyclass (FromJSON, ToJSON, ToSchema)

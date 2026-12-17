@@ -35,6 +35,15 @@ main =
               problem = at "application/problem+json" (at "content" (at "409" (at "responses" post)))
           at "scheme" bearer @?= String "bearer"
           at "operationId" post @?= String "createInstrument"
+          let discards = at "paths" doc
+              discardOperation route method = at method (at route discards)
+              discardStatuses operation = case at "responses" operation of Object fields -> sort (KM.keys fields); _ -> []
+          at "operationId" (discardOperation "/instruments/{instrumentId}/visitor-responses/discards/preview" "get") @?= String "previewVisitorDiscard"
+          at "operationId" (discardOperation "/instruments/{instrumentId}/visitor-responses/discards" "post") @?= String "discardVisitorWindow"
+          at "operationId" (discardOperation "/instruments/{instrumentId}/visitor-responses/{responseId}/discard" "post") @?= String "discardVisitorResponse"
+          at "operationId" (discardOperation "/instruments/{instrumentId}/visitor-responses/discards/{removalId}" "get") @?= String "getVisitorDiscard"
+          assertBool "a window discard answers 200 for nothing and 202 for a removal" $
+            all (`elem` discardStatuses (discardOperation "/instruments/{instrumentId}/visitor-responses/discards" "post")) ["200", "202", "409", "422"]
           at "operationId" get @?= String "getInstrument"
           at "$ref" (at "schema" problem) @?= String "#/components/schemas/Problem"
           assertBool "required idempotency key" $

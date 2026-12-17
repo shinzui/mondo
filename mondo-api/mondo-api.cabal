@@ -46,6 +46,7 @@ library
     Mondo.Public.Api
     Mondo.Removal.Api
     Mondo.Response.Api
+    Mondo.Response.DiscardApi
     Mondo.Results.Api
 
   build-depends:

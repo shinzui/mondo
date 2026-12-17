@@ -79,11 +79,37 @@ for what was removed.
       worklist owner. After the workers finish every removal and both response groups
       rebuild, the scan of `kiroku`, `keiro` and `mondo` finds no sentence, address or
       identifier.)
-- [ ] M2: The owner previews, discards one, discards a window and reads the status over
+- [x] M2: The owner previews, discards one, discards a window and reads the status over
       HTTP. An agent is refused, an invited response cannot be discarded, and a retry under
       the same key starts nothing new.
-- [ ] M3: An operator can use the same routes on any instrument, and can erase one visitor
+      (2026-12-17: `mondo-server-discard` mounts the application with four bearer tokens
+      (the owner, an agent for the owner, another person and the operator) and runs the
+      real workers to project nine responses and deliver their facts, then pauses them.
+      The owner's single discard answers `202` with count 1. Results then count five
+      responses and progress four visitor submissions, before any worker runs. The same
+      key returns the same removal; the same key with another response is
+      `409 request_key_conflict`. The invited response is `409 response_not_discardable`,
+      and another instrument's response is `404 response_not_found`. The agent gets
+      `403 discard_requires_person` and the other person `404 instrument_not_found` on the
+      preview, both discards and the status. A preview of three, a stale expected count
+      (`409 discard_count_changed`), then the window's `202` with count 3 leave two
+      responses. A future end is `400` for the preview and the discard. With the limit at
+      2, a window of three is `422 discard_too_large`. An empty window answers `200`
+      `{"count":0}` twice under one key and writes no audit. A later submission
+      survives, and the outbox gains only its own fact. Its undelivered fact is blocked
+      by its discard, and a claimed send holds the deletion back. The status is
+      `pending` with cause `discard` and count 1, then `complete` with counts 1 and 3. A
+      retry after completion recovers the same removal and count. A discarded visitor's
+      key is refused during and after removal, and the retention removal of another
+      instrument and this instrument's discard are `404 removal_not_found` from the other
+      instrument's status route. No delivered body names the blocked response, and the
+      scan of the three schemas finds none of the six discarded identifiers.)
+- [x] M3: An operator can use the same routes on any instrument, and can erase one visitor
       response by its identifier.
+      (2026-12-17: In `mondo-server-discard` the operator discards a response on an
+      instrument it does not own, recorded `discard`/`operator`. `POST /operator/erasures`
+      with `{"responseId": ...}` answers `202`, recorded `erasure`/`operator`. Erasing a
+      response already discarded answers `200`, as no target data remains.)
 - [ ] M4: After a discard completes, the scan of every `kiroku`, `keiro` and `mondo` table
       finds nothing of the discarded responses, and the ADR and README are written.
 
@@ -110,12 +136,36 @@ A batch is ready only once no fact for a target is being sent. A test that stops
 workers while deliveries are in flight must wait out the send lease, or wait for
 `mondo.fact_deliveries` to drain before stopping.
 
+A visitor submission counts toward progress (`visitorSubmissions`) as soon as it is
+admitted, but toward results only once the projection worker has run. A test that pauses
+the workers sees the two counts differ for a new submission.
+
 MP-1 limits stream selection to 100, but `drops` locks the entire worklist
 both before deletion and at completion. Its audit trigger also predates
 instrument-scoped status reads.
 
 
 ## Decision Log
+
+- Decision: A receipt for an empty window records the resource `no-discard`. A retry
+  under its key answers `200` with a count of zero.
+  Rationale: The receipt needs a resource, and no removal exists to name.
+  Date: 2026-12-17
+
+- Decision: The operator's erasure takes a visitor response as a third target,
+  `responseId`, beside a subject and a link holder. An identifier that is not a live
+  submitted visitor response, or one already being removed, answers the no-target
+  result, as for the other targets.
+  Rationale: A visitor who asks for their submission to be removed has no subject to
+  name. The answer must not tell the caller whether the identifier was ever a response.
+  Date: 2026-12-17
+
+- Decision: Authorization reads the instrument's owner before any discard route runs.
+  The operator passes; another caller or a missing instrument gets
+  `404 instrument_not_found`; an agent of the owner gets `403 discard_requires_person`.
+  Rationale: The status route and the preview must refuse the same callers as the
+  discards, and another owner must not learn that the instrument exists.
+  Date: 2026-12-17
 
 - Decision: `beginRemoval`'s claim takes `Maybe RemovalId`: the new removal, or `Nothing`
   for a discard of an empty window. The handler claims that case with a fixed marker in
