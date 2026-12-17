@@ -8,15 +8,21 @@ import Data.Text.IO qualified as Text
 import Database.PostgreSQL.Migrate (defaultRunOptions)
 import Database.PostgreSQL.Migrate.CLI
 import Hasql.Connection.Settings qualified as Settings
-import Mondo.Migrations (resolveMondoPlan)
+import Mondo.Migrations (resolveFrameworkPlan, resolveMondoPlan)
 import Options.Applicative (execParser, fullDesc, helper, info, progDesc, (<**>))
 import System.Environment (lookupEnv)
 import System.Exit (die, exitFailure)
 
 main :: IO ()
 main = do
-  plan <- resolveMondoPlan
-  command <- execParser (info (migrationCommandParser plan <**> helper) (fullDesc <> progDesc "Manage Mondo database migrations"))
+  -- Parse before reading Mondo's own SQL: `new` only edits files and the parser
+  -- ignores its plan, so an unfinished migration must not break either of them
+  -- or `--help`.
+  frameworkPlan <- resolveFrameworkPlan
+  command <- execParser (info (migrationCommandParser frameworkPlan <**> helper) (fullDesc <> progDesc "Manage Mondo database migrations"))
+  plan <- case command of
+    New {} -> pure frameworkPlan
+    _ -> resolveMondoPlan
   settings <- case commandConnection command of
     Just options | not (isJust options.databaseSettings) -> do
       configured <- maybe "" Text.pack <$> lookupEnv "DATABASE_URL"

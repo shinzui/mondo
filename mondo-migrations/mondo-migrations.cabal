@@ -51,6 +51,7 @@ library
     kiroku-store-migrations ^>=0.7.3.0,
     pg-migrate ^>=1.2.0.0,
     pg-migrate-embed ^>=1.2.0.0,
+    text >=2.1 && <2.2,
 
 executable mondo-migrate
   import: warnings, shared
