@@ -151,6 +151,102 @@ main =
       verifyAuthorityReplay config first
 
       verifyStaleForms config app caller keys instrument
+      verifyDailyCap config app caller keys
+
+-- The daily cap ------------------------------------------------------------
+
+-- | Fifty concurrent submissions under a cap of ten; then a raised cap, a
+-- lowered cap, replays at a full cap, yesterday's count and a failure after
+-- the count, which must roll every write back.
+verifyDailyCap :: AppConfig -> Application -> Caller -> ReceiptKeyring -> IO ()
+verifyDailyCap config app caller keys = do
+  instrument <- createInstrument config caller "Capped visitor form"
+  opened <- author config caller instrument (BeginInstrument (InstrumentDeadline Nothing))
+  unless (opened == AcceptedInstrument) (fail "Instrument opening failed.")
+  let identifier = instrumentIdText instrument
+      capped cap key = setAccess app instrument key (object ["enabled" .= True, "allowedOrigins" .= ["https://www.example.com" :: Text], "dailyCap" .= (cap :: Int)])
+      responses = expectCountFor config "SELECT count(*) FROM mondo.response_state WHERE visitor AND instrument_id=$1" identifier
+      limitFacts = expectCountFor config "SELECT count(*) FROM mondo.fact_deliveries WHERE instrument_id=$1 AND convert_from(body,'UTF8')::jsonb->>'type'='instrument.intake_limit_reached'" identifier
+      admitted = expectCountFor config "SELECT coalesce(sum(count),0)::bigint FROM mondo.public_intake_counts WHERE instrument_id=$1 AND outcome='accepted'" identifier
+      receipts = expectCountFor config "SELECT count(*) FROM mondo.command_receipts WHERE actor_kind='visitor' AND actor_subject=$1" identifier
+  capped 10 "visitor-cap-access-0001"
+  form <- expectForm config instrument
+  waits <- forM ([1 .. 50] :: [Int]) $ \index -> do
+    done <- newEmptyMVar
+    _ <- forkFinally (submit config keys form (Text.pack ("visitor-cap-key-" <> show (1000 + index))) validAnswers) (putMVar done)
+    pure done
+  outcomes <- traverse (\done -> takeMVar done >>= either throwIO pure) waits
+  let accepted = [response | Right response <- outcomes]
+      refused = [seconds | Left (VisitorCapReached seconds) <- outcomes]
+  unless
+    (length accepted == 10 && length refused == 40 && all (\seconds -> seconds >= 1 && seconds <= 86400) refused)
+    (fail ("Fifty concurrent submissions did not admit exactly ten: " <> show outcomes))
+  responses 10
+  admitted 10
+  receipts 10
+  limitFacts 1
+  -- At a full cap a replay still finds its response, and other answers
+  -- under an admitted key are a conflict, not the cap.
+  let firstKey = head' [Text.pack ("visitor-cap-key-" <> show (1000 + index)) | (index, Right _) <- zip [1 :: Int ..] outcomes]
+  replay <- submit config keys form firstKey validAnswers
+  case replay of
+    Right again | again.replayed -> pure ()
+    _ -> fail ("A replay at a full cap was not answered with its response: " <> show replay)
+  conflict <- submit config keys form firstKey [(q1, BooleanAnswer False), (q3, TextAnswer email)]
+  unless (conflict == Left VisitorKeyConflict) (fail ("A conflicting retry at a full cap was not a conflict: " <> show conflict))
+  -- Raising the cap admits two more and fills the new cap once.
+  capped 12 "visitor-cap-access-0002"
+  raised <- expectForm config instrument
+  more <- traverse (\index -> submit config keys raised (Text.pack ("visitor-cap-more-" <> show (1000 + index))) validAnswers) [1 .. 3 :: Int]
+  case more of
+    [Right _, Right _, Left (VisitorCapReached _)] -> pure ()
+    _ -> fail ("A raised cap did not admit exactly two more: " <> show more)
+  responses 12
+  limitFacts 2
+  -- A lowered cap admits nothing while the day's total meets it.
+  capped 5 "visitor-cap-access-0003"
+  lowered <- expectForm config instrument
+  blocked <- submit config keys lowered "visitor-cap-lowered-0001" validAnswers
+  case blocked of
+    Left (VisitorCapReached _) -> pure ()
+    _ -> fail ("A lowered cap admitted a response: " <> show blocked)
+  responses 12
+  limitFacts 2
+  -- Yesterday's full count does not count today.
+  fresh <- createInstrument config caller "Yesterday's visitor form"
+  _ <- author config caller fresh (BeginInstrument (InstrumentDeadline Nothing))
+  setAccess app fresh "visitor-cap-access-0004" (object ["enabled" .= True, "allowedOrigins" .= ["https://www.example.com" :: Text], "dailyCap" .= (1 :: Int)])
+  execute config ("INSERT INTO mondo.public_intake_counts VALUES ('" <> instrumentIdText fresh <> "', date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 hour', 'accepted', 50)")
+  freshForm <- expectForm config fresh
+  _ <- submit config keys freshForm "visitor-cap-today-0001" validAnswers >>= expectAccepted False
+  -- A failure after the count rolls back the count, the receipt, the
+  -- response and both facts.
+  failing <- createInstrument config caller "Failing visitor form"
+  _ <- author config caller failing (BeginInstrument (InstrumentDeadline Nothing))
+  setAccess app failing "visitor-cap-access-0005" (object ["enabled" .= True, "allowedOrigins" .= ["https://www.example.com" :: Text], "dailyCap" .= (1 :: Int)])
+  failingForm <- expectForm config failing
+  execute config "CREATE OR REPLACE FUNCTION public.mondo_test_refuse_limit_fact() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF convert_from(NEW.body,'UTF8')::jsonb->>'type'='instrument.intake_limit_reached' THEN RAISE EXCEPTION 'simulated fact failure'; END IF; RETURN NEW; END $$"
+  execute config "CREATE TRIGGER mondo_test_refuse_limit_fact AFTER INSERT ON mondo.fact_deliveries FOR EACH ROW EXECUTE FUNCTION public.mondo_test_refuse_limit_fact()"
+  broken <- submit config keys failingForm "visitor-cap-failing-0001" validAnswers
+  execute config "DROP TRIGGER mondo_test_refuse_limit_fact ON mondo.fact_deliveries"
+  execute config "DROP FUNCTION public.mondo_test_refuse_limit_fact()"
+  unless (broken == Left VisitorDependencyUnavailable) (fail ("A failed fact did not fail the submission: " <> show broken))
+  let failingId = instrumentIdText failing
+  expectCountFor config "SELECT count(*) FROM mondo.response_state WHERE instrument_id=$1" failingId 0
+  expectCountFor config "SELECT count(*) FROM mondo.public_intake_counts WHERE instrument_id=$1" failingId 0
+  expectCountFor config "SELECT count(*) FROM mondo.command_receipts WHERE actor_kind='visitor' AND actor_subject=$1" failingId 0
+  expectCountFor config "SELECT count(*) FROM mondo.fact_deliveries WHERE instrument_id=$1 AND convert_from(body,'UTF8')::jsonb->>'type' IN ('response.submitted','instrument.intake_limit_reached')" failingId 0
+  -- The same submission succeeds once the fault is gone.
+  _ <- submit config keys failingForm "visitor-cap-failing-0001" validAnswers >>= expectAccepted False
+  expectCountFor config "SELECT count(*) FROM mondo.fact_deliveries WHERE instrument_id=$1 AND convert_from(body,'UTF8')::jsonb->>'type'='instrument.intake_limit_reached'" failingId 1
+  where
+    head' = \case
+      found : _ -> found
+      [] -> error "No admitted key."
+
+execute :: AppConfig -> Text -> IO ()
+execute config sql =
+  runStore config.store (runTransaction (Tx.statement () (preparable sql Encode.noParams Decode.noResult))) >>= either (fail . show) pure
 
 -- Instrument setup --------------------------------------------------------
 

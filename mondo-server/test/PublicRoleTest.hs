@@ -204,6 +204,21 @@ verifyDenials owner public = do
   (code, out, errors) <- sql public "SELECT count(*) FROM mondo.command_receipts WHERE actor_kind <> 'visitor'"
   unless ((code == ExitSuccess && trim out == "0") || "permission denied" `isInfixOf` errors) $
     fail ("The public role can read another actor's receipt: " <> out <> errors)
+  -- The role counts admissions and nothing else: it cannot remove a count
+  -- or move one to another instrument, hour or outcome.
+  forM_
+    [ "DELETE FROM mondo.public_intake_counts",
+      "UPDATE mondo.public_intake_counts SET outcome = 'read'",
+      "UPDATE mondo.public_intake_counts SET instrument_id = 'other'",
+      "UPDATE mondo.public_intake_counts SET hour = hour - interval '1 day'",
+      "TRUNCATE mondo.public_intake_counts"
+    ]
+    $ \statement -> do
+      (refusedCode, _, refusal) <- sql public statement
+      unless (refusedCode /= ExitSuccess && "permission denied" `isInfixOf` refusal) $
+        fail ("The public role may change intake counts: " <> Text.unpack statement)
+  (counted, admissions, countErrors) <- sql public "SELECT coalesce(sum(count), 0) FROM mondo.public_intake_counts WHERE outcome = 'accepted'"
+  unless (counted == ExitSuccess && trim admissions == "1") (fail ("The visitor's admission was not counted: " <> admissions <> countErrors))
 
 -- | Missing or mismatched registration, pending migrations and outstanding
 -- response replay each prevent the public process from starting.

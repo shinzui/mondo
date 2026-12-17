@@ -1,0 +1,9 @@
+{
+  "type": "instrument.intake_limit_reached",
+  "eventId": "delivery_01h455vb4pex5vsknk084sn026",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-16T12:20:00Z",
+  "instrumentId": "instrument_01h455vb4pex5vsknk084sn02q",
+  "date": "2026-12-16",
+  "cap": 25
+}

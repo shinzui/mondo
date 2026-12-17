@@ -75,6 +75,7 @@ library
     Mondo.Response.Expiration
     Mondo.Response.Fold
     Mondo.Response.Identity
+    Mondo.Response.Intake
     Mondo.Response.Opening
     Mondo.Response.Participation
     Mondo.Response.Path

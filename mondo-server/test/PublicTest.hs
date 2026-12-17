@@ -3,12 +3,15 @@
 -- the response headers, and the routes the process does not have.
 module Main (main) where
 
-import Control.Monad (forM_, unless, when)
+import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (throwIO)
+import Control.Monad (forM, forM_, unless, when)
 import Crypto.Random (getRandomBytes)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as Bytes
+import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.CaseInsensitive (CI)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -49,6 +52,7 @@ import Servant.Health.Check (boolCheck)
 import System.Environment (setEnv)
 import System.Exit (ExitCode (..))
 import System.Process (readProcessWithExitCode)
+import Text.Read (readMaybe)
 
 allowed, other :: ByteString
 allowed = "https://www.example.com"
@@ -95,6 +99,7 @@ main =
       verifyBounds app path
       verifyRateLimits clock limited path
       verifyAutomation config owner caller public unlimited instrument path
+      verifyCap url config owner caller app
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
       verifyDisconnected url app limited path
@@ -394,6 +399,51 @@ verifyAutomation config owner caller public unlimited instrument path = do
     head' = \case
       found : _ -> found
       [] -> error "No counter found."
+
+-- The daily cap ---------------------------------------------------------------
+
+-- | A full cap is the limiter's refusal with the seconds until the next UTC
+-- midnight; identical retries racing for the last slot are one admission.
+verifyCap :: Text -> AppConfig -> Application -> Caller -> Application -> IO ()
+verifyCap url config owner caller app = do
+  instrument <- openInstrument config owner caller "Capped public form"
+  setAccess owner instrument "public-access-cap-0001" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "dailyCap" .= (2 :: Int)])
+  let path = "/f/" <> Text.encodeUtf8 (instrumentIdText instrument)
+      answers value = submissionBody 1 [(q1, boolean value), (q2, text "dana@example.com")]
+      post token value = send app methodPost path json (Just (encode (withToken token (answers value))))
+      scalar sql = do
+        (code, out, errors) <- readProcessWithExitCode "psql" ["-X", "-q", "-A", "-t", "-d", Text.unpack url, "-c", sql] ""
+        unless (code == ExitSuccess) (fail ("Reading the test database failed: " <> errors))
+        pure (filter (/= '\n') out)
+      admitted = scalar ("SELECT coalesce(sum(count),0) FROM mondo.public_intake_counts WHERE outcome='accepted' AND instrument_id='" <> Text.unpack (instrumentIdText instrument) <> "'")
+  first <- formToken app path
+  post first True >>= expectStatus 200
+  -- Ten identical retries race for the last slot: one admission, all received.
+  last' <- formToken app path
+  waits <- forM [1 .. 10 :: Int] $ \_ -> do
+    done <- newEmptyMVar
+    _ <- forkFinally (post last' True) (putMVar done)
+    pure done
+  raced <- traverse (\done -> takeMVar done >>= either throwIO pure) waits
+  forM_ raced (expectStatus 200)
+  unless (all ((== (head' raced).simpleBody) . (.simpleBody)) raced) (fail "Racing retries answered differently.")
+  count <- admitted
+  unless (count == "2") (fail ("Racing retries were not one admission: " <> count))
+  conflict <- post last' False
+  expectProblem 409 "request_key_conflict" conflict
+  -- The cap is full: the limiter's refusal, with the seconds to midnight.
+  late <- formToken app path
+  full <- post late True
+  expectProblem 429 "rate_limited" full
+  case header "Retry-After" full >>= readMaybe . Char8.unpack of
+    Just (seconds :: Int) | seconds >= 1 && seconds <= 86400 -> pure ()
+    _ -> fail ("A full cap did not say when to retry: " <> show full.simpleHeaders)
+  after <- admitted
+  unless (after == "2") (fail ("A refusal at the cap was counted: " <> after))
+  where
+    head' = \case
+      found : _ -> found
+      [] -> error "No response."
 
 -- Rate limits -----------------------------------------------------------------
 

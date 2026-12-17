@@ -13,6 +13,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     mondo.removal_dependencies, mondo.removal_streams, mondo.removal_subjects
     TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE ON mondo.removal_audit TO :"runtime_role";
+-- Core submissions count admissions; the worker prunes old hours.
+GRANT SELECT, INSERT, UPDATE, DELETE ON mondo.public_intake_counts TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE ON mondo.removal_notices TO :"runtime_role";
 GRANT SELECT, INSERT ON mondo.instrument_drafts, mondo.revisions, mondo.question_domains TO :"runtime_role";
 REVOKE UPDATE, DELETE, TRUNCATE ON mondo.revisions FROM :"runtime_role";

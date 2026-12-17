@@ -93,7 +93,7 @@ publicOpenApi =
     & paths . ix "/f/{instrumentId}" . post . traverse . operationId ?~ "submitPublicForm"
     & paths . ix "/f/{instrumentId}" . options . traverse . operationId ?~ "preflightPublicForm"
     & paths . ix "/f/{instrumentId}" . post . traverse . description
-      ?~ "Submit a visitor's answers. Refusals come in this order: 429 for a client over its rate, 413 for a body over the limit, 400 for too many answer entries, 404 when the form is unavailable, 403 for an origin the form does not allow, 400 for a malformed envelope, then the form token: 400 form_token_required without one, 409 form_expired for a token that is not authentic, names another form, or is past its age, and 409 form_changed for a token of another revision. A submission that fails the automation check (sent too soon after the read, the decoy field filled, missing or wrong proof of work) is discarded and answered exactly like an acceptance. Then 409 or 422 from the submission itself. The token's nonce is the submission's key, so a retry with the same token and answers answers 200 again and creates nothing. Without a token, Idempotency-Key is required."
+      ?~ "Submit a visitor's answers. Refusals come in this order: 429 for a client over its rate, 413 for a body over the limit, 400 for too many answer entries, 404 when the form is unavailable, 403 for an origin the form does not allow, 400 for a malformed envelope, then the form token: 400 form_token_required without one, 409 form_expired for a token that is not authentic, names another form, or is past its age, and 409 form_changed for a token of another revision. A submission that fails the automation check (sent too soon after the read, the decoy field filled, missing or wrong proof of work) is discarded and answered exactly like an acceptance. Then 409 or 422 from the submission itself, and 429 when the form's daily cap is full, with Retry-After until the next UTC midnight; a retry of an admitted submission is still answered 200. The token's nonce is the submission's key, so a retry with the same token and answers answers 200 again and creates nothing. Without a token, Idempotency-Key is required."
     -- The form read and the preflight refuse only an unavailable form or
     -- store; the lenient Origin header never fails to parse.
     & paths . ix "/f/{instrumentId}" . get . traverse . responses . responses %~ withoutStatuses [400, 403, 409, 422]
@@ -115,7 +115,7 @@ rateLimitedResponse :: Referenced Response
 rateLimitedResponse =
   Inline
     ( mempty
-        & description .~ "Too many requests from this client; the same whether or not the form exists"
+        & description .~ "Too many requests from this client, the same whether or not the form exists; or, for a submission, the form's daily cap is reached until the next UTC midnight"
         & content .~ InsOrd.singleton "application/problem+json" (mempty & schema ?~ Ref (Reference "Problem"))
         & headers
           .~ InsOrd.singleton

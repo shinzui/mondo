@@ -74,4 +74,12 @@ contract mondo {
     revision: int
     responseId: ResponseId
   }
+
+  event IntakeLimitReached on mondoEvents {
+    eventId: DeliveryId
+    occurredAt: text
+    instrumentId: InstrumentId
+    date: text
+    cap: int
+  }
 }

@@ -9,6 +9,7 @@ import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (FromJSON (..), Value (..), fromJSON, toJSON, withObject, (.:), (.:?))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString.Char8 qualified as Char8
 import Data.List (nubBy)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -17,6 +18,7 @@ import Data.Vault.Lazy (Vault)
 import Data.Vector qualified as Vector
 import Mondo.Api.Problem (ProblemCode (..), ProblemItem (..), Result (..), problemFor, resultFor, resultWithProblems)
 import Mondo.App.Config (AppConfig)
+import Mondo.Http.Problem (problemError)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
 import Mondo.Instrument.Definition (Definition (..), QuestionId, questionIdText, validatedDefinition)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
@@ -31,9 +33,11 @@ import Mondo.Response.Answer (AnswerProblem (..))
 import Mondo.Response.Identity (CollectionMode (..))
 import Mondo.Response.Path (AnswerEdit (..), AnswerPatch (..), PatchEntry (..))
 import Mondo.Response.Visitor
+import Network.HTTP.Types (hRetryAfter)
 import Numeric.Natural (Natural)
+import Servant (throwError)
 import Servant.Health (ProbeCheck, healthServer)
-import Servant.Server (Handler)
+import Servant.Server (Handler, ServerError (..))
 import Servant.Server.Generic (AsServerT)
 
 data PublicRuntime = PublicRuntime
@@ -55,7 +59,7 @@ formHandlers :: PublicRuntime -> Text -> Vault -> Maybe (Either Text Text) -> Pu
 formHandlers runtime rawInstrument cells origin =
   PublicFormApi
     { readForm = liftIO readFormDocument,
-      submitForm = \key body -> liftIO (submit key body),
+      submitForm = \key body -> liftIO (submit key body) >>= either throwError pure,
       preflight = liftIO answerPreflight
     }
   where
@@ -68,18 +72,21 @@ formHandlers runtime rawInstrument cells origin =
         token <- issueToken automation.keys instrument current.revision now
         pure (Success (formDocument automation now token instrument current))
 
+    -- A full daily cap is the only refusal with its own header, so it is
+    -- thrown as a complete response.
+    submit :: Maybe (Either Text Text) -> Either String SubmissionBody -> IO (Either ServerError (Result Received))
     submit key body = case body of
-      Left _ -> pure (resultFor InvalidRequest)
+      Left _ -> answer (resultFor InvalidRequest)
       Right (SubmissionBody value)
-        | entryCount value > runtime.settings.fields -> pure (resultFor InvalidRequest)
+        | entryCount value > runtime.settings.fields -> answer (resultFor InvalidRequest)
         | otherwise ->
-            withForm resultFor $ \instrument current ->
+            withForm (Right . resultFor) $ \instrument current ->
               case originCheck current.access of
-                OriginRefused -> pure (resultFor OriginNotAllowed)
+                OriginRefused -> answer (resultFor OriginNotAllowed)
                 _ -> do
                   allow current False
                   case fromJSON value of
-                    Aeson.Error _ -> pure (resultFor InvalidRequest)
+                    Aeson.Error _ -> answer (resultFor InvalidRequest)
                     Aeson.Success (AutomationInputs revision token decoy work) -> do
                       now <- getCurrentTime
                       let presented =
@@ -93,14 +100,16 @@ formHandlers runtime rawInstrument cells origin =
                                 explicitKey = either (const "") id <$> key
                               }
                       case checkSubmission automation now current presented of
-                        Refuse code -> pure (resultFor code)
+                        Refuse code -> answer (resultFor code)
                         -- A discarded submission is answered like an acceptance.
-                        Drop _ -> pure (Success received)
+                        Drop _ -> answer (Success received)
                         -- Only an HTML post may derive its key from its answers.
-                        DeriveAfterValidation -> pure (resultFor InvalidRequest)
+                        DeriveAfterValidation -> answer (resultFor InvalidRequest)
                         Pass visitor -> case submission value of
                           Just (_, answers) -> accept instrument current revision answers visitor
-                          Nothing -> pure (resultFor InvalidRequest)
+                          Nothing -> answer (resultFor InvalidRequest)
+
+    answer = pure . Right
 
     accept instrument current revision answers visitor = do
       outcome <-
@@ -114,13 +123,14 @@ formHandlers runtime rawInstrument cells origin =
               access = current.access
             }
       pure $ case outcome of
-        Right _ -> Success received
-        Left VisitorFormUnavailable -> resultFor FormNotFound
-        Left VisitorFormChanged -> resultFor FormChanged
+        Right _ -> Right (Success received)
+        Left VisitorFormUnavailable -> Right (resultFor FormNotFound)
+        Left VisitorFormChanged -> Right (resultFor FormChanged)
         Left (VisitorAnswersInvalid problems) ->
-          resultWithProblems AnswerInvalid (Just (answerItems (NonEmpty.toList problems)))
-        Left VisitorKeyConflict -> resultFor RequestKeyConflict
-        Left VisitorDependencyUnavailable -> resultFor DependencyUnavailable
+          Right (resultWithProblems AnswerInvalid (Just (answerItems (NonEmpty.toList problems))))
+        Left VisitorKeyConflict -> Right (resultFor RequestKeyConflict)
+        Left (VisitorCapReached seconds) -> Left (capReached seconds)
+        Left VisitorDependencyUnavailable -> Right (resultFor DependencyUnavailable)
 
     answerPreflight =
       withForm refusal $ \_ current -> do
@@ -219,6 +229,12 @@ instance FromJSON AutomationInputs where
         Null -> Nothing
         String text -> Just text
         _ -> Just "filled"
+
+-- | The day's cap is full: the limiter's refusal, with the seconds until
+-- the next UTC midnight.
+capReached :: Int -> ServerError
+capReached seconds =
+  (problemError RateLimited) {errHeaders = (hRetryAfter, Char8.pack (show seconds)) : (problemError RateLimited).errHeaders}
 
 -- | One item per question, naming the question and the problem but never
 -- the answer.

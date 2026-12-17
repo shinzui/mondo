@@ -16,6 +16,7 @@ module Mondo.Response.Visitor
   )
 where
 
+import Control.Monad (when)
 import Data.Aeson (encode)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.List (sortOn)
@@ -23,7 +24,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
-import Data.Time (NominalDiffTime, UTCTime (..), getCurrentTime)
+import Data.Time (Day, NominalDiffTime, UTCTime (..), getCurrentTime)
 import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Transaction (runTransaction)
 import Mondo.App.Config (AppConfig (..))
@@ -33,12 +34,13 @@ import Mondo.Instrument.Command (mintCommandId)
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Persistence (InstrumentAuthority (..), RevisionRow (..), loadAuthority, loadAuthorityShared, loadRevision)
 import Mondo.Instrument.PublicAccess (PublicAccess (..))
-import Mondo.Integration.Producer (prepareVisitorResponseSubmitted)
+import Mondo.Integration.Producer (prepareIntakeLimitReached, prepareVisitorResponseSubmitted)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
 import Mondo.Response.Answer (AnswerProblem)
 import Mondo.Response.Command
 import Mondo.Response.Identity (ResponseId, parseResponseId, responseIdText)
+import Mondo.Response.Intake (Admission (..), admitWithinCap, lockIntake, recordAdmission)
 import Mondo.Response.Path
 import Mondo.Results.Reader (ResultsError (..), readSnapshot)
 import Numeric.Natural (Natural)
@@ -74,6 +76,9 @@ data VisitorRefusal
   | VisitorFormChanged
   | VisitorAnswersInvalid !(NonEmpty AnswerProblem)
   | VisitorKeyConflict
+  | -- | The instrument's daily cap is reached; a retry can succeed after
+    -- this many seconds, at the next UTC midnight.
+    VisitorCapReached !Int
   | VisitorDependencyUnavailable
   deriving stock (Eq, Show)
 
@@ -115,7 +120,7 @@ publicFor row = case row.publicAccess of
 storedLimits :: Limits
 storedLimits = Limits maxBound maxBound maxBound maxBound maxBound maxBound maxBound
 
-data GuardRefusal = GuardUnavailable | GuardChanged | GuardLostClaim | GuardFactFailed
+data GuardRefusal = GuardUnavailable | GuardChanged | GuardLostClaim | GuardFactFailed | GuardCapReached !Int
 
 -- | Accept a visitor's whole submission as one response.
 submitVisitorResponse ::
@@ -188,23 +193,29 @@ submitVisitorResponse config keys window submission =
                   command
                   now
           pending <- prepareVisitorResponseSubmitted request
-          case pending of
-            Left _ -> pure (Left VisitorDependencyUnavailable)
-            Right enqueue -> do
-              decision <- runResponseCommand config (SubmitVisitorResponse request) (admit input command response enqueue)
+          limit <- prepareIntakeLimitReached submission.instrument now
+          case (pending, limit) of
+            (Right enqueue, Right enqueueLimit) -> do
+              decision <- runResponseCommand config (SubmitVisitorResponse request) (admit input command response enqueue enqueueLimit)
               case decision of
                 ResponseAccepted -> pure (Right (VisitorAccepted response False))
                 ResponseGuardRefused GuardUnavailable -> pure (Left VisitorFormUnavailable)
                 ResponseGuardRefused GuardChanged -> pure (Left VisitorFormChanged)
                 ResponseGuardRefused GuardLostClaim -> recoverWinner input
                 ResponseGuardRefused GuardFactFailed -> pure (Left VisitorDependencyUnavailable)
+                ResponseGuardRefused (GuardCapReached seconds) -> pure (Left (VisitorCapReached seconds))
                 _ -> pure (Left VisitorDependencyUnavailable)
+            _ -> pure (Left VisitorDependencyUnavailable)
         _ -> pure (Left VisitorDependencyUnavailable)
 
     -- The guard runs in the append transaction. It is the only admission
-    -- check that counts: no delayed projection admits a visitor.
-    admit :: ReceiptInput -> CommandId -> ResponseId -> Tx.Transaction () -> Tx.Transaction (Either GuardRefusal ())
-    admit input command response enqueue = do
+    -- check that counts: no delayed projection admits a visitor. Under the
+    -- instrument's intake lock it rechecks the receipt, so a retry racing
+    -- for the last slot finds the winner instead of the full cap, then
+    -- checks the cap, claims the receipt, counts the admission and saves
+    -- the facts. Any failure rolls all of it back with the append.
+    admit :: ReceiptInput -> CommandId -> ResponseId -> Tx.Transaction () -> (Day -> Natural -> Tx.Transaction ()) -> Tx.Transaction (Either GuardRefusal ())
+    admit input command response enqueue enqueueLimit = do
       authority <- loadAuthorityShared submission.instrument
       case authority of
         Just row
@@ -212,10 +223,25 @@ submitVisitorResponse config keys window submission =
               if row.currentRevision /= submission.revision || access /= submission.access
                 then pure (Left GuardChanged)
                 else do
-                  claimed <- claimReceipt keys window input command (responseIdText response)
-                  case claimed of
-                    ExistingReceipt -> pure (Left GuardLostClaim)
-                    Claimed -> enqueue >> pure (Right ())
+                  lockIntake submission.instrument
+                  known <- lookupReceipt keys input
+                  case known of
+                    MissingReceipt -> do
+                      admission <- admitWithinCap submission.instrument access.dailyCap
+                      case admission of
+                        AtCap seconds -> pure (Left (GuardCapReached seconds))
+                        Admitted hour day filled -> do
+                          claimed <- claimReceipt keys window input command (responseIdText response)
+                          case claimed of
+                            ExistingReceipt -> pure (Left GuardLostClaim)
+                            Claimed -> do
+                              recordAdmission submission.instrument hour
+                              when filled (enqueueLimit day access.dailyCap)
+                              enqueue
+                              pure (Right ())
+                    -- Another attempt committed under this key: roll back and
+                    -- answer with the winner, or a conflict for a spent key.
+                    _ -> pure (Left GuardLostClaim)
         _ -> pure (Left GuardUnavailable)
 
     -- Another attempt under the same key committed first. Only a matching

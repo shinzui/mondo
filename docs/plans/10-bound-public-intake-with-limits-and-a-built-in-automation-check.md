@@ -95,9 +95,22 @@ removes what gets through.
       Hurl suite fetches and ages tokens, reuses one for the replay and the conflict,
       and shows a drop leaves the owner's count unchanged. `docs/openapi-public.json`
       is regenerated.)
-- [ ] M3: Accepted visitor responses for one instrument in one UTC day never exceed its cap
+- [x] M3: Accepted visitor responses for one instrument in one UTC day never exceed its cap
       under concurrency, and the submission that fills the cap publishes one
       `instrument.intake_limit_reached` fact.
+      (2026-12-17: `mondo-server-visitor` sends fifty concurrent submissions under a cap
+      of ten: ten responses, ten receipts, ten counted, forty `VisitorCapReached` with a
+      delay to midnight, one limit fact. At the full cap a replay returns its response
+      and other answers under an admitted key are a conflict. Raising the cap to 12
+      admits two and saves a second fact; lowering it to 5 admits nothing; fifty
+      accepted yesterday leave today open. A trigger that fails the limit fact's insert
+      makes the submission fail with no response, receipt, count or fact, and the same
+      submission succeeds once the trigger is gone. `mondo-server-public` shows a full
+      cap as `429 rate_limited` with `Retry-After` and ten identical retries racing for
+      the last slot all received with one admission. `mondo-server-public-role` shows the
+      role cannot delete, truncate or re-key a count. `just keiro-diff` classifies the
+      contract event as additive and replay-neutral; `keiro-conformance`, migrations,
+      removal and conformance pass.)
 - [ ] M4: Hourly counts by outcome are flushed at a bounded rate and read by the owner at
       `GET /instruments/{instrumentId}/intake`.
 - [ ] M5: The four-thousand-submission drill passes inside `scripts/http-conformance`, the
@@ -105,6 +118,15 @@ removes what gets through.
 
 
 ## Surprises & Discoveries
+
+- 2026-12-17: The fifty-way test passes with `lockIntake` removed. Keiro runs the guard
+  after the tentative append, while Kiroku's store-wide append lock is held (see the
+  comment on `runDomainCommandWithCatalogProjectionsGuarded` in
+  `keiro/src/Keiro/Projection.hs` of `mori://shinzui/keiro`), so every guarded append in
+  the store is already serialized and the day's sum, read after that lock under READ
+  COMMITTED, is exact. The per-instrument advisory lock is kept as the plan prescribes:
+  it is uncontended, always taken after the store lock so it cannot deadlock, and keeps
+  the cap correct if the store lock is ever narrowed. The test cannot detect its removal.
 
 - 2026-12-17: `instrument_00000000000000000000000000` does not parse as an instrument
   identifier, so a request for it never reaches the store. The checks that must prove "no
@@ -116,6 +138,14 @@ key through expiry. The existing API result union also lacks a 429 alternative.
 
 
 ## Decision Log
+
+- Decision: A full cap is thrown from the handler as a complete `429` problem with
+  `Retry-After`, rather than added to the route's `Result` union. Under the intake lock
+  the guard rechecks the receipt before the cap, so a retry of an admitted submission is
+  answered `200` and a spent or conflicting key `409` even at a full cap.
+  Rationale: The cap refusal is the only one with its own header, and it shares the
+  limiter's documented `429` response.
+  Date: 2026-12-17
 
 - Decision: The token holds its time of issue in milliseconds, not seconds, and a token
   dated up to five seconds ahead of the verifying process's clock is accepted (and,

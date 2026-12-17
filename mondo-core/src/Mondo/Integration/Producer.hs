@@ -7,6 +7,7 @@ module Mondo.Integration.Producer
     prepareResponseSubmitted,
     prepareVisitorResponseSubmitted,
     prepareResponseWithdrawn,
+    prepareIntakeLimitReached,
     publicFact,
     parsePublicFact,
     DeliveryAttempt (..),
@@ -25,7 +26,7 @@ import Data.Int (Int32)
 import Data.KindID.V7 qualified as KindId
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
+import Data.Time (Day, UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Hasql.Decoders qualified as Decode
 import Hasql.DynamicStatements.Snippet qualified as Sql
@@ -49,6 +50,7 @@ import Mondo.Mondo.Generated.Contract qualified as Contract
 import Mondo.Response.Generated.Domain qualified as Response
 import Mondo.Response.Identity (RespondentKind (..), ResponseSubject (..))
 import Mondo.Subject (SubjectKind (..), SubjectRef, subjectKindText, subjectRefText)
+import Numeric.Natural (Natural)
 
 data DeliveryStamp = DeliveryStamp
   { delivery :: !DeliveryId,
@@ -245,6 +247,18 @@ prepareVisitorResponseSubmitted submitted = do
           )
   pure $ fmap (\stamp -> persistFact stamp origin (payload stamp)) prepared
 
+-- | The fact that a public instrument's daily cap was just filled. It names
+-- the instrument, the UTC date and the cap, and no respondent or response.
+prepareIntakeLimitReached :: InstrumentId -> UTCTime -> IO (Either Text (Day -> Natural -> Tx.Transaction ()))
+prepareIntakeLimitReached instrument at = do
+  prepared <- prepareStamp at True
+  let origin = DeliveryOrigin instrument Nothing Nothing Nothing Nothing
+      write stamp day cap =
+        persistFact stamp origin $
+          Contract.IntakeLimitReached
+            (Contract.IntakeLimitReachedData stamp.delivery (timeText stamp.at) instrument (Text.pack (show day)) (fromIntegral cap))
+  pure (fmap write prepared)
+
 prepareResponseWithdrawn :: InvitationId -> Response.ResponseOpenedData -> Response.WithdrawResponseData -> IO (Either Text (RemovalId -> Tx.Transaction ()))
 prepareResponseWithdrawn invitation opening withdrawn = do
   prepared <- prepareStamp withdrawn.changedAt True
@@ -328,6 +342,7 @@ parsePublicFact (Object fields) =
         "invitation.expired" -> Right "InvitationExpired"
         "response.submitted" -> Right "ResponseSubmitted"
         "response.withdrawn" -> Right "ResponseWithdrawn"
+        "instrument.intake_limit_reached" -> Right "IntakeLimitReached"
         _ -> Left "Unknown Mondo fact type."
       Contract.parseMondoPayload (Object (Keys.insert "eventKind" (String generated) fields))
     _ -> Left "Invalid Mondo fact envelope."
@@ -343,6 +358,7 @@ wireKind = \case
   Contract.InvitationExpired {} -> "invitation.expired"
   Contract.ResponseSubmitted {} -> "response.submitted"
   Contract.ResponseWithdrawn {} -> "response.withdrawn"
+  Contract.IntakeLimitReached {} -> "instrument.intake_limit_reached"
 
 data DeliveryAttempt = DeliveryAttempt
   { identifier :: !Text,

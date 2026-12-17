@@ -339,7 +339,8 @@ removalExemptions =
     ("removal_notices", "The delivery disposition retains only a removal identifier."),
     ("removal_streams", "Temporary identifiers disappear at verified completion."),
     ("removal_subjects", "The temporary erasure scope disappears at verified completion."),
-    ("removal_dependencies", "Temporary prerequisites hold only removal identifiers.")
+    ("removal_dependencies", "Temporary prerequisites hold only removal identifiers."),
+    ("public_intake_counts", "Intake counts name an instrument and an hour and no respondent; removing a response never lowers the day's admissions.")
   ]
 
 finishRemoval :: AppConfig -> KirokuStore -> RemovalId -> IO (Either RemovalFailure Bool)

@@ -40,6 +40,9 @@ GRANT SELECT, INSERT, DELETE ON mondo.command_receipts TO :"public_role";
 GRANT SELECT, INSERT ON mondo.response_state TO :"public_role";
 GRANT SELECT, INSERT, DELETE ON mondo.timer_targets TO :"public_role";
 GRANT INSERT ON mondo.fact_deliveries TO :"public_role";
+-- The daily cap reads today's admissions and increments the hour's count.
+GRANT SELECT, INSERT ON mondo.public_intake_counts TO :"public_role";
+GRANT UPDATE (count) ON mondo.public_intake_counts TO :"public_role";
 GRANT SELECT, INSERT, UPDATE ON keiro.keiro_timers, keiro.keiro_outbox TO :"public_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA keiro TO :"public_role";
 
