@@ -2,6 +2,9 @@
 
 ## 2026-12-16
 
+* **Proposal**: Record ADR-18 for visitor retries after response removal.
+
+
 * **Update**: Record ADR-17 on response suppression, withdrawal delivery and resumable hard deletion.
 
 
