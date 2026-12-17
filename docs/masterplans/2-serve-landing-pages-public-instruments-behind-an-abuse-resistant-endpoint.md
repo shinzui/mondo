@@ -288,7 +288,7 @@ Points.
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
 | 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | Complete |
-| 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Not Started |
+| 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | In Progress |
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Not Started |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Not Started |
 | 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Not Started |

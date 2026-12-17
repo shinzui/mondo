@@ -179,3 +179,18 @@ test-suite mondo-server-visitor
     time,
     wai,
     wai-extra,
+
+test-suite mondo-server-public-role
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: PublicRoleTest.hs
+  ghc-options: -threaded
+  build-depends:
+    base,
+    mondo-core,
+    mondo-migrations:test-support,
+    pg-migrate,
+    process,
+    text,
+    time,

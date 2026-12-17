@@ -1,4 +1,4 @@
-module Mondo.App.Config (AppConfig (..), withAppConfig, adoptProjections) where
+module Mondo.App.Config (AppConfig (..), withAppConfig, withVerifiedAppConfig, adoptProjections) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
@@ -7,6 +7,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.PostgreSQL.Migrate (MigrationPlan)
+import Hasql.Decoders qualified as Decode
+import Hasql.Encoders qualified as Encode
+import Hasql.Statement (preparable)
+import Hasql.Transaction qualified as Tx
 import Keiro.Projection.Catalog (ValidatedProjectionCatalog)
 import Keiro.ReadModel.Rebuild qualified as Rebuild
 import Keiro.Telemetry (KeiroMetrics, newKeiroMetrics)
@@ -32,8 +36,56 @@ data AppConfig = AppConfig
     metrics :: !KeiroMetrics
   }
 
+-- | Start a process that owns the projection catalog: it registers the
+-- compiled catalog, then refuses to serve while the response views need
+-- replay.
 withAppConfig :: MigrationPlan -> Settings -> (AppConfig -> IO a) -> IO a
-withAppConfig plan settings action = do
+withAppConfig plan settings = bootstrap plan settings $ \store -> do
+  registration <- runStore store registerProjectionCatalog
+  case registration of
+    Left _ -> fail "Mondo could not register its projection catalog in PostgreSQL."
+    Right (Left Rebuild.RegisteredGroupSliceDrift {}) ->
+      fail "Mondo projection catalog changed. Apply the migrations and run mondo-server adopt-projections with the migration role before starting the service."
+    Right (Left problem) -> fail ("Mondo projection catalog refused registration: " <> show problem)
+    Right (Right _) -> runStore store (runTransaction responseViewNeedsReplay) >>= requireReplayed
+
+-- | Start a process that may not write the catalog, such as the public
+-- endpoint. It reads the registered catalog and refuses to start unless it
+-- matches the compiled one exactly, and asks whether the response views need
+-- replay through a function that returns one boolean, so it needs no read
+-- of any response.
+withVerifiedAppConfig :: MigrationPlan -> Settings -> (AppConfig -> IO a) -> IO a
+withVerifiedAppConfig plan settings = bootstrap plan settings $ \store -> do
+  preview <- runStore store (Rebuild.previewCatalogAdoption validatedProjectionCatalog)
+  case preview of
+    Left _ -> fail "Mondo could not read the registered projection catalog in PostgreSQL."
+    Right adoption
+      | catalogMatches adoption -> runStore store (runTransaction publicReplayCheck) >>= requireReplayed
+      | otherwise ->
+          fail "The registered projection catalog does not match this build. Start mondo-server, or run mondo-server adopt-projections with the migration role, before starting this process."
+  where
+    catalogMatches adoption =
+      all ((== Rebuild.AdoptionUnchanged) . snd) adoption.groupStates
+        && null adoption.removedGroups
+        && all ((== Rebuild.RegistrationUpdate) . (.action)) adoption.registrations
+        && null adoption.orphanedRegistrations
+    publicReplayCheck =
+      Tx.statement () $
+        preparable
+          "SELECT mondo.response_view_needs_replay()"
+          Encode.noParams
+          (Decode.singleRow (Decode.column (Decode.nonNullable Decode.bool)))
+
+requireReplayed :: Either e Bool -> IO ()
+requireReplayed = \case
+  Right False -> pure ()
+  Right True -> fail "The response views need replay. Run mondo-server adopt-projections with the migration role before starting the service."
+  Left _ -> fail "Mondo could not check whether the response views have been rebuilt."
+
+-- | The startup both modes share: migrations, telemetry and the store. The
+-- check runs before the action and fails the process when it fails.
+bootstrap :: MigrationPlan -> Settings -> (KirokuStore -> IO ()) -> (AppConfig -> IO a) -> IO a
+bootstrap plan settings check action = do
   let connection = revealSecret settings.databaseUrl
   requireMigrations connection plan
   checkedCatalog <- evaluate validatedProjectionCatalog
@@ -43,18 +95,8 @@ withAppConfig plan settings action = do
     let tracer = makeTracer signals.otelTracerProvider "mondo" tracerOptions
     metrics <- getMeter signals.otelMeterProvider "mondo" >>= newKeiroMetrics
     withStore connection settings.schema settings.poolSize metrics $ \store -> do
-      registration <- runStore store registerProjectionCatalog
-      case registration of
-        Left _ -> fail "Mondo could not register its projection catalog in PostgreSQL."
-        Right (Left Rebuild.RegisteredGroupSliceDrift {}) ->
-          fail "Mondo projection catalog changed. Apply the migrations and run mondo-server adopt-projections with the migration role before starting the service."
-        Right (Left problem) -> fail ("Mondo projection catalog refused registration: " <> show problem)
-        Right (Right _) -> do
-          needsReplay <- runStore store (runTransaction responseViewNeedsReplay)
-          case needsReplay of
-            Right False -> action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics}
-            Right True -> fail "The response views need replay. Run mondo-server adopt-projections with the migration role before starting the service."
-            Left _ -> fail "Mondo could not check whether the response views have been rebuilt."
+      check store
+      action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics}
 
 adoptProjections :: MigrationPlan -> Text -> IO ()
 adoptProjections plan connection = do

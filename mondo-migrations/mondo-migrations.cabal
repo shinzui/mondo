@@ -13,6 +13,7 @@ build-type: Simple
 extra-source-files:
   migrations/application/*.sql
   migrations/application/manifest
+  public-grants.sql
   removal-grants.sql
   runtime-grants.sql
 

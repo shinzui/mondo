@@ -17,6 +17,11 @@ provenance:
       at: 2026-12-17T00:05:25Z
       mode: "update"
       note: "Cover replay readiness, event payload isolation, pre-lookup limits and public trace collection."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T01:02:45Z
+      mode: "implement"
+      note: "Prove the public role with row-level confinement and a verifying bootstrap"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -53,9 +58,16 @@ public listener against an isolated database and runs the `public` suite against
 
 ## Progress
 
-- [ ] M1: Under a database role created from `mondo-migrations/public-grants.sql`, the
+- [x] M1: Under a database role created from `mondo-migrations/public-grants.sql`, the
       process starts without registering the projection catalog, reads a public form and
       accepts a visitor's submission, and a `SELECT` on each answer table is refused.
+      (2026-12-17: `mondo-server-public-role` passes. Startup through
+      `withVerifiedAppConfig` is refused with no registration, a drifted group, a response
+      view needing replay and a pending migration, and succeeds once each is restored,
+      leaving the registered catalog byte-identical. Under the role the form read, a
+      submission and its replay succeed. `SELECT` on sixteen tables is `permission denied`;
+      the role sees zero `kiroku.events` rows while the owner sees both answers; it sees no
+      receipt of another actor kind. The script applies twice cleanly.)
 - [ ] M2: The `mondo-server` package builds the internal libraries `http-edge` and
       `public-endpoint` and the executable `mondo-public`. The dependency check fails when
       `public-endpoint` is made to depend on the main `mondo-server` library. The process
@@ -72,7 +84,34 @@ MP-1 checks for null save counts in `mondo.responses` after catalog registration
 A public boot path that only replaces registration still needs access to a forbidden table.
 
 
+- 2026-12-17: Keiro hydrates every command with Kiroku's stream read, which selects
+  `kiroku.events.data`, even for a stream that does not exist yet. Column privileges that
+  omit the payload therefore cannot work. Row-level security can: the role may select
+  events and sees none of them, which is exactly the history of a new response stream.
+- 2026-12-17: Two reads take `FOR SHARE` locks (`readSnapshot` on
+  `keiro_projection_rebuild_groups`, the append guard on `mondo.instrument_state`), and a
+  row lock needs UPDATE on one column. Two writes run `DELETE … RETURNING`
+  (`claimReceipt` on expired receipts, `scheduleResponseRetention` on superseded timer
+  targets). Plain grants for these would let the role change or read rows it must not.
+- 2026-12-17: The inline projection fence also reads
+  `keiro.keiro_projection_target_generations`.
+
+
 ## Decision Log
+
+- Decision: The public role is confined by row-level security where a grant alone would
+  reach too far. Each affected table keeps one permissive policy, `mondo_unrestricted`,
+  that leaves every other role unchanged, and gets a restrictive policy for the public role
+  alone: `kiroku.events` hides every row from it; `mondo.command_receipts`,
+  `mondo.response_state` and `mondo.timer_targets` admit only visitor rows; and
+  `mondo.instrument_state` and `keiro.keiro_projection_rebuild_groups` allow a row lock but
+  no change (`WITH CHECK (false)`). The table owner is subject to neither. The policies live
+  in `public-grants.sql`, which must be reapplied after every upgrade.
+  Rationale: The plan's fallback was column privileges or a restricted database operation.
+  Column privileges fail on the hydration read, and a security-definer append would
+  reimplement Keiro's command cycle in SQL. Row-level security keeps the shipped code path
+  and still makes every listed answer and identity table unreadable.
+  Date: 2026-12-17
 
 - Decision (provisional, open decision 5 of the specification): The public endpoint is a
   second HTTP executable in the `mondo-server` package, built from an internal library that

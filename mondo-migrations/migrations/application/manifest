@@ -15,3 +15,4 @@
 0015-store-response-retention-clocks.sql
 0016-add-public-access-and-visitor-responses.sql
 0017-remove-visitor-responses-without-an-invitation.sql
+0018-expose-public-startup-replay-readiness.sql
