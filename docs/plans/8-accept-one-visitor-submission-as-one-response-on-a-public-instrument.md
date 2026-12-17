@@ -89,8 +89,15 @@ a visitor through the core function, and reads the count back over HTTP.
       group one as three results, totals 1, 1, 1 and 2, and kind `visitor` with no
       subject. `results-acceptance.py` cannot create a visitor until the public endpoint
       exists, so the suite carries this check.)
-- [ ] M5: A visitor response past its retention period is removed by the existing removal
+- [x] M5: A visitor response past its retention period is removed by the existing removal
       routine, and the scan of every `kiroku`, `keiro` and `mondo` table finds nothing of it.
+      (2026-12-17: `mondo-workers-removal` removes one visitor by its timer and one by the
+      fallback scan; a stale timer and an early timer remove nothing; both disappear from
+      every read with workers paused; a retry with the original key conflicts during
+      suppression and after deletion; a pending rebuild and delayed redelivery write nothing
+      back; the spent keys expire; the scan then finds neither marker nor identifier.
+      Migration `0017-remove-visitor-responses-without-an-invitation.sql` allows a response
+      target without an invitation. ADR-18 is Accepted; ADR-19 to ADR-21 are written.)
 
 
 ## Surprises & Discoveries
@@ -106,6 +113,21 @@ a visitor through the core function, and reads the count back over HTTP.
 MP-1 schedules timers in its live authority writer after inserting the state row.
 Both worker paths currently require a reservation. A visitor needs explicit coverage
 in both, including recovery when the timer is missing.
+
+
+- 2026-12-17: The removal worker in `runWorkers` runs only when `MONDO_REMOVAL_DATABASE_URL`
+  names the destructive connection, and otherwise starts nothing and says nothing. The
+  visitor removal case sets it before its final wait so the production sweep finishes the
+  jobs; earlier cases still call `finishRemoval` by hand. Recorded as
+  [FRIC-8](../friction-log/8-the-worker-runner-silently-skips-removal-without-a-destructive-connection.md).
+
+- 2026-12-17: Suppression deletes only the authority rows; a response's answers and path
+  steps stay until the physical deletion. A redelivery check during suppression therefore
+  has to rebuild the views first, as the invited proof already did.
+
+- 2026-12-17: `tests/api/results-acceptance.py` and `tests/api/removal-acceptance.py` compare
+  whole progress objects, so each gained `"visitorSubmissions": 0`. Zero is always
+  disclosed, so the new total is present on every progress read.
 
 
 ## Decision Log
@@ -157,6 +179,24 @@ in both, including recovery when the timer is missing.
   one before it, and adding visitors to `submitted` would break that.
   Date: 2026-12-16
 
+- Decision: The owner-read acceptance for visitors (three results, totals 1, 1, 1 and 2) lives
+  in `mondo-server-visitor`, not in `tests/api/results-acceptance.py`.
+  Rationale: No HTTP route accepts a visitor until the public endpoint exists, and the suite
+  can call `submitVisitorResponse` directly against the same store.
+  Date: 2026-12-16
+
+- Decision: The log and exported-span assertions for distinctive visitor answers move to the
+  public endpoint's plan.
+  Rationale: This plan adds no route that receives visitor input, so no server log line or
+  span can carry it yet; the endpoint is where the assertion has something to observe.
+  Date: 2026-12-16
+
+- Decision: `dropReceipts` turns a visitor receipt into a spent key in place, before the
+  delete by resource, rather than deleting it.
+  Rationale: The row is then never absent within its window, so a concurrent retry's claim
+  always conflicts; ADR-18 records the rule and its evidence.
+  Date: 2026-12-17
+
 - Decision: This plan sets the retention timer for a visitor response and extends the
   removal routine to a response with no invitation.
   Rationale: The removal plan's rule is that no response exists that retention never
@@ -168,6 +208,31 @@ in both, including recovery when the timer is missing.
 
 Revision 2026-12-16. Matched the shipped projection, coverage and removal paths.
 Added the access snapshot and spent-key checks needed by both downstream branches.
+
+Outcome 2026-12-17. A visitor's submission to a public instrument is one command and one
+event, admitted under the instrument's lock in the append transaction, recorded once under an
+instrument-scoped keyed digest, published as one subject-free fact, read by the owner beside
+invited responses, counted separately in progress, and removed by retention without an
+invitation. An owner sets public access over HTTP. The domain needs no change from the public
+endpoint plans: they call `readPublicForm` and `submitVisitorResponse` and supply the key
+source and the access snapshot they checked.
+
+What remains for the endpoint: the log and span assertions for visitor input, and the
+results acceptance over HTTP, both of which need a route that accepts a visitor.
+
+Lessons. The replay gate caught a stored-schema change on the first DSL edit, which is
+exactly what it is for; read-side-only values belong outside shared event enums. Checking a
+milestone's DSL change with `just keiro-conformance` before committing would have kept the
+public-access expectations and the diagrams in the milestone that caused them.
+
+Friction. [FRIC-7](../friction-log/7-creating-a-migration-yields-an-unnamed-file-that-breaks-the-migrate-cli.md)
+stays logged: it belongs to `mori://shinzui/pg-migrate`, and filing an issue there is outside
+this plan. [FRIC-8](../friction-log/8-the-worker-runner-silently-skips-removal-without-a-destructive-connection.md)
+is resolved: the removal worker now says on stderr when it is disabled.
+
+Acceptance: `nix develop -c just check` exits zero on 2026-12-17, including
+`scripts/http-conformance` with all eight suites, `mondo-server-visitor` and
+`mondo-workers-removal`.
 
 
 ## Context and Orientation

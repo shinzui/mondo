@@ -287,7 +287,7 @@ Points.
 
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
-| 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | In Progress |
+| 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | Complete |
 | 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Not Started |
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Not Started |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Not Started |
@@ -512,9 +512,8 @@ policy (EP-4); and discarding as a removal cause held by a person who owns the i
 
 ## Progress
 
-MP-1 is complete. All five children are unstarted. Start with
-[the visitor response](../plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md).
-EP-2 and EP-5 wait for it. EP-3 waits for EP-2 and EP-4 waits for EP-3.
+EP-1, [the visitor response](../plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md),
+is complete. EP-2 and EP-5 are now unblocked. EP-3 waits for EP-2 and EP-4 waits for EP-3.
 The endpoint remains local until the boundary review passes.
 
 Four gates span the initiative.
@@ -541,6 +540,20 @@ Four gates span the initiative.
 
 
 ## Surprises & Discoveries
+
+- 2026-12-17 (EP-1): `visitor` is a read-side respondent kind only. Adding it to the shared
+  `RespondentKind` enum changes the stored `ResponseOpened` payload and makes replay
+  `affected`, so no later child should add it there. A visitor response is identified by
+  `mondo.response_state.visitor`, never by a missing reservation.
+- 2026-12-17 (EP-1): Two acceptance checks move to EP-2 because they need a route that
+  accepts a visitor: the absence of visitor answers from server log lines and exported
+  spans, and the owner's results over HTTP with one invited and two visitor submissions
+  (`mondo-server-visitor` already proves the latter in process).
+- 2026-12-17 (EP-1): Every process that accepts visitor writes needs the same
+  `MONDO_VISITOR_LOOKUP_KEY` of at least 32 bytes and fails closed without it. EP-2's
+  executable and its conformance runner must set it. EP-2 supplies the key source (token
+  nonce, explicit key or derived) and the access snapshot it checked to
+  `submitVisitorResponse`; a derived key covers the normalized answers in one UTC hour.
 
 The 2026-12-16 review against MP-1 found three integration risks.
 

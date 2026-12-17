@@ -51,6 +51,9 @@ data RemovalRequest
   = OperatorErasure !Caller !ErasureTarget
   | RespondentWithdrawal !InvitationId !ResponseId
   | PolicyRetention !InvitationId !ResponseId
+  | -- A visitor response has no invitation. Its eligibility is the visitor
+    -- flag on its live authority row, never the absence of a reservation.
+    VisitorRetention !ResponseId
 
 data RemovalCause = Erasure | Withdrawal | Retention
   deriving stock (Eq, Show)
@@ -68,7 +71,7 @@ data RemovalReport = RemovalReport
   }
   deriving stock (Eq, Show)
 
-data Target = Target {kind :: !Text, identifier :: !Text, invitation :: !InvitationId}
+data Target = Target {kind :: !Text, identifier :: !Text, invitation :: !(Maybe InvitationId)}
 
 mintRemovalId :: IO (Either Text RemovalId)
 mintRemovalId = parseRemovalId . KindId.toText <$> KindId.genKindID @"removal"
@@ -80,6 +83,7 @@ beginRemoval job request claim = case request of
     | otherwise -> erase target
   RespondentWithdrawal invitation response -> removeOne Withdrawal invitation response
   PolicyRetention invitation response -> removeOne Retention invitation response
+  VisitorRetention response -> removeVisitor response
   where
     erase = \case
       EraseSubject kind subject -> do
@@ -134,7 +138,21 @@ beginRemoval job request claim = case request of
           )
           invitationColumn
       case valid of
-        Just _ -> create cause [Target "response" reply invitation] [] Nothing
+        Just _ -> create cause [Target "response" reply (Just invitation)] [] Nothing
+        Nothing -> pure (Right Nothing)
+
+    -- Recheck under the row lock: still a visitor's, still submitted and due.
+    removeVisitor response = do
+      let reply = responseIdText response
+      valid <-
+        selectRow
+          ( "SELECT response_id FROM mondo.response_state WHERE response_id="
+              <> Sql.param reply
+              <> " AND visitor AND state='submitted' AND retention_due_at<=clock_timestamp() FOR UPDATE"
+          )
+          (column Decode.text)
+      case valid of
+        Just _ -> create Retention [Target "response" reply Nothing] [] Nothing
         Nothing -> pure (Right Nothing)
 
     create cause targets prior subject = do
@@ -163,7 +181,7 @@ beginRemoval job request claim = case request of
                 <> ","
                 <> Sql.param target.identifier
                 <> ","
-                <> Sql.param (invitationIdText target.invitation)
+                <> Sql.param (fmap invitationIdText target.invitation)
                 <> ","
                 <> Sql.param position
                 <> ")"
@@ -193,7 +211,7 @@ invitationTargets invitation = do
     selectRow
       ("SELECT response_id FROM mondo.response_identity WHERE invitation_id=" <> Sql.param identity <> " AND response_id IS NOT NULL")
       (column Decode.text)
-  pure (Target "invitation" identity invitation : [Target "response" reply invitation | Just reply <- [response]])
+  pure (Target "invitation" identity (Just invitation) : [Target "response" reply (Just invitation) | Just reply <- [response]])
 
 dependenciesFor :: InvitationId -> Tx.Transaction [RemovalId]
 dependenciesFor invitation =
@@ -215,6 +233,14 @@ suppress job cause = do
 -- Deleting the parent would allow an interrupted batch to recreate an erased member.
 dropReceipts :: RemovalId -> Tx.Transaction ()
 dropReceipts job = do
+  -- A visitor's key is spent, not deleted: it keeps only its instrument
+  -- scope, lookup digest and expiry, so a retry conflicts until the key
+  -- expires and can never recover or recreate the removed response.
+  execute $
+    "UPDATE mondo.command_receipts SET suppressed=true,resource_id=NULL,command_id=NULL,committed_position=NULL,fingerprint=NULL,fingerprint_key_id=NULL"
+      <> " WHERE actor_kind='visitor' AND resource_id IN ("
+      <> targetsOf "response" job
+      <> ")"
   execute $
     "UPDATE mondo.command_receipts SET suppressed=true WHERE command_id IN (SELECT parent_command_id FROM mondo.invitation_receipt_members"
       <> " WHERE invitation_id IN ("
@@ -494,7 +520,7 @@ causeDetails Withdrawal = ("withdrawal", "respondent")
 causeDetails Retention = ("retention", "retention-policy")
 
 targetRow :: Decode.Row Target
-targetRow = Target <$> column Decode.text <*> column Decode.text <*> invitationColumn
+targetRow = Target <$> column Decode.text <*> column Decode.text <*> Decode.column (Decode.nullable (Decode.refine parseInvitationId Decode.text))
 
 invitationColumn :: Decode.Row InvitationId
 invitationColumn = column (Decode.refine parseInvitationId Decode.text)

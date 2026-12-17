@@ -1,6 +1,12 @@
 # Bundle Update Log
 
 ## 2026-12-17
+
+* **Update**: FRIC-8 resolved: Resolved by logging the disabled removal worker; the silent no-op was the cost.
+
+
+* **Addition**: FRIC-8 records slowdown interface friction with mori://shinzui/mondo: The worker runner silently skips removal without a destructive connection
+
 * **Addition**: FRIC-7 records nuisance tooling friction with mori://shinzui/postgresql-migrate: Creating a migration yields an unnamed file that breaks the migrate CLI
 
 ## 2026-12-16

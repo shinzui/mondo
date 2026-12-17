@@ -17,7 +17,10 @@ withRemovalWorker :: AppConfig -> ((RemovalId -> IO (Either RemovalFailure Bool)
 withRemovalWorker config action = do
   configured <- lookupEnv "MONDO_REMOVAL_DATABASE_URL"
   case configured of
-    Nothing -> action (const (pure (Right False)))
+    Nothing -> do
+      -- Without the destructive connection no removal or retention sweep runs.
+      hPutStrLn stderr "Mondo removal worker is disabled: MONDO_REMOVAL_DATABASE_URL is not set."
+      action (const (pure (Right False)))
     Just connection -> withStore (Text.pack connection) config.settings.schema 2 config.metrics $ \destructive -> do
       operational <- runStore config.store (runTransaction storeIdentityTx)
       erasure <- runStore destructive (runTransaction storeIdentityTx)

@@ -14,3 +14,4 @@
 0014-track-withdrawal-delivery.sql
 0015-store-response-retention-clocks.sql
 0016-add-public-access-and-visitor-responses.sql
+0017-remove-visitor-responses-without-an-invitation.sql

@@ -17,6 +17,9 @@ okf_version: "0.2"
 - [Disclose results from submitted response projections](16-disclose-results-from-submitted-response-projections.md) - Owner reads use live response authority, a rebuildable submitted path, and a shared disclosure policy.
 - [Suppress and hard delete responses from a worklist](17-suppress-and-hard-delete-responses-from-a-worklist.md) - A durable worklist coordinates immediate suppression, verified hard deletion and bounded withdrawal delivery.
 - [Prevent visitor replays after removal](18-prevent-visitor-replays-after-removal.md) - A spent visitor key blocks retries through the receipt window without retaining the removed response or its identifier.
+- [Store public access on the instrument](19-store-public-access-on-the-instrument.md) - Public access is one versioned settings value on the Instrument aggregate, changed only by a person who owns it.
+- [Accept a visitor response as one command without an invitation](20-accept-a-visitor-response-as-one-command-without-an-invitation.md) - A visitor submission is one SubmitVisitorResponse command that creates a submitted response stream, flagged as a visitor's on its authority row.
+- [Drop answers to skipped questions in one step](21-drop-answers-to-skipped-questions-in-one-step.md) - A whole-form submission keeps only answers to questions its path asks, and reports every other problem together.
 - [Pin the runtime cohort to published releases](2-pin-the-runtime-cohort-to-published-releases.md) - Mondo resolves its runtime and the Keiro DSL on GHC 9.12.4 against one verified Hackage snapshot.
 - [Keep Mondo packages free of Kikan bindings](3-keep-mondo-packages-free-of-kikan-bindings.md) - Mondo owns its service ports and checks the six packages for Kikan service dependencies.
 - [Identify instruments and commands in separate domains](4-identify-instruments-and-commands-in-separate-domains.md) - Each instrument owns one Keiro stream and a UUIDv7 TypeID distinct from its commands.

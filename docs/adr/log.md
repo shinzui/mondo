@@ -1,5 +1,17 @@
 # Bundle Update Log
 
+## 2026-12-17
+
+* **Update**: Accept ADR-18 with the spent visitor key and its removal evidence.
+
+
+* **Proposal**: Record ADR-19 for public access on the Instrument aggregate.
+
+
+* **Decision**: Record ADR-20 for the visitor response as one command without an invitation.
+
+* **Proposal**: Record ADR-21 for dropping answers to skipped questions in a whole-form submission.
+
 ## 2026-12-16
 
 * **Proposal**: Record ADR-18 for visitor retries after response removal.

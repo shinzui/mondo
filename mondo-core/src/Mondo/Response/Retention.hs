@@ -16,8 +16,10 @@ dueResponses :: Tx.Transaction [ResponseId]
 dueResponses =
   Tx.statement () $
     Sql.toStatement
-      ( "SELECT live.response_id FROM mondo.response_state live JOIN mondo.response_identity reserved USING (response_id)"
+      ( "SELECT live.response_id FROM mondo.response_state live"
           <> " WHERE live.retention_due_at<=statement_timestamp() AND live.state IN ('in_progress','submitted','expired')"
+          <> " AND (EXISTS (SELECT 1 FROM mondo.response_identity reserved WHERE reserved.response_id=live.response_id)"
+          <> " OR (live.visitor AND live.state='submitted'))"
           <> " ORDER BY live.retention_due_at,live.response_id LIMIT 100"
       )
       (Decode.rowList (column (Decode.refine parseResponseId Decode.text)))
@@ -40,7 +42,19 @@ applyResponseRetention config response expected = do
               )
               (Decode.rowMaybe (column (Decode.refine parseInvitationId Decode.text)))
         case bound of
-          Nothing -> pure (Right Nothing)
+          Nothing -> do
+            -- No reservation: only an explicit visitor row is eligible.
+            visitor <-
+              Tx.statement () $
+                Sql.toStatement
+                  ( "SELECT state,retention_due_at FROM mondo.response_state WHERE response_id="
+                      <> responseKey
+                      <> " AND visitor AND state='submitted' AND retention_due_at<=clock_timestamp() FOR UPDATE"
+                  )
+                  (Decode.rowMaybe ((,) <$> column Decode.text <*> column Decode.timestamptz))
+            case visitor of
+              Just clock | maybe True (== clock) expected -> beginRemoval job (VisitorRetention response) (const (pure True))
+              _ -> pure (Right Nothing)
           Just invitation -> do
             live <-
               Tx.statement () $

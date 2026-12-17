@@ -337,6 +337,18 @@ a write, so the boundary is narrow.
 - The fact published for a visitor's submission names the instrument as its source and no
   person as its actor.
 
+The domain side of this boundary is settled. Public access is one versioned settings value
+on the instrument, set only by a person who owns it
+([ADR-19](adr/19-store-public-access-on-the-instrument.md)). An accepted visitor submission
+is one command that creates one submitted response stream with no invitation, admitted under
+the instrument's lock in the append transaction
+([ADR-20](adr/20-accept-a-visitor-response-as-one-command-without-an-invitation.md)). The
+whole form is checked in one step, and an answer to a question the path skips is dropped
+rather than refused ([ADR-21](adr/21-drop-answers-to-skipped-questions-in-one-step.md)).
+After removal the visitor's key stays spent until its receipt expires
+([ADR-18](adr/18-prevent-visitor-replays-after-removal.md)). The endpoint, its limits and
+the automation check remain planned.
+
 ## 11. Logical commands and queries
 
 Wire shapes, routes, and storage are implementation decisions. The first implementation must
