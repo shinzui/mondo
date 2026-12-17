@@ -68,10 +68,17 @@ public listener against an isolated database and runs the `public` suite against
       submission and its replay succeed. `SELECT` on sixteen tables is `permission denied`;
       the role sees zero `kiroku.events` rows while the owner sees both answers; it sees no
       receipt of another actor kind. The script applies twice cleanly.)
-- [ ] M2: The `mondo-server` package builds the internal libraries `http-edge` and
+- [x] M2: The `mondo-server` package builds the internal libraries `http-edge` and
       `public-endpoint` and the executable `mondo-public`. The dependency check fails when
       `public-endpoint` is made to depend on the main `mondo-server` library. The process
       answers its health probes.
+      (2026-12-17: the move into `http-edge` was committed alone with every existing
+      server suite passing. The check reports "library public-endpoint declares
+      mondo-server (same-package library outside the allowed internal edges)" and
+      "executable mondo-public declares mondo-workers" on edited copies of the cabal file,
+      and passes on the real one. Run as `mondo_public` against an adopted database,
+      `/health/ready` answers 200 with no `Server` header, and `/instruments` with a
+      bearer token and a cookie answers `404 route_not_found`, logged as `<unmatched>`.)
 - [ ] M3: `GET` and `POST /f/{instrumentId}` behave as specified under Validation and
       Acceptance, and `docs/openapi-public.json` describes them.
 - [ ] M4: `scripts/http-conformance` starts `mondo-public` under its own role, the `public`
@@ -93,6 +100,8 @@ A public boot path that only replaces registration still needs access to a forbi
   row lock needs UPDATE on one column. Two writes run `DELETE … RETURNING`
   (`claimReceipt` on expired receipts, `scheduleResponseRetention` on superseded timer
   targets). Plain grants for these would let the role change or read rows it must not.
+- 2026-12-17: With a second executable in `mondo-server`, `cabal list-bin mondo-server`
+  is ambiguous. Every script already names `mondo-server:exe:mondo-server`.
 - 2026-12-17: The inline projection fence also reads
   `keiro.keiro_projection_target_generations`.
 

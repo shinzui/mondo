@@ -163,6 +163,50 @@ test-suite mondo-server-authoring-replay
     wai,
     wai-extra,
 
+library public-endpoint
+  import: warnings, shared
+  visibility: private
+  hs-source-dirs: public
+  exposed-modules:
+    Mondo.Public.App
+    Mondo.Public.Boot
+    Mondo.Public.Config
+    Mondo.Public.Handler
+    Mondo.Public.Headers
+
+  build-depends:
+    aeson >=2.2 && <2.4,
+    base >=4.21 && <4.22,
+    bytestring >=0.12 && <0.13,
+    http-types >=0.12 && <0.13,
+    mondo-api ==0.1.0.0,
+    mondo-core ==0.1.0.0,
+    mondo-server:http-edge,
+    pg-migrate ^>=1.2.0.0,
+    servant >=0.20.2 && <0.21,
+    servant-health >=0.1.0.0 && <0.2,
+    servant-server >=0.20.2 && <0.21,
+    settei ^>=0.3.0.0,
+    text >=2.1 && <2.2,
+    time >=1.14 && <1.15,
+    vault >=0.3 && <0.4,
+    wai >=3.2 && <3.3,
+    warp >=3.4 && <3.5,
+
+executable mondo-public
+  import: warnings, shared
+  hs-source-dirs: app-public
+  main-is: Main.hs
+  ghc-options:
+    -threaded
+    -rtsopts
+    -with-rtsopts=-N
+
+  build-depends:
+    base >=4.21 && <4.22,
+    mondo-migrations ==0.1.0.0,
+    mondo-server:public-endpoint,
+
 executable mondo-server
   import: warnings, shared
   hs-source-dirs: app

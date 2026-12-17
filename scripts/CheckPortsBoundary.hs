@@ -15,6 +15,11 @@ import System.Exit (exitFailure)
 data Component = LibraryComponent | Program | Test | BenchmarkComponent | Setup
   deriving (Eq)
 
+-- | A component of a package: its kind and its name, which is 'Nothing' for
+-- the main library and the setup.
+data ComponentId = ComponentId Component (Maybe String)
+  deriving (Eq)
+
 main :: IO ()
 main = do
   args <- getArgs
@@ -49,34 +54,41 @@ checkPackage file = do
 
 -- Cabal expands common stanzas during parsing. Fold over every conditional
 -- branch so flags or platform-specific dependencies cannot bypass the gate.
-components :: GenericPackageDescription -> [(Component, String, [Dependency])]
+components :: GenericPackageDescription -> [(ComponentId, String, [Dependency])]
 components description =
-  [ (LibraryComponent, "library", collect libBuildInfo tree)
+  [ (ComponentId LibraryComponent Nothing, "library", collect libBuildInfo tree)
   | tree <- toList (condLibrary description)
   ]
-    <> [ (LibraryComponent, "library " <> prettyShow name, collect libBuildInfo tree)
+    <> [ (named LibraryComponent name, "library " <> prettyShow name, collect libBuildInfo tree)
        | (name, tree) <- condSubLibraries description
        ]
-    <> [ (LibraryComponent, "foreign-library " <> prettyShow name, collect foreignLibBuildInfo tree)
+    <> [ (named LibraryComponent name, "foreign-library " <> prettyShow name, collect foreignLibBuildInfo tree)
        | (name, tree) <- condForeignLibs description
        ]
-    <> [ (Program, "executable " <> prettyShow name, collect buildInfo tree)
+    <> [ (named Program name, "executable " <> prettyShow name, collect buildInfo tree)
        | (name, tree) <- condExecutables description
        ]
-    <> [ (Test, "test-suite " <> prettyShow name, collect testBuildInfo tree)
+    <> [ (named Test name, "test-suite " <> prettyShow name, collect testBuildInfo tree)
        | (name, tree) <- condTestSuites description
        ]
-    <> [ (BenchmarkComponent, "benchmark " <> prettyShow name, collect benchmarkBuildInfo tree)
+    <> [ (named BenchmarkComponent name, "benchmark " <> prettyShow name, collect benchmarkBuildInfo tree)
        | (name, tree) <- condBenchmarks description
        ]
-    <> [(Setup, "custom-setup", setupDepends info) | info <- toList (setupBuildInfo (packageDescription description))]
+    <> [(ComponentId Setup Nothing, "custom-setup", setupDepends info) | info <- toList (setupBuildInfo (packageDescription description))]
   where
     collect :: (Foldable t) => (a -> BuildInfo) -> t a -> [Dependency]
     collect getBuildInfo = foldMap (targetBuildDepends . getBuildInfo)
+    named kind name = ComponentId kind (Just (prettyShow name))
 
-violation :: String -> Component -> Dependency -> Maybe String
-violation owner component dependency
+violation :: String -> ComponentId -> Dependency -> Maybe String
+violation owner identity@(ComponentId component _) dependency
   | isKikan name = Just "Kikan service or binding"
+  | Just allowed <- internalEdges owner identity,
+    name == owner,
+    any (`notElem` allowed) libraries =
+      Just "same-package library outside the allowed internal edges"
+  | isolated owner identity && name `elem` ["mondo-workers", "mondo-client"] =
+      Just "public component depends on a process it must not reach"
   | owner == "mondo-api" && name `elem` ["warp", "servant-server"] = Just "HTTP server dependency in API"
   | name == "mondo-migrations" && testSupport `elem` libraries && not testSupportOnly =
       Just "migrations:test-support is available only to tests"
@@ -94,6 +106,31 @@ violation owner component dependency
     libraries = toList (depLibraries dependency)
     testSupport = LSubLibName (mkUnqualComponentName "test-support")
     testSupportOnly = component == Test && name == "mondo-migrations" && libraries == [testSupport]
+
+-- | The public process's components: they reach the authenticated server,
+-- the workers and the client through no dependency.
+isolated :: String -> ComponentId -> Bool
+isolated owner identity =
+  owner == "mondo-server"
+    && identity
+      `elem` [ ComponentId LibraryComponent (Just "http-edge"),
+               ComponentId LibraryComponent (Just "public-endpoint"),
+               ComponentId Program (Just "mondo-public")
+             ]
+
+-- | The same-package libraries a component may use, where that is
+-- restricted. The main library may use only the shared edge, and the public
+-- components never the main library.
+internalEdges :: String -> ComponentId -> Maybe [LibraryName]
+internalEdges "mondo-server" identity = case identity of
+  ComponentId LibraryComponent Nothing -> Just [internal "http-edge"]
+  ComponentId LibraryComponent (Just "http-edge") -> Just []
+  ComponentId LibraryComponent (Just "public-endpoint") -> Just [internal "http-edge"]
+  ComponentId Program (Just "mondo-public") -> Just [internal "public-endpoint"]
+  _ -> Nothing
+  where
+    internal = LSubLibName . mkUnqualComponentName
+internalEdges _ _ = Nothing
 
 allowedSiblings :: String -> [String]
 allowedSiblings owner = case owner of
