@@ -14,6 +14,7 @@ module Mondo.Response.Path
     submissionProblems,
     applyPatch,
     normalizePatch,
+    normalizeSubmission,
   )
 where
 
@@ -189,6 +190,41 @@ normalizePatch limits valid current submitted =
       | otherwise = maybe [] (pure . PatchEntry identifier) (Map.lookup identifier explicit)
       where
         identifier = question.questionId
+
+-- | Check a visitor's whole submission in one step. A single page shows every
+-- question, so an answer to a question the path skips is dropped, never
+-- stored and never refused. Every other problem is reported together.
+normalizeSubmission :: Limits -> ValidDefinition -> AnswerPatch -> Either (NonEmpty AnswerProblem) (AnswerPatch, Path)
+normalizeSubmission limits valid submitted =
+  case structural <> answerProblems of
+    first : rest -> Left (first :| rest)
+    [] -> Right (AnswerPatch [PatchEntry question.questionId (Enter answer) | question <- questions, Just answer <- [Map.lookup question.questionId kept]], path)
+  where
+    questions = (validatedDefinition valid).questions
+    questionById = Map.fromList [(question.questionId, question) | question <- questions]
+    grouped = Map.fromListWith (<>) [(entry.questionId, entry.edit :| []) | entry <- submitted.entries]
+    structural = concatMap check (Map.toAscList grouped)
+    check (identifier, edit :| others)
+      | not (null others) = [AnswerProblem identifier "answer_duplicate_question"]
+      | Map.notMember identifier questionById = [AnswerProblem identifier "unknown_question"]
+      | otherwise = case edit of
+          Enter _ -> []
+          _ -> [AnswerProblem identifier "answer_expected"]
+    given = Map.fromList [(entry.questionId, answer) | entry <- submitted.entries, Enter answer <- [entry.edit]]
+    -- The path reads only answers to asked questions, so a skipped answer
+    -- never decides a later condition.
+    path = computePath valid given
+    asked = askedQuestions path
+    kept = Map.restrictKeys given asked
+    answerProblems
+      | not (null structural) = []
+      | otherwise = concatMap answerCheck questions
+    answerCheck question
+      | Set.notMember question.questionId asked = []
+      | otherwise = case Map.lookup question.questionId kept of
+          Nothing | question.required -> [AnswerProblem question.questionId "answer_required"]
+          Nothing -> []
+          Just answer -> either pure (const []) (validateAnswer limits question answer)
 
 askedQuestions :: Path -> Set.Set QuestionId
 askedQuestions path = Set.fromList [step.questionId | step <- path.steps, step.asked]

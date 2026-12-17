@@ -41,7 +41,8 @@ instrumentProgress config caller instrument =
   readSnapshot config progressGroups $
     instrumentReader caller instrument $ \authority disclosure -> do
       (asked, started, submitted) <- countParticipation instrument
-      pure (Right (progressTotals disclosure authority.voluntary asked started submitted))
+      visitors <- countVisitorSubmissions instrument
+      pure (Right (progressTotals disclosure authority.voluntary asked started submitted visitors))
 
 instrumentInvitations :: AppConfig -> Caller -> InstrumentId -> PageRequest -> IO (Either ResultsError (Connection InvitationProgress))
 instrumentInvitations config caller instrument page =
@@ -67,6 +68,18 @@ countParticipation instrument =
           <> ") counted"
       )
       (Decode.singleRow ((,,) <$> naturalColumn <*> naturalColumn <*> naturalColumn))
+
+-- | Visitor responses read from the inline authority rows, so the total is
+-- current even while the projection worker is paused.
+countVisitorSubmissions :: InstrumentId -> Tx.Transaction Natural
+countVisitorSubmissions instrument =
+  Tx.statement () $
+    Snippet.toStatement
+      ( "SELECT count(*) FROM mondo.response_state WHERE visitor AND state='submitted'"
+          <> " AND retention_due_at>transaction_timestamp() AND instrument_id="
+          <> Snippet.param (instrumentIdText instrument)
+      )
+      (Decode.singleRow naturalColumn)
 
 progressRows :: InstrumentId -> Snippet
 progressRows instrument =

@@ -33,7 +33,9 @@ main = do
               Results.allowsGroup policy 5 @?= True
               Results.allowsBreakdown policy [0, 5] @?= True
               Results.allowsBreakdown policy [1, 4] @?= False
-              Results.progressTotals policy True 6 5 5 @?= Results.ProgressTotals Nothing Nothing (Just 5) Nothing,
+              Results.progressTotals policy True 6 5 5 7 @?= Results.ProgressTotals Nothing Nothing (Just 5) Nothing (Just 7)
+              Results.progressTotals policy False 6 5 5 4 @?= Results.ProgressTotals Nothing Nothing Nothing Nothing Nothing
+              Results.progressTotals policy False 5 5 5 0 @?= Results.ProgressTotals (Just 5) (Just 5) (Just 5) Nothing (Just 0),
         testCase "golden binds every answer domain and condition form" $ do
           expected <- eitherDecodeFileStrict' @Value goldenFile
           Right (toJSON definition) @?= expected

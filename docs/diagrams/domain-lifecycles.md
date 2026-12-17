@@ -14,6 +14,7 @@ stateDiagram-v2
     InstrumentMissing --> InstrumentMissing : OpenInstrument / ε<br/>u: (keep)<br/>g: OpenInstrument
     InstrumentMissing --> InstrumentMissing : SetDeadline / ε<br/>u: (keep)<br/>g: SetDeadline
     InstrumentMissing --> InstrumentMissing : CloseInstrument / ε<br/>u: (keep)<br/>g: CloseInstrument
+    InstrumentMissing --> InstrumentMissing : SetPublicAccess / ε<br/>u: (keep)<br/>g: SetPublicAccess
     InstrumentDraft --> InstrumentDraft : CreateInstrument / ε<br/>u: (keep)<br/>g: CreateInstrument
     InstrumentDraft --> InstrumentDraft : ReplaceDraft / DraftReplaced<br/>u: draftSequence := ReplaceDraft.draftSequence, (keep)<br/>g: (ReplaceDraft &amp;&amp; ReplaceDraft.draftSequence == (draftSequence + 1))
     InstrumentDraft --> InstrumentDraft : ReplaceDraft / ε<br/>u: (keep)<br/>g: (ReplaceDraft &amp;&amp; !(ReplaceDraft.draftSequence == (draftSequence + 1)))
@@ -30,6 +31,8 @@ stateDiagram-v2
     InstrumentDraft --> InstrumentDraft : OpenInstrument / ε<br/>u: (keep)<br/>g: (OpenInstrument &amp;&amp; revisionNumber == 0)
     InstrumentDraft --> InstrumentDraft : OpenInstrument / ε<br/>u: (keep)<br/>g: (OpenInstrument &amp;&amp; (revisionNumber ＞ 0 &amp;&amp; retentionDays == 0))
     InstrumentDraft --> InstrumentOpen : OpenInstrument / InstrumentOpened<br/>u: (keep)<br/>g: (OpenInstrument &amp;&amp; (revisionNumber ＞ 0 &amp;&amp; retentionDays ＞ 0))
+    InstrumentDraft --> InstrumentDraft : SetPublicAccess / ε<br/>u: (keep)<br/>g: (SetPublicAccess &amp;&amp; !(SetPublicAccess.actorKind.SubjectKind == &quot;person&quot;))
+    InstrumentDraft --> InstrumentDraft : SetPublicAccess / PublicAccessSet<br/>u: (keep)<br/>g: (SetPublicAccess &amp;&amp; SetPublicAccess.actorKind.SubjectKind == &quot;person&quot;)
     InstrumentDraft --> InstrumentDraft : CloseInstrument / ε<br/>u: (keep)<br/>g: CloseInstrument
     InstrumentOpen --> InstrumentOpen : CreateInstrument / ε<br/>u: (keep)<br/>g: CreateInstrument
     InstrumentOpen --> InstrumentOpen : ReplaceDraft / DraftReplaced<br/>u: draftSequence := ReplaceDraft.draftSequence, (keep)<br/>g: (ReplaceDraft &amp;&amp; ReplaceDraft.draftSequence == (draftSequence + 1))
@@ -42,6 +45,8 @@ stateDiagram-v2
     InstrumentOpen --> InstrumentOpen : ChangeSettings / ε<br/>u: (keep)<br/>g: ChangeSettings
     InstrumentOpen --> InstrumentOpen : ChangeIdentityPolicy / ε<br/>u: (keep)<br/>g: ChangeIdentityPolicy
     InstrumentOpen --> InstrumentOpen : OpenInstrument / ε<br/>u: (keep)<br/>g: OpenInstrument
+    InstrumentOpen --> InstrumentOpen : SetPublicAccess / ε<br/>u: (keep)<br/>g: (SetPublicAccess &amp;&amp; !(SetPublicAccess.actorKind.SubjectKind == &quot;person&quot;))
+    InstrumentOpen --> InstrumentOpen : SetPublicAccess / PublicAccessSet<br/>u: (keep)<br/>g: (SetPublicAccess &amp;&amp; SetPublicAccess.actorKind.SubjectKind == &quot;person&quot;)
     InstrumentOpen --> InstrumentClosedState : CloseInstrument / InstrumentClosed<br/>u: (keep)<br/>g: CloseInstrument
     InstrumentClosedState --> InstrumentClosedState : CreateInstrument / ε<br/>u: (keep)<br/>g: CreateInstrument
     InstrumentClosedState --> InstrumentClosedState : ReplaceDraft / ε<br/>u: (keep)<br/>g: ReplaceDraft
@@ -51,6 +56,7 @@ stateDiagram-v2
     InstrumentClosedState --> InstrumentClosedState : OpenInstrument / ε<br/>u: (keep)<br/>g: OpenInstrument
     InstrumentClosedState --> InstrumentClosedState : SetDeadline / ε<br/>u: (keep)<br/>g: SetDeadline
     InstrumentClosedState --> InstrumentClosedState : CloseInstrument / ε<br/>u: (keep)<br/>g: CloseInstrument
+    InstrumentClosedState --> InstrumentClosedState : SetPublicAccess / ε<br/>u: (keep)<br/>g: SetPublicAccess
 ```
 
 ## Invitation

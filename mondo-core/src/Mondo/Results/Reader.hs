@@ -112,12 +112,16 @@ scopedPage scope (SortSpec columns) request select decoder =
       either (const (Left InvalidResultsCursor)) Right (paginate scoped request base (decoder <* requiredColumn Decode.text))
 
 submittedResponses :: InstrumentId -> Maybe Natural -> Snippet
+-- An invited response qualifies through its live reservation and a visitor
+-- response through the flag on its authority row. Removal clears the first
+-- and deletes the second, so either way a suppressed response drops out.
 submittedResponses instrument revision =
   "SELECT projected.* FROM mondo.responses projected"
-    <> " JOIN mondo.response_identity reservation USING (response_id,instrument_id,revision)"
     <> " JOIN mondo.response_state live USING (response_id,instrument_id,revision)"
+    <> " LEFT JOIN mondo.response_identity reservation USING (response_id,instrument_id,revision)"
     <> " WHERE projected.instrument_id="
     <> Snippet.param (instrumentIdText instrument)
+    <> " AND (reservation.response_id IS NOT NULL OR live.visitor)"
     <> " AND projected.state='submitted' AND live.state='submitted'"
     <> " AND live.retention_due_at>transaction_timestamp()"
     <> " AND projected.identity_policy='attributed'"

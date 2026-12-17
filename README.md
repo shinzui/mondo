@@ -94,6 +94,14 @@ least 32 characters. Set `MONDO_API_TOKEN_FILE` to a mounted JSON array such as
 When rotating the fingerprint key, use `MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS`
 to retain the previous keys, one per line, through the retry window.
 
+To accept visitor submissions on public instruments, set
+`MONDO_VISITOR_LOOKUP_KEY` to another persistent random secret of at least 32
+bytes, shared by every process that accepts visitor writes. Without it every
+visitor write is refused. Keep it unchanged through the receipt window: a
+retry finds its receipt only under the same secret. The default daily cap for
+public access is `MONDO_LIMIT_PUBLIC_DAILY_CAP` (1000), and an owner may raise
+it to at most `MONDO_LIMIT_PUBLIC_DAILY_CAP_MAXIMUM` (100000).
+
 Run `cabal run mondo-worker` and `cabal run mondo-server` in separate shells
 with the shared configuration. The server binds port 8080 by default. Send an
 operator-provisioned bearer token, `Idempotency-Key`, and a JSON body such as

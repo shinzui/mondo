@@ -79,6 +79,7 @@ HTTP 200
 jsonpath "$.asked" == 1
 jsonpath "$.started" == 1
 jsonpath "$.submitted" == 1
+jsonpath "$.visitorSubmissions" == 0
 
 GET {{base_url}}/instruments/{{instrument}}/invitations
 Authorization: Bearer {{owner_token}}

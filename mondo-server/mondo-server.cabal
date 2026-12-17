@@ -119,6 +119,7 @@ test-suite mondo-server-authoring-replay
   build-depends:
     aeson,
     base,
+    bytestring,
     containers,
     directory,
     hasql,
@@ -150,3 +151,31 @@ executable mondo-server
     mondo-migrations,
     mondo-server,
     text,
+
+test-suite mondo-server-visitor
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: VisitorTest.hs
+  other-modules: ResponseHttpFixture
+  ghc-options: -threaded
+  build-depends:
+    aeson,
+    base,
+    bytestring,
+    containers,
+    directory,
+    hasql,
+    hasql-transaction,
+    http-types,
+    keiro,
+    kiroku-store,
+    mondo-core,
+    mondo-migrations:test-support,
+    mondo-server,
+    relay-pagination,
+    servant-health,
+    text,
+    time,
+    wai,
+    wai-extra,

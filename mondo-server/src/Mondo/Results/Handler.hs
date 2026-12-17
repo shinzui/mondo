@@ -90,7 +90,7 @@ resultsProblem = \case
   ResultsUnavailable -> Problem.DependencyUnavailable
 
 renderProgress :: ProgressTotals -> Api.ProgressResult
-renderProgress totals = Api.ProgressResult totals.asked totals.started totals.submitted totals.notSubmitted
+renderProgress totals = Api.ProgressResult totals.asked totals.started totals.submitted totals.notSubmitted totals.visitorSubmissions
 
 renderInvitation :: Progress.InvitationProgress -> Api.InvitationResult
 renderInvitation row =

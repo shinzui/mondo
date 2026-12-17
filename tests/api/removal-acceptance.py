@@ -56,7 +56,7 @@ def erase(directory):
     command("GET", f"/responses/{response}", 404, code="response_not_found")
     command("GET", f"/responses/{survivor}", 200)
     assert read(instrument, "results")["responses"] == 1
-    assert read(instrument, "progress") == {"asked": 1, "started": 1, "submitted": 1}
+    assert read(instrument, "progress") == {"asked": 1, "started": 1, "submitted": 1, "visitorSubmissions": 0}
     assert not command("GET", "/my/invitations", 200, token=ACTOR)["edges"]
     respond("GET", (invitation, None), 404, token=ACTOR, code="invitation_not_found")
     respond("POST", (invitation, None), 404, token=ACTOR, key="erase-subject-first-open",
@@ -123,7 +123,7 @@ def withdrawal_paused(directory):
     assert command("GET", f"/operator/removals/{job}", 200, token=OPERATOR)["state"] == "pending"
     assert sql(f"SELECT count(*) FROM mondo.responses WHERE response_id='{response}'") == "1"
     assert read(instrument, "results")["responses"] == 2
-    assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 2}
+    assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 2, "visitorSubmissions": 0}
     assert len(read(instrument, "responses")["responses"]["edges"]) == 2
     command("GET", f"/responses/{response}", 404, code="response_not_found")
     respond("GET", target, 404, code="link_not_found")
@@ -193,7 +193,7 @@ def withdrawal_without_webhook(directory):
     visible(other, 1, 1)
     job = withdraw(invitation, "withdrawal-without-webhook-request")
     command("GET", f"/responses/{response}", 404, code="response_not_found")
-    assert read(instrument, "progress") == {"asked": 1, "started": 0, "submitted": 0}
+    assert read(instrument, "progress") == {"asked": 1, "started": 0, "submitted": 0, "visitorSubmissions": 0}
     wait_complete(job)
     assert command("GET", f"/responses/{survivor}", 200)["responseId"] == survivor
     assert sql(f"SELECT disposition FROM mondo.removal_notices WHERE removal_id='{job}'") == "disabled"
@@ -257,7 +257,7 @@ def retention_finished(directory):
     for target in (submitted, unfinished):
         assert command("GET", "/link/invitation", 200, token=None, link=target[1])["participation"] == "unavailable"
     assert command("GET", f"/responses/{survivor}", 200)["responseId"] == survivor
-    assert read(instrument, "progress") == {"asked": 4, "started": 1, "submitted": 1}
+    assert read(instrument, "progress") == {"asked": 4, "started": 1, "submitted": 1, "visitorSubmissions": 0}
 
 
 if __name__ == "__main__":

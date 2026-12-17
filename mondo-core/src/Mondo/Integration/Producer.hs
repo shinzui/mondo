@@ -5,6 +5,7 @@ module Mondo.Integration.Producer
     prepareInvitationFact,
     enqueueInvitationFact,
     prepareResponseSubmitted,
+    prepareVisitorResponseSubmitted,
     prepareResponseWithdrawn,
     publicFact,
     parsePublicFact,
@@ -223,6 +224,24 @@ prepareResponseSubmitted opening submitted = do
               (fromIntegral opening.revisionNumber)
               opening.responseId
               publicSubject
+          )
+  pure $ fmap (\stamp -> persistFact stamp origin (payload stamp)) prepared
+
+-- | The fact for a visitor's submission names the instrument and no person.
+-- The response is recorded on the delivery so removal can block and purge it.
+prepareVisitorResponseSubmitted :: Response.SubmitVisitorResponseData -> IO (Either Text (Tx.Transaction ()))
+prepareVisitorResponseSubmitted submitted = do
+  prepared <- prepareStamp submitted.submittedAt True
+  let origin = DeliveryOrigin submitted.instrumentId Nothing Nothing Nothing (Just submitted.responseId)
+      payload stamp =
+        Contract.ResponseSubmitted
+          ( Contract.ResponseSubmittedData
+              stamp.delivery
+              (timeText stamp.at)
+              submitted.instrumentId
+              (fromIntegral submitted.revisionNumber)
+              submitted.responseId
+              Nothing
           )
   pure $ fmap (\stamp -> persistFact stamp origin (payload stamp)) prepared
 

@@ -38,15 +38,20 @@ data ProgressTotals = ProgressTotals
   { asked :: !(Maybe Natural),
     started :: !(Maybe Natural),
     submitted :: !(Maybe Natural),
-    notSubmitted :: !(Maybe Natural)
+    notSubmitted :: !(Maybe Natural),
+    visitorSubmissions :: !(Maybe Natural)
   }
   deriving stock (Eq, Show)
 
-progressTotals :: Disclosure -> Bool -> Natural -> Natural -> Natural -> ProgressTotals
-progressTotals disclosure voluntary asked started submitted
-  | voluntary = ProgressTotals Nothing Nothing (Just submitted) (disclosedCount disclosure (asked - submitted))
-  | canListInvitations disclosure voluntary asked started submitted = ProgressTotals (Just asked) (Just started) (Just submitted) Nothing
-  | otherwise = ProgressTotals Nothing Nothing Nothing Nothing
+-- | The first three totals count invitations only: a visitor was not asked.
+-- Visitor submissions are a separate total under the same group rule.
+progressTotals :: Disclosure -> Bool -> Natural -> Natural -> Natural -> Natural -> ProgressTotals
+progressTotals disclosure voluntary asked started submitted visitors
+  | voluntary = ProgressTotals Nothing Nothing (Just submitted) (disclosedCount disclosure (asked - submitted)) visitorTotal
+  | canListInvitations disclosure voluntary asked started submitted = ProgressTotals (Just asked) (Just started) (Just submitted) Nothing visitorTotal
+  | otherwise = ProgressTotals Nothing Nothing Nothing Nothing visitorTotal
+  where
+    visitorTotal = disclosedCount disclosure visitors
 
 -- Voluntary pages contain only submitters. A fixed-audience page would
 -- reconstruct each partition, so apply the same check used by its totals.

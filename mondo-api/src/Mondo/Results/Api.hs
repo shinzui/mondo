@@ -43,7 +43,8 @@ data ProgressResult = ProgressResult
   { asked :: !(Maybe Natural),
     started :: !(Maybe Natural),
     submitted :: !(Maybe Natural),
-    notSubmitted :: !(Maybe Natural)
+    notSubmitted :: !(Maybe Natural),
+    visitorSubmissions :: !(Maybe Natural)
   }
   deriving stock (Eq, Generic)
   deriving anyclass (FromJSON, ToSchema)

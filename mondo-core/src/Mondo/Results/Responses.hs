@@ -82,7 +82,7 @@ responseResult config caller response =
     known <-
       Tx.statement response $
         preparable
-          "SELECT instrument_id FROM mondo.response_identity WHERE response_id=$1"
+          "SELECT instrument_id FROM mondo.response_identity WHERE response_id=$1 UNION ALL SELECT instrument_id FROM mondo.response_state WHERE response_id=$1 AND visitor LIMIT 1"
           (responseIdText >$< Encode.param (Encode.nonNullable Encode.text))
           (Decode.rowMaybe (requiredColumn (Decode.refine parseInstrumentId Decode.text)))
     case known of

@@ -47,6 +47,7 @@ data Settings = Settings
     receiptKey :: !SecretText,
     previousReceiptKeys :: ![SecretText],
     receiptHours :: !Int,
+    visitorLookupKey :: !(Maybe SecretText),
     viewWaitMillis :: !Int,
     webhookUrl :: !(Maybe Text),
     webhookSigningKey :: !(Maybe SecretText),
@@ -69,6 +70,7 @@ settingsConfig =
               (secretSetting (keyOf "receipts.previous-fingerprint-keys") "Previous fingerprint keys, one per line" (map SecretText . Text.lines <$> textDecoder))
         )
     <*> defaultSetting "receipts.hours" "Hours to retain accepted command receipts" boundedIntegralDecoder 24
+    <*> optional (secretSetting (keyOf "receipts.visitor-lookup-key") "Secret every process accepting visitor writes shares to find visitor receipts" (SecretText <$> textDecoder))
     <*> defaultSetting "query.wait-ms" "Maximum wait for the view after an append" boundedIntegralDecoder 1000
     <*> optional (publicSetting (keyOf "webhook.url") "Endpoint for committed facts" textDecoder)
     <*> optional (secretSetting (keyOf "webhook.signing-key") "Signing key for committed facts" (SecretText <$> textDecoder))
@@ -107,6 +109,11 @@ settingsValidators project =
       (map keyOf ["receipts.fingerprint-key", "receipts.previous-fingerprint-keys"])
       "Configure fingerprint keys of at least 32 characters."
       (\input -> let settings = project input in all ((>= 32) . Text.length . revealSecret) (settings.receiptKey : settings.previousReceiptKeys)),
+    check
+      (InvariantRule "visitor-lookup-key-length")
+      [keyOf "receipts.visitor-lookup-key"]
+      "Configure a visitor lookup key of at least 32 bytes, or leave it unset to refuse every visitor write."
+      (\input -> maybe True ((>= 32) . Text.length . revealSecret) (project input).visitorLookupKey),
     check
       (InvariantRule "webhook-signing-key")
       (map keyOf ["webhook.url", "webhook.signing-key"])
@@ -177,6 +184,7 @@ environmentKeys =
     ("MONDO_RECEIPT_FINGERPRINT_KEY", "receipts.fingerprint-key"),
     ("MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS", "receipts.previous-fingerprint-keys"),
     ("MONDO_RECEIPT_HOURS", "receipts.hours"),
+    ("MONDO_VISITOR_LOOKUP_KEY", "receipts.visitor-lookup-key"),
     ("MONDO_QUERY_WAIT_MS", "query.wait-ms"),
     ("MONDO_WEBHOOK_URL", "webhook.url"),
     ("MONDO_WEBHOOK_SIGNING_KEY", "webhook.signing-key"),
@@ -236,6 +244,7 @@ loadSecrets directory = do
           Kubernetes.fileBindings
             [ Kubernetes.fileBinding "database-url" (keyOf "database.url"),
               Kubernetes.fileBinding "receipt-fingerprint-key" (keyOf "receipts.fingerprint-key"),
+              Kubernetes.fileBinding "visitor-lookup-key" (keyOf "receipts.visitor-lookup-key"),
               Kubernetes.fileBinding "webhook-signing-key" (keyOf "webhook.signing-key")
             ]
   result <- Kubernetes.readMountedDirectorySource options keys directory

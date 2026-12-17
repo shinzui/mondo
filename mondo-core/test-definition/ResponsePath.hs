@@ -2,6 +2,8 @@ module ResponsePath (responseTests) where
 
 import Data.Aeson (Value (..), eitherDecode, encode)
 import Data.Foldable (toList)
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (fromGregorian)
@@ -73,7 +75,27 @@ responseTests =
             Right _ -> assertFailure "An answer for a skipped question was accepted."
           case normalizePatch limits valid known duplicate of
             Left errors -> toList errors @?= [AnswerProblem branching "answer_duplicate_question"]
-            Right _ -> assertFailure "A duplicate edit was accepted."
+            Right _ -> assertFailure "A duplicate edit was accepted.",
+      testCase "a visitor submission drops skipped answers and keeps the asked ones in order" $
+        withDefinition $ \valid -> do
+          let submitted = AnswerPatch [PatchEntry later (Enter (TextAnswer "hidden")), PatchEntry followup (Enter (BooleanAnswer True)), PatchEntry branching (Enter (BooleanAnswer False))]
+          case normalizeSubmission limits valid submitted of
+            Left errors -> assertFailure (show errors)
+            Right (kept, path) -> do
+              kept @?= AnswerPatch [PatchEntry branching (Enter (BooleanAnswer False))]
+              Set.member followup (askedOn path) @?= False
+          let full = AnswerPatch [PatchEntry branching (Enter (BooleanAnswer True)), PatchEntry followup (Enter (BooleanAnswer True)), PatchEntry later (Enter (TextAnswer "kept"))]
+          fmap fst (normalizeSubmission limits valid full) @?= Right full,
+      testCase "a visitor submission reports every problem at once" $
+        withDefinition $ \valid -> do
+          normalizeSubmission limits valid (AnswerPatch [])
+            `refusedWith` [AnswerProblem branching "answer_required"]
+          normalizeSubmission limits valid (AnswerPatch [PatchEntry branching (Enter (BooleanAnswer True)), PatchEntry followup (Enter (BooleanAnswer True)), PatchEntry later (Enter (TextAnswer "much too long"))])
+            `refusedWith` [AnswerProblem later "answer_out_of_bounds"]
+          normalizeSubmission limits valid (AnswerPatch [PatchEntry branching Clear, PatchEntry followup (Enter (BooleanAnswer True)), PatchEntry followup Clear])
+            `refusedWith` [AnswerProblem branching "answer_expected", AnswerProblem followup "answer_duplicate_question"]
+          normalizeSubmission limits valid (AnswerPatch [PatchEntry unknown (Enter (BooleanAnswer True))])
+            `refusedWith` [AnswerProblem unknown "unknown_question"]
     ]
   where
     goodAnswers = map snd accepted
@@ -108,7 +130,16 @@ withDefinition verify =
     Left errors -> assertFailure (show errors)
     Right valid -> verify valid
 
-branching, followup, later :: QuestionId
+refusedWith :: (Show a) => Either (NonEmpty AnswerProblem) a -> [AnswerProblem] -> IO ()
+refusedWith result expected = case result of
+  Left problems -> sortOn show (toList problems) @?= sortOn show expected
+  Right accepted -> assertFailure ("A visitor submission was accepted: " <> show accepted)
+
+askedOn :: Path -> Set.Set QuestionId
+askedOn path = Set.fromList [step.questionId | step <- path.steps, step.asked]
+
+branching, followup, later, unknown :: QuestionId
 branching = either (error . show) id (parseQuestionId "question_01h455vb4pex5vsknk084sn021")
 followup = either (error . show) id (parseQuestionId "question_01h455vb4pex5vsknk084sn022")
 later = either (error . show) id (parseQuestionId "question_01h455vb4pex5vsknk084sn023")
+unknown = either (error . show) id (parseQuestionId "question_01h455vb4pex5vsknk084sn099")

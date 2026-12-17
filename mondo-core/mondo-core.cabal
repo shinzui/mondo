@@ -82,6 +82,7 @@ library
     Mondo.Response.ReadModel
     Mondo.Response.Reservation
     Mondo.Response.Retention
+    Mondo.Response.Visitor
     Mondo.Response.Withdrawal
     Mondo.Results.Policy
     Mondo.Results.Progress

@@ -73,11 +73,22 @@ a visitor through the core function, and reads the count back over HTTP.
       `public-access` Hurl suite passes. (2026-12-16: `scripts/http-conformance` passes all
       eight suites; `public-access` runs 28 requests. Instrument replay stays
       `replay-neutral`; `instrument_state_lookup` is version 3.)
-- [ ] M3: `readPublicForm` and `submitVisitorResponse` exist. A submission is validated in
+- [x] M3: `readPublicForm` and `submitVisitorResponse` exist. A submission is validated in
       one step, recorded once under its key, refused when the instrument is not public and
-      open, and publishes one fact with no subject and no answer.
-- [ ] M4: The owner's results, the read of one response, the program read and progress
-      include visitor responses. Progress reports them as a separate total.
+      open, and publishes one fact with no subject and no answer. (2026-12-16:
+      `mondo-server-visitor` passes: missing lookup secret, combined problems, a dropped
+      skipped answer, replay across fingerprint rotation, key conflict, twenty concurrent
+      submissions electing one response, one timer and no reservation, one answer-free fact
+      matching `tests/contracts/response-submitted-visitor-v1.json`, an authority rebuild
+      with no second timer or fact, and refusal after origins change, access turns off, a
+      revision is published or the instrument closes. Log and span assertions move to the
+      public endpoint, where visitor input first reaches a log.)
+- [x] M4: The owner's results, the read of one response, the program read and progress
+      include visitor responses. Progress reports them as a separate total. (2026-12-16:
+      `mondo-server-visitor` reads one invited and two visitor submissions with minimum
+      group one as three results, totals 1, 1, 1 and 2, and kind `visitor` with no
+      subject. `results-acceptance.py` cannot create a visitor until the public endpoint
+      exists, so the suite carries this check.)
 - [ ] M5: A visitor response past its retention period is removed by the existing removal
       routine, and the scan of every `kiroku`, `keiro` and `mondo` table finds nothing of it.
 

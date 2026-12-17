@@ -190,7 +190,7 @@ def progress_setup(directory):
     for index, target in enumerate([(first, None), *linked]):
         complete(target, f"results-voluntary-response-{index}", 1, [answer(question, "boolean", True)])
     totals = read(voluntary, "progress")
-    assert totals == {"submitted": 3}
+    assert totals == {"submitted": 3, "visitorSubmissions": 0}
     listed = read(voluntary, "invitations", first=10)
     assert len(nodes(listed)) == 3 and all(row["invitationId"] != hidden for row in nodes(listed))
     assert "totalCount" not in listed and not listed["pageInfo"]["hasNextPage"]
@@ -215,7 +215,7 @@ def paused_progress(directory):
     command("GET", f"/my/invitations/{people['owner']}", 200)
     open_for(opened, "results-progress-started", 1, token=DELEGATED)
     response = complete(own, "results-progress-completed", 1, [answer(question, "boolean", True)])
-    assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 1}
+    assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 1, "visitorSubmissions": 0}
     rows = nodes(read(instrument, "invitations"))
     assert {row["participation"] for row in rows} == {"submitted", "in_progress", "not_started"}
     assert {row["invitationState"] for row in rows} == {"issued"}
@@ -228,7 +228,7 @@ def replayed_progress(directory):
     instrument, _, _ = json.loads((directory / "results-progress.json").read_text())
     visible(instrument, 1, 1)
     eventually(lambda: any(row["participation"] == "expired" for row in nodes(read(instrument, "invitations"))), "Progress did not observe expiry.")
-    assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 1}
+    assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 1, "visitorSubmissions": 0}
     assert read(instrument, "results")["responses"] == 1
     response = (directory / "results-submitted-id").read_text()
     assert command("GET", f"/responses/{response}", 200)["respondentKind"] == "person"
