@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Decision**: Record ADR-22 for serving visitors from a separate process under a restricted role.
+
+
 * **Update**: Accept ADR-18 with the spent visitor key and its removal evidence.
 
 

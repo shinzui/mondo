@@ -21,6 +21,11 @@ provenance:
       at: 2026-12-17T00:13:38Z
       mode: "implement"
       note: "Start EP-1 and track child progress"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T01:25:41Z
+      mode: "implement"
+      note: "EP-1 and EP-2 complete; registry and cross-plan discoveries updated"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -288,7 +293,7 @@ Points.
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
 | 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | Complete |
-| 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | In Progress |
+| 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Complete |
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Not Started |
 | 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Not Started |
 | 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Not Started |
@@ -513,8 +518,9 @@ policy (EP-4); and discarding as a removal cause held by a person who owns the i
 ## Progress
 
 EP-1, [the visitor response](../plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md),
-is complete. EP-2 and EP-5 are now unblocked. EP-3 waits for EP-2 and EP-4 waits for EP-3.
-The endpoint remains local until the boundary review passes.
+and EP-2, [the isolated public endpoint](../plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md),
+are complete. EP-3 and EP-5 are unblocked; EP-4 waits for EP-3. The endpoint remains local
+until the boundary review passes.
 
 Four gates span the initiative.
 
@@ -554,6 +560,25 @@ Four gates span the initiative.
   executable and its conformance runner must set it. EP-2 supplies the key source (token
   nonce, explicit key or derived) and the access snapshot it checked to
   `submitVisitorResponse`; a derived key covers the normalized answers in one UTC hour.
+
+- 2026-12-17 (EP-2): The public role is confined by row-level security, not by grants
+  alone ([ADR-22](../adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)).
+  Keiro hydrates every command with a read that names `kiroku.events.data`, so the role
+  may select events but sees none. Every later child that adds a statement to the public
+  path (EP-3's limiter and cap tables, EP-4's form routes, EP-5 if it ever runs there) must
+  add its grant or policy to `mondo-migrations/public-grants.sql` and extend
+  `mondo-server-public-role`. A missing grant shows up only as `dependency_unavailable`
+  ([FRIC-9](../friction-log/9-a-failed-guarded-response-command-reports-no-cause.md)).
+- 2026-12-17 (EP-2): `Mondo.Public.App.mkPublicApp` composes request log, response
+  headers, rejection formatting, body limit, then routes; EP-3 inserts its limiter between
+  the body limit and the routes. The CORS grant travels through a per-request vault cell
+  that `Mondo.Public.Headers` reads, so EP-4's HTML routes get the same headers by
+  granting through it. `mondo-public` starts only through
+  `Mondo.App.Config.withVerifiedAppConfig`, after the server has registered the catalog.
+- 2026-12-17 (EP-2): The submission route receives any JSON value and reads
+  `Idempotency-Key` leniently, so EP-3 can replace the required header with the token's
+  nonce without changing the refusal order. `docs/openapi-public.json` marks the key
+  required until then.
 
 The 2026-12-16 review against MP-1 found three integration risks.
 

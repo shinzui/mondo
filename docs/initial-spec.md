@@ -346,8 +346,14 @@ the instrument's lock in the append transaction
 whole form is checked in one step, and an answer to a question the path skips is dropped
 rather than refused ([ADR-21](adr/21-drop-answers-to-skipped-questions-in-one-step.md)).
 After removal the visitor's key stays spent until its receipt expires
-([ADR-18](adr/18-prevent-visitor-replays-after-removal.md)). The endpoint, its limits and
-the automation check remain planned.
+([ADR-18](adr/18-prevent-visitor-replays-after-removal.md)).
+
+The endpoint is settled as a separate process
+([ADR-22](adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)). It
+reads the form and accepts a JSON submission. An unknown, malformed, draft, closed or
+withdrawn form is one refusal on every method. A browser's origin must be one the owner
+allowed. The size and field limits are checked before any lookup. The rate limits, the
+daily cap, the automation check and the HTML form remain planned.
 
 ## 11. Logical commands and queries
 
@@ -632,8 +638,20 @@ of section 10 before it issues a command, so a refused submission reaches no agg
 no stream, and publishes no fact. An accepted submission is one command that creates one
 response stream.
 
+`mondo-public` runs as its own database role, which can append a visitor's response but cannot
+read any answer, and starts only against a catalog that `mondo-server` has already registered
+([ADR-22](adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)). It
+refuses, in order: a body over its size limit, more answer entries than its field limit, a
+form it will not serve, an origin the form does not allow, a malformed body or key, and then
+whatever the command itself refuses.
+
 ### 17.5 Packages
 
 The expected packages are a domain core, an API contract, a server, workers, a client,
 migrations, the public endpoint, and the Kikan binding. This repository records the actual
 choices in its own plans and decision records.
+
+The public endpoint is not a package of its own. It is the internal library
+`mondo-server:public-endpoint` and the executable `mondo-public` in the server package,
+sharing only `mondo-server:http-edge` with the authenticated server. The dependency check
+keeps it from reaching the server's main library, the workers or the client.

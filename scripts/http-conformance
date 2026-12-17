@@ -29,9 +29,10 @@ done
 unset DATABASE_URL
 
 printf 'HTTP conformance evidence is in %s\n' "$out"
-cabal build -v0 mondo-server:exe:mondo-server mondo-workers:exe:mondo-worker mondo-migrations:exe:mondo-migrate mondo-client:test:mondo-client-instrument
-export MONDO_SERVER_BIN MONDO_WORKER_BIN MONDO_MIGRATE_BIN MONDO_CLIENT_TEST_BIN
+cabal build -v0 mondo-server:exe:mondo-server mondo-server:exe:mondo-public mondo-workers:exe:mondo-worker mondo-migrations:exe:mondo-migrate mondo-client:test:mondo-client-instrument
+export MONDO_SERVER_BIN MONDO_PUBLIC_BIN MONDO_WORKER_BIN MONDO_MIGRATE_BIN MONDO_CLIENT_TEST_BIN
 MONDO_SERVER_BIN=$(cabal list-bin -v0 mondo-server:exe:mondo-server)
+MONDO_PUBLIC_BIN=$(cabal list-bin -v0 mondo-server:exe:mondo-public)
 MONDO_WORKER_BIN=$(cabal list-bin -v0 mondo-workers:exe:mondo-worker)
 MONDO_MIGRATE_BIN=$(cabal list-bin -v0 mondo-migrations:exe:mondo-migrate)
 MONDO_CLIENT_TEST_BIN=$(cabal list-bin -v0 mondo-client:test:mondo-client-instrument)

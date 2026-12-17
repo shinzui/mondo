@@ -5,6 +5,7 @@ in Schema.Workspace::{
   , schemaVersion = Schema.schemaVersion
   , parameters =
     [ Schema.Parameter::{ name = "base_url", defaultValue = Some "http://127.0.0.1:8080" }
+    , Schema.Parameter::{ name = "public_url", defaultValue = Some "http://127.0.0.1:8081" }
     , Schema.Parameter::{ name = "owner_token", kind = Schema.ParameterKind.Secret }
     , Schema.Parameter::{ name = "other_token", kind = Schema.ParameterKind.Secret }
     , Schema.Parameter::{ name = "agent_token", kind = Schema.ParameterKind.Secret }
@@ -18,6 +19,7 @@ in Schema.Workspace::{
     , Schema.Fragment::{ name = "results", path = "tests/api/results.hurl" }
     , Schema.Fragment::{ name = "removal", path = "tests/api/removal.hurl" }
     , Schema.Fragment::{ name = "public-access", path = "tests/api/public-access.hurl" }
+    , Schema.Fragment::{ name = "public", path = "tests/api/public.hurl" }
     ]
   , workflows =
     [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
@@ -28,6 +30,7 @@ in Schema.Workspace::{
     , Schema.Workflow::{ name = "results", fragments = [ "results" ], parameters = [ "base_url", "owner_token", "other_token", "agent_token" ] }
     , Schema.Workflow::{ name = "removal", fragments = [ "removal" ], parameters = [ "base_url", "owner_token", "agent_token" ] }
     , Schema.Workflow::{ name = "public-access", fragments = [ "public-access" ], parameters = [ "base_url", "owner_token", "other_token", "agent_token" ] }
+    , Schema.Workflow::{ name = "public", fragments = [ "public" ], parameters = [ "base_url", "public_url", "owner_token" ] }
     ]
   , recipes =
     [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
@@ -38,6 +41,7 @@ in Schema.Workspace::{
     , Schema.Recipe::{ name = "results", workflow = "results", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "removal", workflow = "removal", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "public-access", workflow = "public-access", safety = Schema.Safety.Mutating }
+    , Schema.Recipe::{ name = "public", workflow = "public", safety = Schema.Safety.Mutating }
     ]
   , suites =
     [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
@@ -48,5 +52,6 @@ in Schema.Workspace::{
     , Schema.Suite::{ name = "results", runs = [ Schema.RunReference.Recipe "results" ], failFast = True }
     , Schema.Suite::{ name = "removal", runs = [ Schema.RunReference.Recipe "removal" ], failFast = True }
     , Schema.Suite::{ name = "public-access", runs = [ Schema.RunReference.Recipe "public-access" ], failFast = True }
+    , Schema.Suite::{ name = "public", runs = [ Schema.RunReference.Recipe "public" ], failFast = True }
     ]
 }

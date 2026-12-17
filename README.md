@@ -133,6 +133,40 @@ at `webhook-signing-key` in the worker's `--secrets-dir`. The worker sends
 Receivers can deduplicate retries by event ID. Example bodies are in
 [the contract fixtures](tests/contracts).
 
+### Public forms
+
+`mondo-public` serves visitors on public instruments. Publish it on a hostname
+of its own, apart from the authenticated API, so that no cookie or credential
+for the API is ever sent to it. It reads no `Cookie` or `Authorization` header
+and serves none of the authenticated routes.
+
+Create a separate login role for it and apply
+`psql --set=public_role=<role> --file=mondo-migrations/public-grants.sql` as
+the database owner, again after every upgrade. The role can read no answer,
+identity, invitation or removal table. The script confines it with row-level
+security on the few tables a submission writes
+([ADR-22](docs/adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)).
+The process never writes the projection catalog: start it only after
+`mondo-server` has started, or `mondo-server adopt-projections` has run,
+against the same database. It refuses to start while migrations are pending,
+the registered catalog differs from its own, or the response views need
+replay.
+
+Give it only `DATABASE_URL` for that role, `MONDO_RECEIPT_FINGERPRINT_KEY` (and
+`MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS` while rotating),
+`MONDO_VISITOR_LOOKUP_KEY`, which it requires, and the telemetry variables. It
+needs no API token, removal login or webhook secret. It listens on
+`MONDO_PUBLIC_HTTP_PORT` (8081), buffers at most `MONDO_PUBLIC_REQUEST_BYTES`
+(65536) of a body and accepts at most `MONDO_PUBLIC_FIELD_LIMIT` (200) answer
+entries.
+
+A page reads the form with `GET /f/{instrumentId}` and submits
+`{"revision":1,"answers":[{"question":"<question id>","answer":{"kind":"boolean","value":true}}]}`
+with `POST /f/{instrumentId}` and an `Idempotency-Key` of at least 16
+characters. A request without an `Origin` is accepted. A browser's `Origin` must
+be one the owner allowed. The contract is in
+[the public OpenAPI document](docs/openapi-public.json).
+
 ### Removal
 
 Create a separate login role for hard deletion and apply

@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Addition**: FRIC-9 records detour interface friction with mori://shinzui/mondo/packages/mondo-core: A failed guarded Response command reports no cause
+
+
 * **Update**: FRIC-8 resolved: Resolved by logging the disabled removal worker; the silent no-op was the cost.
 
 

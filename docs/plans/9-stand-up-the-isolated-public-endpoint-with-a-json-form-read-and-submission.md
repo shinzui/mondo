@@ -91,8 +91,20 @@ public listener against an isolated database and runs the `public` suite against
       turned off. With the database refusing connections the form read is 503 while the
       size and entry refusals are unchanged. Removing `Vary: Origin` fails the suite.
       `just openapi-check` covers both documents.)
-- [ ] M4: `scripts/http-conformance` starts `mondo-public` under its own role, the `public`
+- [x] M4: `scripts/http-conformance` starts `mondo-public` under its own role, the `public`
       Hurl suite passes, and the final log and trace assertions cover the public process.
+      (2026-12-17: the runner creates `mondo_public_test`, applies `public-grants.sql`,
+      checks the role cannot select `mondo.responses` or `mondo.response_answers`, and starts
+      `mondo-public` under `env -i` with only its connection, receipt and visitor secrets,
+      telemetry and port. `PASS public`, then `tests/api/public-acceptance.py` passed:
+      byte-identical refusals for unknown, malformed, draft and closed forms on three
+      methods; 413 declared and chunked and 400 for 201 entries on an open and an unknown
+      form with receipt, stream and fact counts unchanged; identical answers with and
+      without a cookie and a bearer token; one delivered `response.submitted` fact without
+      a subject for each of the two visitor responses. The final assertions found the
+      public spans, only `/f/{instrumentId}` and `<unmatched>` in `public.log`, the
+      caller's trace identifier absent, and no visitor answer, key or secret in any log or
+      export. Evidence: `.artifacts/http-conformance/run.iybj3o`.)
 
 
 ## Surprises & Discoveries
@@ -193,6 +205,33 @@ A public boot path that only replaces registration still needs access to a forbi
 
 
 ## Outcomes & Retrospective
+
+Completed 2026-12-17. `mondo-public` serves the form read and a JSON submission on its own
+listener, under a role that cannot read any answer, and starts only against a catalog the
+server registered. Every acceptance item under Validation and Acceptance has a check:
+`mondo-server-public-role` for the role and startup, `mondo-server-public` in process
+(including the disconnected store), the `public` Hurl suite and
+`tests/api/public-acceptance.py` black-box, and the runner's final log and trace
+assertions. `nix develop -c just check` exited zero.
+
+The stop condition of M1 did not trigger, but not by the route the plan expected. Kiroku's
+hydration read names the payload column, so neither "no `SELECT`" nor column privileges
+could work. Row-level security gave the narrow role the shipped code path: it may select
+events and sees none. That choice, the lock-only policies and the visitor-only policies are
+recorded in the Decision Log and in
+[ADR-22](../adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md),
+and are worth the boundary review's attention.
+
+Narrowing the grants cost one detour: a refused statement inside the guarded command
+surfaced only as `dependency_unavailable`
+([FRIC-9](../friction-log/9-a-failed-guarded-response-command-reports-no-cause.md), logged
+for triage). The http-edge move was behavior-preserving, as the existing suites and the
+authenticated server's log assertions confirmed.
+
+What remains for later plans: the limiter, the daily cap and the automation check
+(`docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md`) go
+between the body limit and the routes, and must extend `public-grants.sql` for any table
+they touch.
 
 Revision 2026-12-16. Added the shipped startup and write dependencies to the role
 proof, moved both size limits ahead of lookup and corrected the conformance wiring.

@@ -9,7 +9,7 @@ directory = pathlib.Path(sys.argv[1])
 class Collector(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         process = self.headers.get("x-test-process")
-        if self.path != "/v1/traces" or process not in ("server", "worker"):
+        if self.path != "/v1/traces" or process not in ("server", "worker", "public"):
             self.send_error(404)
             return
         body = self.rfile.read(int(self.headers["Content-Length"]))
