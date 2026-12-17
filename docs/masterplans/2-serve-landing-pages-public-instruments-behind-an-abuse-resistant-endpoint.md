@@ -300,7 +300,7 @@ Points.
 | 1 | Accept one visitor submission as one response on a public instrument | docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md | None | None | Complete |
 | 2 | Stand up the isolated public endpoint with a JSON form read and submission | docs/plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md | EP-1 | None | Complete |
 | 3 | Bound public intake with limits and a built-in automation check | docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md | EP-2 | None | Complete |
-| 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | In Progress |
+| 4 | Serve the embeddable HTML form and accept plain form posts | docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md | EP-3 | None | Complete |
 | 5 | Discard visitor responses singly and in bulk | docs/plans/12-discard-visitor-responses-singly-and-in-bulk.md | EP-1 | EP-3 | Not Started |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
@@ -524,20 +524,26 @@ policy (EP-4); and discarding as a removal cause held by a person who owns the i
 
 EP-1, [the visitor response](../plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md),
 and EP-2, [the isolated public endpoint](../plans/9-stand-up-the-isolated-public-endpoint-with-a-json-form-read-and-submission.md),
-are complete, and so is EP-3,
-[bounded intake](../plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md).
-EP-4 and EP-5 are unblocked. The endpoint remains local until the boundary review passes.
+are complete, and so are EP-3,
+[bounded intake](../plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md),
+and EP-4, [the HTML form](../plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md).
+EP-5 remains. The endpoint remains local until the boundary review passes.
 The drill's first half (4,000 outcomes reconciled, 25 responses, 25 facts, one cap fact, a
 second instrument accepted) passes in conformance. Its discard half waits for EP-5.
 
 Four gates span the initiative.
 
-- [ ] Standalone acceptance of scenario 3: with only PostgreSQL running,
+- [x] Standalone acceptance of scenario 3: with only PostgreSQL running,
       `scripts/http-conformance` passes every suite, and the `public`, `intake` and `form`
       suites together show a browser-style request with no session accepted, no cookie set,
       no response or results read offered, the same rate-limit refusal for an instrument that exists and one
       that does not, a replay recorded once, and an error per field for the served form and
       for a static page's own form.
+      (2026-12-17: `run.TDmd3V` passed every suite. `public` and `form` assert no
+      `Set-Cookie`, the same rate page and problem for an existing and an unknown form,
+      a replay recorded once, and messages per field for the served form and by prompt
+      for a static page. The public route table offers no read of a response or result.
+      The browser check found no cookie in Chrome for Testing 159.)
 - [ ] EP-3 runs 4,000 attempts against one instrument capped at 25. With successful
       counter flushes, reconcile all 4,000 outcomes, exactly 25 responses, 25 distinct
       submission facts and one cap alert. A genuine submission succeeds on a second
@@ -606,6 +612,17 @@ Four gates span the initiative.
   append lock, so per-instrument locks inside a guard are uncontended and no test can
   show they matter. EP-5's bulk discard runs in the same store and inherits the same
   ordering.
+- 2026-12-17 (EP-4): `mondo-public` now requires `MONDO_PUBLIC_BASE_URL`, its own origin,
+  which a post of the served form must name. Every runner that starts the process sets it.
+  The public route table has `/f/{instrumentId}/form`, and the runner's log check allows
+  it. A form post without `Origin` is refused, unlike a JSON post
+  ([ADR-25](../adr/25-render-the-public-form-as-html-and-let-only-allowed-origins-frame-it.md)).
+- 2026-12-17 (EP-4): `scripts/http-conformance` clears every `MONDO_` variable and the
+  leased runner inherits nothing. An opt-in for the runner goes through the scratch
+  directory, as `MONDO_BROWSER` now does
+  ([FRIC-10](../friction-log/10-the-conformance-runner-drops-its-caller-s-environment-in-two-places.md),
+  resolved). The browser check is opt-in, so the boundary review can rerun it against
+  the same processes.
 - 2026-12-17 (EP-3): FRIC-7 recurred. EP-3's migration `0019` again needed a hand-written
   file and manifest line, after EP-1's two. It costs minutes once known, and it is still
   `logged` against `mori://shinzui/pg-migrate`. It is the candidate for promotion if EP-4

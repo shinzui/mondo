@@ -1,0 +1,342 @@
+// The browser checks of the HTML form, driven through the Chrome DevTools
+// Protocol against the running processes. tests/api/run-instruments runs it
+// when MONDO_BROWSER names a Chromium or Chrome binary; the result goes to
+// browser-check.json in the evidence directory given as the first argument.
+//
+// It serves tests/api/pages from two local origins, one allowed and one not,
+// and checks that:
+// - embed.html on the allowed origin shows the form in its frame, and on the
+//   other origin the frame stays empty and the console names frame-ancestors;
+// - the framed form answers a wrong answer with 422, and the corrected form
+//   is received and counted;
+// - with proof of work the submit button is usable within two seconds;
+// - static.html posts with plain posts on and lands on the confirmation or
+//   the owner's success page, while a post from another origin, and one with
+//   the decoy filled, is never counted;
+// - no cookie is set for any host.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const evidence = process.argv[2] ?? ".";
+const base = need("MONDO_BASE_URL");
+const publicUrl = need("MONDO_PUBLIC_URL");
+const owner = need("MONDO_OWNER_TOKEN");
+const browserPath = need("MONDO_BROWSER");
+const pages = join(import.meta.dir, "pages");
+
+function need(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The owner's API ----------------------------------------------------------
+
+async function ownerCall(method: string, path: string, body?: unknown, key?: string): Promise<any> {
+  const response = await fetch(base + path, {
+    method,
+    headers: { Authorization: `Bearer ${owner}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+async function fixture(name: string, access: object): Promise<{ id: string; visited: string; email: string }> {
+  const created = await ownerCall("POST", "/instruments", { title: `Browser ${name}`, identityPolicy: "attributed" }, `browser-${name}-create`);
+  const id: string = created.instrumentId;
+  await ownerCall("PUT", `/instruments/${id}/draft`, {
+    consentText: "We use these details to contact you about the waitlist.",
+    questions: [
+      { prompt: "Did you visit before?", domain: { kind: "yesNo" }, required: true },
+      { prompt: "Your email", domain: { kind: "formattedText", format: "email" }, required: true },
+    ],
+  }, `browser-${name}-draft`);
+  const revision = await ownerCall("POST", `/instruments/${id}/revisions`, { draftSequence: 1, expectedCurrentRevision: 0 }, `browser-${name}-publish`);
+  await ownerCall("PUT", `/instruments/${id}/settings`, { voluntary: false, retentionDays: 30 }, `browser-${name}-settings`);
+  await ownerCall("POST", `/instruments/${id}/open`, {}, `browser-${name}-open`);
+  await setAccess(id, `browser-${name}-access`, access);
+  return { id, visited: revision.definition.questions[0].id, email: revision.definition.questions[1].id };
+}
+
+async function setAccess(id: string, key: string, access: object): Promise<void> {
+  await ownerCall("PUT", `/instruments/${id}/public-access`, { enabled: true, ...access }, key);
+}
+
+async function received(id: string): Promise<number> {
+  return (await ownerCall("GET", `/instruments/${id}/progress`)).visitorSubmissions ?? 0;
+}
+
+// The pages, from two origins ----------------------------------------------
+
+function pageServer() {
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const name = new URL(request.url).pathname.slice(1);
+      if (name !== "embed.html" && name !== "static.html") return new Response("Not found", { status: 404 });
+      return new Response(readFileSync(join(pages, name)), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    },
+  });
+}
+
+const allowedServer = pageServer();
+const otherServer = pageServer();
+const allowed = `http://localhost:${allowedServer.port}`;
+const other = `http://localhost:${otherServer.port}`;
+
+// A small DevTools client ----------------------------------------------------
+
+type Message = { id?: number; method?: string; params?: any; result?: any; error?: any; sessionId?: string };
+
+class Devtools {
+  private next = 0;
+  private waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+  private listeners: ((message: Message) => void)[] = [];
+  private constructor(private socket: WebSocket) {
+    socket.onmessage = (event) => {
+      const message: Message = JSON.parse(String(event.data));
+      if (message.id !== undefined) {
+        const pending = this.waiting.get(message.id);
+        this.waiting.delete(message.id);
+        if (message.error) pending?.reject(new Error(JSON.stringify(message.error)));
+        else pending?.resolve(message.result);
+      } else for (const listener of this.listeners) listener(message);
+    };
+  }
+
+  static connect(url: string): Promise<Devtools> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(url);
+      socket.onopen = () => resolve(new Devtools(socket));
+      socket.onerror = () => reject(new Error(`Cannot connect to ${url}`));
+    });
+  }
+
+  send(method: string, params: object = {}, sessionId?: string): Promise<any> {
+    const id = ++this.next;
+    this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
+  }
+
+  on(listener: (message: Message) => void): void {
+    this.listeners.push(listener);
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+}
+
+const profile = mkdtempSync(join(tmpdir(), "mondo-browser-"));
+const browser = Bun.spawn([browserPath, "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdout: "ignore", stderr: "ignore" });
+
+let portFile = "";
+for (let attempt = 0; attempt < 100 && !portFile; attempt++) {
+  try {
+    portFile = readFileSync(join(profile, "DevToolsActivePort"), "utf8");
+  } catch {
+    await sleep(100);
+  }
+}
+check(portFile, "The browser did not open its DevTools port.");
+const [devtoolsPort, devtoolsPath] = portFile.trim().split("\n");
+const devtools = await Devtools.connect(`ws://127.0.0.1:${devtoolsPort}${devtoolsPath}`);
+
+const version = (await devtools.send("Browser.getVersion")).product as string;
+const consoleText: string[] = [];
+const frames = new Map<string, { sessionId: string; url: string }>();
+// The public process trusts the loopback proxy, so each tab and its frames
+// name their own client, as a proxy would, and stay under the post rate.
+const clients = new Map<string, string>();
+let nextClient = 200;
+
+devtools.on((message) => {
+  if (message.method === "Log.entryAdded") consoleText.push(message.params.entry.text);
+  if (message.method === "Runtime.consoleAPICalled") consoleText.push(message.params.args.map((arg: any) => arg.value ?? "").join(" "));
+  if (message.method === "Runtime.exceptionThrown") consoleText.push(message.params.exceptionDetails.text);
+  if (message.method === "Target.attachedToTarget" && message.params.targetInfo.type === "iframe") {
+    const sessionId = message.params.sessionId;
+    frames.set(message.params.targetInfo.targetId, { sessionId, url: message.params.targetInfo.url });
+    for (const method of ["Runtime.enable", "Log.enable"]) devtools.send(method, {}, sessionId).catch(() => {});
+    const client = clients.get(message.sessionId ?? "");
+    if (client) {
+      clients.set(sessionId, client);
+      devtools.send("Network.setExtraHTTPHeaders", { headers: { "X-Forwarded-For": client } }, sessionId).catch(() => {});
+    }
+    devtools.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
+  }
+  if (message.method === "Fetch.requestPaused") {
+    // The owner's success page is answered here, so nothing leaves the machine.
+    devtools.send("Fetch.fulfillRequest", {
+      requestId: message.params.requestId,
+      responseCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
+      body: Buffer.from("<!DOCTYPE html><title>Thanks</title><p>Owner's thank-you page.</p>").toString("base64"),
+    }, message.sessionId).catch(() => {});
+  }
+});
+
+async function openTab(): Promise<string> {
+  const { targetId } = await devtools.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await devtools.send("Target.attachToTarget", { targetId, flatten: true });
+  for (const method of ["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"]) await devtools.send(method, {}, sessionId);
+  const client = `203.0.113.${nextClient++}`;
+  clients.set(sessionId, client);
+  await devtools.send("Network.setExtraHTTPHeaders", { headers: { "X-Forwarded-For": client } }, sessionId);
+  await devtools.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
+  await devtools.send("Fetch.enable", { patterns: [{ urlPattern: "https://www.example.com/*" }] }, sessionId);
+  return sessionId;
+}
+
+async function evaluate(sessionId: string, expression: string): Promise<any> {
+  const { result, exceptionDetails } = await devtools.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  return result.value;
+}
+
+// Poll an expression until it is truthy, ignoring a document between loads.
+async function until(sessionId: () => string | undefined | Promise<string | undefined>, expression: string, what: string, ms = 10_000): Promise<any> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const session = await sessionId();
+    if (session) {
+      try {
+        const value = await evaluate(session, expression);
+        if (value) return value;
+      } catch {}
+    }
+    await sleep(50);
+  }
+  const session = await sessionId();
+  const where = session ? await evaluate(session, `location.href + " " + (document.body ? document.body.innerText : "")`).catch((error) => String(error)) : "no frame";
+  throw new Error(`Timed out waiting for ${what}; the document is ${where}`);
+}
+
+async function navigate(sessionId: string, url: string): Promise<void> {
+  await devtools.send("Page.navigate", { url }, sessionId);
+  await until(() => sessionId, `document.readyState === "complete" && location.href === ${JSON.stringify(url)}`, `the page ${url}`);
+}
+
+// The newest frame whose document is at the given URL. A frame's URL when it
+// attaches may still be blank, so each is asked where it is now.
+const frameAt = (formUrl: string, exact = false) => async (): Promise<string | undefined> => {
+  for (const frame of [...frames.values()].reverse()) {
+    try {
+      const href: string = await evaluate(frame.sessionId, "location.href");
+      if (exact ? href === formUrl : href.startsWith(formUrl)) return frame.sessionId;
+    } catch {}
+  }
+  return undefined;
+};
+const bodyText = `document.body ? document.body.innerText : ""`;
+const results: Record<string, unknown> = { browser: version };
+
+try {
+  // The framed form, from the allowed origin.
+  const framed = await fixture("framed", { allowedOrigins: [allowed] });
+  const framedUrl = `${publicUrl}/f/${framed.id}/form`;
+  const tab = await openTab();
+  await navigate(tab, `${allowed}/embed.html?form=${encodeURIComponent(framedUrl)}`);
+  const inFrame = frameAt(framedUrl);
+  await until(inFrame, `document.querySelector("input[name=mondo_token]") !== null`, "the framed form");
+  check((await evaluate((await inFrame())!, bodyText)).includes("We use these details"), "The framed form shows no consent.");
+  await sleep(1100);
+  const fill = (visited: string, email: string, value: string) =>
+    `(() => { document.querySelector('input[name="${visited}"][value="yes"]').checked = true;
+              document.querySelector('input[name="${email}"]').value = ${JSON.stringify(value)};
+              document.querySelector("form button").click(); return true; })()`;
+  await evaluate((await inFrame())!, fill(framed.visited, framed.email, "not-an-address"));
+  await until(inFrame, `document.body && document.body.innerText.includes("This answer is not in the expected format.")`, "the 422 page in the frame");
+  check((await evaluate((await inFrame())!, `document.querySelector('input[name="${framed.email}"]').value`)) === "not-an-address", "The entered value was lost.");
+  check((await received(framed.id)) === 0, "A wrong answer was counted.");
+  await sleep(1100);
+  await evaluate((await inFrame())!, `(() => { document.querySelector('input[name="${framed.email}"]').value = "framed@example.com"; document.querySelector("form button").click(); return true; })()`);
+  await until(inFrame, `document.body && document.body.innerText.includes("Your answers were received.")`, "the confirmation in the frame");
+  check((await received(framed.id)) === 1, "The corrected framed form was not counted.");
+  check(!consoleText.some((text) => /Content Security Policy|frame-ancestors|Refused/.test(text)), `A policy was violated: ${consoleText.join(" | ")}`);
+  results.framed = "shown in the frame; 422 kept the entered value; the corrected form was received and counted; no policy violation";
+
+  // The same page from another origin: an empty frame and frame-ancestors in
+  // the console.
+  const before = consoleText.length;
+  const otherTab = await openTab();
+  await navigate(otherTab, `${other}/embed.html?form=${encodeURIComponent(framedUrl)}`);
+  await sleep(1500);
+  const blockedMessages = consoleText.slice(before).filter((text) => text.includes("frame-ancestors"));
+  check(blockedMessages.length > 0, `The console does not name frame-ancestors: ${consoleText.slice(before).join(" | ")}`);
+  const otherFrame = await evaluate(otherTab, `(() => { try { return document.querySelector("iframe").contentDocument?.body?.innerText ?? "cross-origin"; } catch { return "cross-origin"; } })()`);
+  const shown = await Promise.all(
+    [...frames.values()].map((frame) => evaluate(frame.sessionId, bodyText).catch(() => "")),
+  );
+  check(!shown.some((text: string) => text.includes("We use these details")), `The form showed on an origin that is not allowed: ${JSON.stringify(shown)}`);
+  results.blockedFrame = otherFrame;
+  results.blocked = blockedMessages[0];
+
+  // Proof of work in the frame.
+  const working = await fixture("working", { allowedOrigins: [allowed], proofOfWork: true });
+  const workingUrl = `${publicUrl}/f/${working.id}/form`;
+  const workTab = await openTab();
+  await navigate(workTab, `${allowed}/embed.html?form=${encodeURIComponent(workingUrl)}`);
+  const inWorkFrame = frameAt(workingUrl);
+  await until(inWorkFrame, `document.querySelector("form[data-work-bits]") !== null`, "the proof-of-work form");
+  const usable = await evaluate((await inWorkFrame())!, `new Promise((resolve) => { const button = document.querySelector("form button");
+    const poll = () => button.disabled ? setTimeout(poll, 5) : resolve(Math.round(performance.now())); poll(); })`);
+  const bits = await evaluate((await inWorkFrame())!, `document.querySelector("form").dataset.workBits`);
+  check(usable < 2000, `The submit button took ${usable} ms.`);
+  await sleep(1100);
+  await evaluate((await inWorkFrame())!, fill(working.visited, working.email, "worked@example.com"));
+  await until(inWorkFrame, `document.body && document.body.innerText.includes("Your answers were received.")`, "the confirmation after proof of work");
+  check((await received(working.id)) === 1, "The solved form was not counted.");
+  results.proofOfWork = `${bits} bits; the button was usable ${usable} ms after navigation began; the submission was counted`;
+
+  // A static page's own form.
+  const plain = await fixture("plain", { allowedOrigins: [allowed, "https://www.example.com"], plainPost: true });
+  const staticPage = (origin: string) =>
+    `${origin}/static.html?action=${encodeURIComponent(`${publicUrl}/f/${plain.id}/form`)}&revision=1&visited=${plain.visited}&email=${plain.email}`;
+  const staticTab = await openTab();
+  const postStatic = async (origin: string, email: string, decoy = false) => {
+    await navigate(staticTab, staticPage(origin));
+    await evaluate(staticTab, `(() => { document.getElementById("visited-yes").checked = true;
+      document.getElementById("email").value = ${JSON.stringify(email)};
+      ${decoy ? `document.querySelector('input[name="website"]').value = "https://spam.example";` : ""}
+      document.querySelector("form button").click(); return true; })()`);
+  };
+  await postStatic(allowed, "static@example.com");
+  await until(() => staticTab, `location.href.startsWith(${JSON.stringify(publicUrl)}) && document.body.innerText.includes("Your answers were received.")`, "the static confirmation");
+  check((await received(plain.id)) === 1, "The static post was not counted.");
+  await postStatic(other, "other-origin@example.com");
+  await until(() => staticTab, `location.href.startsWith(${JSON.stringify(publicUrl)}) && document.body.innerText.includes("Not allowed")`, "the refusal of another origin");
+  await postStatic(allowed, "decoy@example.com", true);
+  await until(() => staticTab, `location.href.startsWith(${JSON.stringify(publicUrl)}) && document.body.innerText.includes("Your answers were received.")`, "the decoy's confirmation");
+  check((await received(plain.id)) === 1, "A refused or discarded static post was counted.");
+  await setAccess(plain.id, "browser-plain-success", { allowedOrigins: [allowed, "https://www.example.com"], plainPost: true, successUrl: "https://www.example.com/thanks" });
+  await postStatic(allowed, "success@example.com");
+  await until(() => staticTab, `location.href === "https://www.example.com/thanks"`, "the owner's success page");
+  check((await received(plain.id)) === 2, "The post that reached the success page was not counted.");
+  results.static = "confirmation from the allowed origin; Not allowed from another; the decoy confirmed and not counted; the success URL reached; two counted";
+
+  // No host set a cookie.
+  const { cookies } = await devtools.send("Storage.getCookies");
+  check(cookies.length === 0, `Cookies were set: ${JSON.stringify(cookies)}`);
+  results.cookies = "none";
+
+  writeFileSync(join(evidence, "browser-check.json"), JSON.stringify(results, null, 2) + "\n");
+  console.log(JSON.stringify(results, null, 2));
+} finally {
+  devtools.close();
+  browser.kill();
+  await browser.exited;
+  allowedServer.stop(true);
+  otherServer.stop(true);
+  rmSync(profile, { recursive: true, force: true });
+}

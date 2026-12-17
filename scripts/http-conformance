@@ -23,6 +23,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# MONDO_BROWSER, a Chromium or Chrome binary, turns on the browser checks.
+browser=${MONDO_BROWSER:-}
 for variable in "${!PG@}" "${!HINAGATA_@}" "${!MONDO_@}" "${!OTEL_@}"; do
   unset "$variable"
 done
@@ -51,6 +53,10 @@ jq -n --arg adapter "$root/scripts/fixture-connection" --arg migrate "$MONDO_MIG
   };
   {migration: hook("up"), verification: hook("verify")}
 ' > "$scratch/hooks.json"
+
+# The leased command does not inherit this environment; the runner reads the
+# browser for its optional checks from the scratch directory.
+if [[ -n "$browser" ]]; then printf '%s' "$browser" > "$scratch/browser"; fi
 
 fixture=(bash scripts/keiro-test-env --config "$scratch/hooks.json")
 "${fixture[@]}" db prepare --json > "$out/baseline.json" 2> "$out/baseline.log"

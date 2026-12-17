@@ -5,6 +5,9 @@
     haskellProject.extraDevPackages = [
       pkgs.hurl
       pkgs.dhall
+      # Runs tests/api/work-check.ts, the served form's proof-of-work script
+      # against the running public process.
+      pkgs.bun
       (pkgs.writeShellScriptBin "hurl-workbench" ''
         exec nix shell github:shinzui/hurl-workbench/a29d26ad5e90aa762de88be18f06fddf67b6d02f#default -c hurl-workbench "$@"
       '')

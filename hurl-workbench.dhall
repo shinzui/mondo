@@ -21,6 +21,7 @@ in Schema.Workspace::{
     , Schema.Fragment::{ name = "public-access", path = "tests/api/public-access.hurl" }
     , Schema.Fragment::{ name = "public", path = "tests/api/public.hurl" }
     , Schema.Fragment::{ name = "intake", path = "tests/api/intake.hurl" }
+    , Schema.Fragment::{ name = "form", path = "tests/api/form.hurl" }
     ]
   , workflows =
     [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
@@ -33,6 +34,7 @@ in Schema.Workspace::{
     , Schema.Workflow::{ name = "public-access", fragments = [ "public-access" ], parameters = [ "base_url", "owner_token", "other_token", "agent_token" ] }
     , Schema.Workflow::{ name = "public", fragments = [ "public" ], parameters = [ "base_url", "public_url", "owner_token" ] }
     , Schema.Workflow::{ name = "intake", fragments = [ "intake" ], parameters = [ "base_url", "public_url", "owner_token", "other_token" ] }
+    , Schema.Workflow::{ name = "form", fragments = [ "form" ], parameters = [ "base_url", "public_url", "owner_token" ] }
     ]
   , recipes =
     [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
@@ -45,6 +47,7 @@ in Schema.Workspace::{
     , Schema.Recipe::{ name = "public-access", workflow = "public-access", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "public", workflow = "public", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "intake", workflow = "intake", safety = Schema.Safety.Mutating }
+    , Schema.Recipe::{ name = "form", workflow = "form", safety = Schema.Safety.Mutating }
     ]
   , suites =
     [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
@@ -57,5 +60,6 @@ in Schema.Workspace::{
     , Schema.Suite::{ name = "public-access", runs = [ Schema.RunReference.Recipe "public-access" ], failFast = True }
     , Schema.Suite::{ name = "public", runs = [ Schema.RunReference.Recipe "public" ], failFast = True }
     , Schema.Suite::{ name = "intake", runs = [ Schema.RunReference.Recipe "intake" ], failFast = True }
+    , Schema.Suite::{ name = "form", runs = [ Schema.RunReference.Recipe "form" ], failFast = True }
     ]
 }

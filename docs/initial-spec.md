@@ -365,7 +365,19 @@ read the form again. No third-party service is called
 public instrument accepts at most its daily cap of responses in a UTC day, counted in
 PostgreSQL in the append transaction, and the acceptance that fills it publishes a fact
 ([ADR-24](adr/24-cap-a-public-instruments-daily-intake-and-announce-the-full-cap.md)). The
-owner reads hourly counts of every outcome. The HTML form remains planned.
+owner reads hourly counts of every outcome.
+
+The HTML form is settled. The endpoint serves each public form as a page rendered from fixed
+English text that loads nothing, sets no cookie and escapes every value. Its content
+security policy lets only the allowed origins frame it. The page posts form-encoded answers
+with the endpoint's own origin. A static page on an allowed origin may post its own form
+without a token when the owner turns plain posts on; its key is `mondo_key` or its answers
+within the hour. Invalid answers come back as the form, with a message beside each question
+and the entered values; a static page gets the failing questions by prompt and no value. A
+stale form gets the current one with a new token. A field that names no question is refused
+and never echoed. An accepted form goes to the owner's success page, which no request can
+choose, or to a confirmation
+([ADR-25](adr/25-render-the-public-form-as-html-and-let-only-allowed-origins-frame-it.md)).
 
 ## 11. Logical commands and queries
 

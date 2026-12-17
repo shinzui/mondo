@@ -217,6 +217,14 @@ python3 tests/api/results-acceptance.py replayed "$scratch"
 "${workbench[@]}" test suite public --allow-mutating --variable base_url="$MONDO_BASE_URL" --variable public_url="$MONDO_PUBLIC_URL" \
   --secret-env owner_token=MONDO_OWNER_TOKEN
 python3 tests/api/public-acceptance.py "$out"
+"${workbench[@]}" test suite form --allow-mutating --variable base_url="$MONDO_BASE_URL" --variable public_url="$MONDO_PUBLIC_URL" \
+  --secret-env owner_token=MONDO_OWNER_TOKEN
+bun tests/api/work-check.ts | tee "$out/work-check.txt"
+# The browser checks run when scripts/http-conformance was given
+# MONDO_BROWSER, a Chromium or Chrome binary.
+if [[ -s "$scratch/browser" ]]; then
+  MONDO_BROWSER=$(cat "$scratch/browser") bun tests/api/browser-check.ts "$out"
+fi
 "${workbench[@]}" test suite intake --allow-mutating --variable base_url="$MONDO_BASE_URL" --variable public_url="$MONDO_PUBLIC_URL" \
   --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN
 # The drill; then the public process stops before its next flush and starts
@@ -281,13 +289,15 @@ for name in ("MONDO_OWNER_TOKEN", "MONDO_OTHER_TOKEN", "MONDO_AGENT_DIRECT_TOKEN
 # visitor's answer, a visitor's key or the visitor secret.
 public = (output / "public.otlp").read_bytes()
 assert b"POST /f/{instrumentId}" in public and b"GET /f/{instrumentId}" in public
+assert b"GET /f/{instrumentId}/form" in public and b"POST /f/{instrumentId}/form" in public
 public_log = (output / "public.log").read_text()
 public_records = [json.loads(line) for line in public_log.splitlines() if line.startswith("{")]
 assert any(row["route"] == "/f/{instrumentId}" and row["status"] == 200 for row in public_records)
-assert all(row["route"] in {"/f/{instrumentId}", "<unmatched>"} for row in public_records), public_records
+assert any(row["route"] == "/f/{instrumentId}/form" and row["status"] == 303 for row in public_records)
+assert all(row["route"] in {"/f/{instrumentId}", "/f/{instrumentId}/form", "<unmatched>"} for row in public_records), public_records
 assert bytes.fromhex("5234567890abcdef1234567890abcdef") not in public
 everything = server + worker + public + "\n".join(probe).encode() + (output / "worker.log").read_bytes() + public_log.encode()
-for marker in (b"public-suite-answer-6d2b19", b"visitor-6d2b19@example.com", b"server-6d2b19@example.com", b"hurl-public-visitor-0001", b"public-acceptance-0001", b"elsewhere.example.net"):
+for marker in (b"public-suite-answer-6d2b19", b"visitor-6d2b19@example.com", b"server-6d2b19@example.com", b"hurl-public-visitor-0001", b"public-acceptance-0001", b"elsewhere.example.net", b"secret-entered-value", b"twelve-q7", b"From+the+static+page", b"From the static page", b"evil.example"):
     assert marker not in everything, marker
 for name in ("MONDO_VISITOR_LOOKUP_KEY", "MONDO_PUBLIC_FORM_TOKEN_KEY", "MONDO_OWNER_TOKEN"):
     assert os.environ[name].encode() not in everything

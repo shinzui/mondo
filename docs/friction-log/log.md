@@ -2,6 +2,12 @@
 
 ## 2026-12-17
 
+* **Update**: FRIC-10 resolved: Status set to resolved.
+
+
+* **Addition**: FRIC-10 records detour tooling friction with mori://shinzui/mondo: The conformance runner drops its caller's environment in two places
+
+
 * **Addition**: FRIC-9 records detour interface friction with mori://shinzui/mondo/packages/mondo-core: A failed guarded Response command reports no cause
 
 

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Static Mondo form</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- A cross-origin post must carry this page's origin. -->
+  <meta name="referrer" content="strict-origin">
+  <style>.off-screen{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}</style>
+</head>
+<body>
+  <h1>Join the waitlist</h1>
+  <!-- A page's own form, posted to Mondo with plain posts on. Open as
+       static.html?action=<the form's URL>&revision=1&visited=<question id>&email=<question id>
+       so that one copy serves any fixture. A real page writes these into
+       its markup, with the consent, attribution and retention of the
+       revision it names. -->
+  <form id="signup" method="post">
+    <p>We use these details to contact you about the waitlist.</p>
+    <p>Your answers are attributed to this submission and read by the owner of this form. They are not linked to an account.</p>
+    <p>Your answers are kept for 30 days after you send them, then deleted.</p>
+    <input type="hidden" name="mondo_revision" id="revision">
+    <fieldset>
+      <legend>Did you visit before?</legend>
+      <label><input type="radio" id="visited-yes" value="yes"> Yes</label>
+      <label><input type="radio" id="visited-no" value="no"> No</label>
+    </fieldset>
+    <label>Your email <input type="email" id="email"></label>
+    <label class="off-screen" aria-hidden="true">Leave this field empty <input name="website" tabindex="-1" autocomplete="off"></label>
+    <button>Send</button>
+  </form>
+  <script>
+    const query = new URLSearchParams(location.search);
+    const form = document.getElementById("signup");
+    form.action = query.get("action") || "";
+    document.getElementById("revision").value = query.get("revision") || "1";
+    for (const id of ["visited-yes", "visited-no"]) document.getElementById(id).name = query.get("visited") || "";
+    document.getElementById("email").name = query.get("email") || "";
+  </script>
+</body>
+</html>

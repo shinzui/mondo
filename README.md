@@ -208,6 +208,73 @@ days. Accepted counts follow the instrument's disclosure threshold. The
 worker removes counts older than `MONDO_PUBLIC_INTAKE_COUNT_DAYS` (90 whole
 UTC days). Set it on the worker.
 
+#### Putting a form on a page
+
+The simplest way is to frame the form Mondo serves. Allow the page's origin
+in the instrument's public access, then add:
+
+```html
+<iframe src="https://forms.example.com/f/instrument_01…/form" title="Sign up" width="100%" height="640"></iframe>
+```
+
+The page shows the consent text, who reads the answers and how long they
+are kept, then one control per question. The form posts to the same address
+with its own token, and the browser sends the endpoint's origin, which
+`MONDO_PUBLIC_BASE_URL` names. Its content security policy lets only the
+allowed origins frame it; anywhere else the frame stays empty and the
+browser's console names `frame-ancestors`. Wrong answers come back in the
+frame with a message beside each question and the answers kept. An accepted
+form shows a confirmation, or goes to the owner's success page when one is
+set. The page sets no cookie and loads nothing, and its look cannot be
+changed ([ADR-25](docs/adr/25-render-the-public-form-as-html-and-let-only-allowed-origins-frame-it.md)).
+
+A page can instead post its own form when the owner turns plain posts on
+for the page's origin:
+
+```html
+<meta name="referrer" content="strict-origin">
+<form method="post" action="https://forms.example.com/f/instrument_01…/form">
+  <p>We use these details to contact you about the waitlist.</p>
+  <p>Your answers are attributed to this submission and read by the owner of this form. They are not linked to an account.</p>
+  <p>Your answers are kept for 30 days after you send them, then deleted.</p>
+  <input type="hidden" name="mondo_revision" value="3">
+  <label>Name <input name="question_01…" required></label>
+  <label>Work email <input name="question_01…" type="email" required></label>
+  <label class="off-screen" aria-hidden="true">Leave this field empty <input name="website" tabindex="-1" autocomplete="off"></label>
+  <button>Send</button>
+</form>
+```
+
+Each answer's field is named by its question id. `mondo_revision` is the
+revision whose consent the page shows, and it is required. When the owner
+publishes a new revision, the copy is refused with `409` until its consent,
+attribution, retention and hidden revision are updated together. `website`
+is a decoy: a post with it filled is discarded and answered as received.
+`mondo_key`, from 16 to 128 characters, makes retries of one submission
+create one response. Without it, identical answers within the same hour
+count once. The browser must send the page's origin, so do not set
+`no-referrer` on the page. A field that names no question, a missing or
+unexpected `Origin`, and a post when plain posts are off are refused. An
+error page names the failing questions by prompt and shows no entered value.
+Plain posts give up the minimum fill time, the single-use token and proof
+of work, so keep them off unless the page cannot frame the form.
+
+Each answer domain takes these values:
+
+| Domain | Control | Value |
+| --- | --- | --- |
+| Yes or no | two radio buttons | `yes` or `no` |
+| Single choice | radio buttons | the option's key |
+| Multiple choice | checkboxes with one name | an option's key, once per selected option |
+| Scale of up to 11 points | radio buttons | the point, such as `4` |
+| Larger scale | a text input with `inputmode="numeric"` | an integer in range |
+| Number | a text input with `inputmode="decimal"` | a decimal number, such as `12.5` |
+| Date | `<input type="date">` | `YYYY-MM-DD` |
+| Free text | `<textarea>` | the text; line breaks are kept |
+| Email, URL, telephone | `type="email"`, `"url"` or `"tel"` | the text |
+
+An empty value is no answer. Values other than free text are trimmed.
+
 ### Removal
 
 Create a separate login role for hard deletion and apply

@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Decision**: Record ADR-25: the public form as server-rendered HTML that only allowed origins may frame, with form-encoded and plain posts.
+
+
 * **Decision**: Record ADR-24 for the daily intake cap and its fact.
 
 

@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-17T02:32:27Z
       mode: "implement"
       note: "Implement M1: form-body decoder, wording and controls with a round-trip property"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T03:25:24Z
+      mode: "implement"
+      note: "M3-M5 implemented; browser checks recorded"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -122,8 +127,14 @@ come back.
       revision, the stale copy gets `409` "This form is out of date". There are still
       three responses and three receipts. With plain posts off, the post gets the
       `400` "only from its own page" page.)
-- [ ] M5: The `form` suite passes in `scripts/http-conformance`, the browser checks are
+- [x] M5: The `form` suite passes in `scripts/http-conformance`, the browser checks are
       recorded, and the embedding guide, the ADR and the specification are updated.
+      (2026-12-17: `run.TDmd3V` passed `form` (37 requests), `work-check.ts` ("16 bits
+      solved in 66 ms; a failing counter was discarded") and `browser-check.ts` in
+      Chrome for Testing 159.0.8154.6. The README has the embedding guide, ADR-25
+      records HTML rendering and the embedding policy, and section 10 of
+      `docs/initial-spec.md` settles the HTML form. `nix develop -c just check`
+      exited 0.)
 
 
 ## Surprises & Discoveries
@@ -133,8 +144,30 @@ can give a native POST a null origin under `no-referrer`. Serve the HTML form wi
 `Referrer-Policy: same-origin` so its own POST can pass the origin check without
 sharing its URL across origins. Keep the JSON default and reject null origins.
 
+`scripts/http-conformance` unsets every `MONDO_` variable, and `hinagata`'s `db with` starts
+the leased runner with a filtered environment. An opt-in for the runner never arrives, and
+nothing reports that it was skipped. The browser binary is captured before the unset and
+passed through the scratch directory
+([FRIC-10](../friction-log/10-the-conformance-runner-drops-its-caller-s-environment-in-two-places.md)).
+
+A browser talking to the public process through the loopback proxy sends no
+`X-Forwarded-For`, so every tab is one client, and the seventh post in a minute is refused
+with the rate page. The browser check names a client per tab with
+`Network.setExtraHTTPHeaders`, as a proxy would.
+
+In a page the browser holds open, "ten" also occurs in the page's own text ("content"), so a
+check that an entered value is not echoed must use a value that the page cannot contain.
+
 
 ## Decision Log
+
+- Decision: The browser checks are a script, `tests/api/browser-check.ts`, that drives
+  Chromium over the DevTools protocol, run by `tests/api/run-instruments` only when
+  `MONDO_BROWSER` is given to `scripts/http-conformance`. `bun` is added to the dev shell.
+  Rationale: A script repeats the checks for every later change, where a manual session
+  would be done once. The protocol needs no package beyond `bun`'s WebSocket, and keeping
+  it opt-in leaves `just check` independent of a local browser.
+  Date: 2026-12-17
 
 - Decision: The served form's post must name an origin: the endpoint's own
   (`public.base-url`) or one the owner allows. A post without `Origin`, or with `null`,
@@ -229,6 +262,39 @@ sharing its URL across origins. Keep the JSON default and reject null origins.
 
 
 ## Outcomes & Retrospective
+
+Completed 2026-12-17. The public process serves each public form at
+`GET /f/{instrumentId}/form` as a page with no outside resources, and accepts
+`POST /f/{instrumentId}/form` from that page or, with plain posts on, from the
+owner's own static form. Every acceptance criterion in Validation and Acceptance holds in
+`mondo-server-form`, `mondo-server-public`, the `form` Hurl suite, `work-check.ts` and
+`browser-check.ts`.
+
+Browser checks, in Chrome for Testing 159.0.8154.6, headless, driven over the DevTools
+protocol by `tests/api/browser-check.ts` (`run.TDmd3V/browser-check.json`):
+
+- `embed.html` from the allowed origin shows the form. A wrong email gets the `422` page in
+  the frame with the value kept and nothing counted. The corrected form is received and
+  counted, with no policy message in the console.
+- The same page from another origin leaves the frame empty. The console says: "Framing
+  'http://127.0.0.1:59294/' violates the following Content Security Policy directive:
+  "frame-ancestors http://localhost:60909". The request has been blocked."
+- With proof of work at the default 16 bits, the submit button was usable 59 ms after
+  navigation began, far under two seconds, so the default stays. The solved post was
+  counted. Under `bun`, `work-check.ts` solved in 56 to 196 ms across runs.
+- `static.html` from the allowed origin lands on the confirmation. From another origin it
+  lands on "Not allowed". With the decoy filled it lands on the confirmation, and neither
+  was counted. With a success URL it lands on `https://www.example.com/thanks`, answered
+  inside the browser. Two posts were counted.
+- `Storage.getCookies` returns no cookie for any host.
+
+Screen-reader output was not checked. Keyboard navigation was not checked by hand. The
+markup check is structural: each control has a label, and problems are linked with
+`aria-describedby` and `aria-invalid`.
+
+The browser check runs only when `MONDO_BROWSER` names a Chromium or Chrome binary, so
+`just check` stays free of a browser dependency. Friction:
+[FRIC-10](../friction-log/10-the-conformance-runner-drops-its-caller-s-environment-in-two-places.md).
 
 Revision 2026-12-16. Made the displayed consent revision mandatory, separated
 automation from field validation and reconciled native form submission with the

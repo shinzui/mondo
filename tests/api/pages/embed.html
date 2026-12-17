@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Embedded Mondo form</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <h1>Join the waitlist</h1>
+  <!-- Open as embed.html?form=<the served form's URL>, for example
+       embed.html?form=http://127.0.0.1:8081/f/instrument_01…/form -->
+  <iframe id="mondo" title="Join the waitlist" width="100%" height="720"></iframe>
+  <script>
+    document.getElementById("mondo").src = new URLSearchParams(location.search).get("form") || "about:blank";
+  </script>
+</body>
+</html>
