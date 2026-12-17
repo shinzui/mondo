@@ -174,15 +174,21 @@ library public-endpoint
     Mondo.Public.ClientKey
     Mondo.Public.Config
     Mondo.Public.Counters
+    Mondo.Public.FormBody
     Mondo.Public.FormToken
     Mondo.Public.Handler
     Mondo.Public.Headers
+    Mondo.Public.Html
     Mondo.Public.RateLimit
+    Mondo.Public.Wording
 
   build-depends:
     aeson >=2.2 && <2.4,
     async >=2.2 && <2.3,
+    attoparsec >=0.14 && <0.15,
     base >=4.21 && <4.22,
+    blaze-html >=0.9 && <0.10,
+    blaze-markup >=0.8 && <0.9,
     bytestring >=0.12 && <0.13,
     containers >=0.7 && <0.8,
     crypton >=1.0 && <1.2,
@@ -195,6 +201,7 @@ library public-endpoint
     network >=3.2 && <3.3,
     pg-migrate ^>=1.2.0.0,
     ram >=0.22 && <0.23,
+    scientific >=0.3 && <0.4,
     servant >=0.20.2 && <0.21,
     servant-health >=0.1.0.0 && <0.2,
     servant-server >=0.20.2 && <0.21,
@@ -264,6 +271,22 @@ test-suite mondo-server-visitor
     time,
     wai,
     wai-extra,
+
+test-suite mondo-server-form
+  import: warnings, shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: FormTest.hs
+  build-depends:
+    QuickCheck,
+    base,
+    blaze-html,
+    containers,
+    mondo-core,
+    mondo-server:public-endpoint,
+    scientific,
+    text,
+    time,
 
 test-suite mondo-server-public-role
   import: warnings, shared

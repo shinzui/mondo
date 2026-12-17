@@ -17,6 +17,11 @@ provenance:
       at: 2026-12-17T00:05:25Z
       mode: "update"
       note: "Require displayed revisions, preserve native form origins and separate automation from validation."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T02:32:27Z
+      mode: "implement"
+      note: "Implement M1: form-body decoder, wording and controls with a round-trip property"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -52,8 +57,16 @@ come back.
 
 ## Progress
 
-- [ ] M1: A form-encoded body decodes to the same answers as the JSON body, for every
+- [x] M1: A form-encoded body decodes to the same answers as the JSON body, for every
       answer domain, and what the renderer emits for a control is what the decoder reads.
+      (2026-12-17: `mondo-server-form` renders 2,000 generated questions of every
+      domain with a valid answer entered, reads the pairs a model browser submits, and
+      decodes each back to the same answer. Prompts, labels, option keys and values
+      contain markup characters, quotes and non-ASCII. A model browser drops the newline
+      after `<textarea>`, and removing the renderer's guard newline makes the property
+      fail after 32 cases. 500 generated name and value lists survive form encoding.
+      Envelope, conversion and escaping cases pass. `blaze-html` 0.9.2.0 resolves under
+      the pinned index state.)
 - [ ] M2: `GET /f/{instrumentId}/form` returns an HTML document with the consent text, the
       questions, the token and the decoy field, escaped, under a content security policy
       that lets only the allowed origins frame it.
@@ -75,6 +88,17 @@ sharing its URL across origins. Keep the JSON default and reject null origins.
 
 
 ## Decision Log
+
+- Decision: A number range, and a scale with more than eleven points, is a text input
+  with `inputmode`, not `type="number"`. A scale of up to eleven points is a row of radio
+  buttons labelled at both ends. A textarea always begins with one newline. Free text is
+  kept as entered, except that CR LF becomes LF; every other value is trimmed.
+  Rationale: A browser silently sends an empty string for a number input it cannot
+  parse, which would turn "text in a number field" into a misleading "required" message
+  and lose the entered value. An HTML parser drops the first newline of a textarea, so
+  without the guard a leading line break would not round trip. Browsers send a line
+  break as CR LF.
+  Date: 2026-12-17
 
 - Decision: The HTML form has its own two routes, `GET` and `POST /f/{instrumentId}/form`.
   The JSON routes at `/f/{instrumentId}` are unchanged.
