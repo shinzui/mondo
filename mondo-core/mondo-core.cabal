@@ -48,6 +48,7 @@ library
     Mondo.Instrument.Identity
     Mondo.Instrument.Persistence
     Mondo.Instrument.Projection
+    Mondo.Instrument.PublicAccess
     Mondo.Instrument.ReadModel
     Mondo.Instrument.Schedule
     Mondo.Instrument.Title

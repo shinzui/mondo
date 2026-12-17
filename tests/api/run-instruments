@@ -168,6 +168,8 @@ start_worker
 python3 tests/api/results-acceptance.py replayed "$scratch"
 "${workbench[@]}" test suite removal --allow-mutating --variable base_url="$MONDO_BASE_URL" \
   --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env agent_token=MONDO_AGENT_OTHER_TOKEN
+"${workbench[@]}" test suite public-access --allow-mutating --variable base_url="$MONDO_BASE_URL" \
+  --secret-env owner_token=MONDO_OWNER_TOKEN --secret-env other_token=MONDO_OTHER_TOKEN --secret-env agent_token=MONDO_AGENT_OWNER_TOKEN
 python3 tests/api/removal-acceptance.py prepare "$scratch"
 stop_worker
 python3 tests/api/removal-acceptance.py erase "$scratch"

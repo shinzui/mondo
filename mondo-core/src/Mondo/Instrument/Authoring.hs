@@ -4,14 +4,21 @@ module Mondo.Instrument.Authoring
     AcceptedResource (..),
     runAuthoring,
     loadOwnedAuthority,
+    loadAcceptedPublicAccess,
   )
 where
 
+import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Time (getCurrentTime)
 import Hasql.Transaction qualified as Tx
+import Keiro.Codec (Codec (..))
+import Keiro.Stream (streamName)
+import Keiro.Stream qualified as Stream
+import Kiroku.Store.Read (readStreamForward)
 import Kiroku.Store.Transaction (runTransaction)
+import Kiroku.Store.Types (RecordedEvent (..), StreamVersion (..))
 import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Settings (..))
 import Mondo.Authorization (Decision (..), Permission (..), authorize)
@@ -21,6 +28,7 @@ import Mondo.Instrument.Definition
 import Mondo.Instrument.Event
 import Mondo.Instrument.Identity
 import Mondo.Instrument.Persistence
+import Mondo.Instrument.PublicAccess (PublicAccess, ValidPublicAccess, validPublicAccess)
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Integration.Producer (enqueueInstrumentFact, prepareInstrumentFact)
 import Mondo.Postgres.Runner (runStore)
@@ -35,12 +43,14 @@ data AuthoringRequest
   | BeginInstrument !InstrumentDeadline
   | ChangeDefaultDeadline !InstrumentDeadline
   | EndInstrument
+  | ConfigurePublicAccess !ValidPublicAccess
   deriving stock (Eq, Show)
 
 data AcceptedResource
   = AcceptedDraft !Natural
   | AcceptedRevision !Natural
   | AcceptedInstrument
+  | AcceptedPublicAccess
   deriving stock (Eq, Show)
 
 data AuthoringError
@@ -111,6 +121,7 @@ runAuthoring config caller instrument request claim = do
     permission = case request of
       SaveDraft _ -> Draft
       PublishDraft {} -> Publish
+      ConfigurePublicAccess _ -> Publish
       _ -> Ask
 
     prepare authority cmdId now = case request of
@@ -138,6 +149,8 @@ runAuthoring config caller instrument request claim = do
       ChangeDefaultDeadline deadline ->
         pure $ withDeadline now deadline (SetDeadline (SetDeadlineData instrument deadline cmdId now))
       EndInstrument -> pure (admit (CloseInstrument (CloseInstrumentData instrument caller.subject cmdId now)))
+      ConfigurePublicAccess valid ->
+        pure (Right (SetPublicAccess (SetPublicAccessData instrument caller.subject caller.kind (validPublicAccess valid) cmdId now), AcceptedPublicAccess, pure (Right ())))
 
     preparePublish authority cmdId now sequenceNumber current
       | authority.state == "closed" = pure (Left (RejectedByInstrument InstrumentAlreadyClosed))
@@ -178,6 +191,23 @@ runAuthoring config caller instrument request claim = do
     withDeadline now deadline command
       | all (> now) deadline.deadlineTime = admit command
       | otherwise = Left InvalidDeadline
+
+-- | The settings a given accepted command stored. A retried request returns
+-- what it set even after a later change replaced it.
+loadAcceptedPublicAccess :: AppConfig -> InstrumentId -> CommandId -> IO (Either AuthoringError PublicAccess)
+loadAcceptedPublicAccess config instrument command = do
+  outcome <- runStore config.store (page (StreamVersion 0))
+  pure (either (const (Left AuthoringUnavailable)) id outcome)
+  where
+    stream = streamName (Stream.entityStream instrumentCategory (instrumentIdText instrument))
+    page cursor = do
+      batch <- toList <$> readStreamForward stream cursor 128
+      case [event.access | Right (PublicAccessSet event) <- map decodeRecorded batch, event.commandId == command] of
+        found : _ -> pure (Right found)
+        []
+          | null batch -> pure (Left AuthoringUnavailable)
+          | otherwise -> page (last batch).streamVersion
+    decodeRecorded recorded = instrumentEventCodec.decode recorded.eventType recorded.payload
 
 fitsBigint :: Natural -> Bool
 fitsBigint value = value <= fromIntegral (maxBound :: Int64)

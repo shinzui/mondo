@@ -29,6 +29,7 @@ import Hasql.Transaction qualified as Tx
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Generated.Domain
 import Mondo.Instrument.Identity
+import Mondo.Instrument.PublicAccess (PublicAccess)
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Subject (SubjectKind (..), SubjectRef, parseSubjectRef, subjectKindText, subjectRefText)
 import Numeric.Natural (Natural)
@@ -45,6 +46,7 @@ data InstrumentAuthority = InstrumentAuthority
     voluntary :: !Bool,
     minimumGroupSize :: !Natural,
     retentionDays :: !(Maybe Natural),
+    publicAccess :: !(Maybe PublicAccess),
     updatedAt :: !UTCTime
   }
   deriving stock (Eq, Show)
@@ -77,7 +79,7 @@ queryAuthority :: Text -> InstrumentId -> Tx.Transaction (Maybe InstrumentAuthor
 queryAuthority lockingClause instrument =
   Tx.statement instrument $
     preparable
-      ("SELECT owner_subject, identity_policy, state, current_revision, draft_sequence, default_deadline, voluntary, minimum_group_size, retention_days, updated_at FROM mondo.instrument_state WHERE instrument_id = $1" <> lockingClause)
+      ("SELECT owner_subject, identity_policy, state, current_revision, draft_sequence, default_deadline, voluntary, minimum_group_size, retention_days, public_access, updated_at FROM mondo.instrument_state WHERE instrument_id = $1" <> lockingClause)
       instrumentParam
       ( Decode.rowMaybe $
           InstrumentAuthority
@@ -90,6 +92,7 @@ queryAuthority lockingClause instrument =
             <*> column Decode.bool
             <*> naturalColumn
             <*> Decode.column (Decode.nullable (fromIntegral <$> Decode.int8))
+            <*> Decode.column (Decode.nullable (Decode.refine parseJson Decode.jsonb))
             <*> column Decode.timestamptz
       )
 
@@ -206,6 +209,12 @@ applyInstrumentAuthority = \case
     setDeadline "UPDATE mondo.instrument_state SET default_deadline=coalesce($2, default_deadline), state='open', updated_at=$3 WHERE instrument_id=$1" opened.instrumentId opened.deadline opened.changedAt
   InstrumentDeadlineSet changed ->
     setDeadline "UPDATE mondo.instrument_state SET default_deadline=$2, updated_at=$3 WHERE instrument_id=$1" changed.instrumentId changed.deadline changed.changedAt
+  PublicAccessSet changed ->
+    Tx.statement changed $
+      preparable
+        "UPDATE mondo.instrument_state SET public_access=$2, updated_at=$3 WHERE instrument_id=$1"
+        (((.instrumentId) >$< instrumentParam) <> ((.access) >$< jsonParam) <> ((.changedAt) >$< timeParam))
+        Decode.noResult
   InstrumentClosed closed ->
     Tx.statement (closed.instrumentId, closed.changedAt) $
       preparable
@@ -258,7 +267,12 @@ naturalColumn :: Decode.Row Natural
 naturalColumn = fromIntegral <$> column Decode.int8
 
 jsonColumn :: (FromJSON a) => Decode.Row a
-jsonColumn = column $ Decode.refine (\value -> case fromJSON value of Aeson.Success parsed -> Right parsed; Aeson.Error failure -> Left (Text.pack failure)) Decode.jsonb
+jsonColumn = column (Decode.refine parseJson Decode.jsonb)
+
+parseJson :: (FromJSON a) => Aeson.Value -> Either Text a
+parseJson value = case fromJSON value of
+  Aeson.Success parsed -> Right parsed
+  Aeson.Error failure -> Left (Text.pack failure)
 
 parseRequired :: Text -> (Text -> Maybe a) -> Text -> Either Text a
 parseRequired label parse = maybe (Left ("Invalid stored " <> label <> ".")) Right . parse

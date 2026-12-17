@@ -19,6 +19,8 @@ module Mondo.Instrument.Event
     OpenInstrumentData (..),
     SetDeadlineData (..),
     CloseInstrumentData (..),
+    SetPublicAccessData (..),
+    PublicAccessSetData (..),
   )
 where
 
@@ -69,6 +71,7 @@ instrumentEventIdentity = \case
   InstrumentOpened event -> (event.instrumentId, event.commandId)
   InstrumentDeadlineSet event -> (event.instrumentId, event.commandId)
   InstrumentClosed event -> (event.instrumentId, event.commandId)
+  PublicAccessSet event -> (event.instrumentId, event.commandId)
 
 instrumentCommandIdentity :: InstrumentCommand -> (InstrumentId, CommandId)
 instrumentCommandIdentity = \case
@@ -80,6 +83,7 @@ instrumentCommandIdentity = \case
   OpenInstrument command -> (command.instrumentId, command.commandId)
   SetDeadline command -> (command.instrumentId, command.commandId)
   CloseInstrument command -> (command.instrumentId, command.commandId)
+  SetPublicAccess command -> (command.instrumentId, command.commandId)
 
 instrumentEventStream :: InstrumentEventStream
 instrumentEventStream =

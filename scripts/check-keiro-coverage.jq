@@ -1,9 +1,10 @@
-# The Instrument definition and Response answer patches use application-owned v1 codecs.
+# The Instrument definition, public access and Response answer patches use application-owned v1 codecs.
 # Reject additional opaque fields and every unrelated compiler warning.
 def approved_boundaries:
   [
     ["Instrument event DraftReplaced .definition", "Definition", "mondo.instrument-definition.json"],
     ["Instrument event RevisionPublished .definition", "Definition", "mondo.instrument-definition.json"],
+    ["Instrument event PublicAccessSet .access", "PublicAccess", "mondo.public-access.json"],
     ["Response event AnswersSaved .answerPatch", "AnswerPatch", "mondo.answer-patch.json"],
     ["Response event VisitorResponseSubmitted .answerPatch", "AnswerPatch", "mondo.answer-patch.json"]
   ];

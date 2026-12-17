@@ -9,6 +9,7 @@ import Mondo.Generated.Nominals (CommandId, IdentityPolicy (..), InstrumentId, S
 import Data.Time.Clock (UTCTime)
 import Numeric.Natural (Natural)
 import Mondo.Instrument.Definition (Definition)
+import Mondo.Instrument.PublicAccess (PublicAccess)
 import Mondo.Instrument.Schedule (InstrumentDeadline)
 import Mondo.Instrument.Title (InstrumentTitle)
 import Mondo.Subject (SubjectRef)
@@ -87,6 +88,16 @@ data SetDeadlineData = SetDeadlineData
   }
   deriving stock (Generic, Eq, Show)
 
+data SetPublicAccessData = SetPublicAccessData
+  { instrumentId :: !InstrumentId
+  , actor :: !SubjectRef
+  , actorKind :: !SubjectKind
+  , access :: !PublicAccess
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data CloseInstrumentData = CloseInstrumentData
   { instrumentId :: !InstrumentId
   , actor :: !SubjectRef
@@ -102,6 +113,7 @@ data InstrumentCommand = CreateInstrument !CreateInstrumentData
   | ChangeIdentityPolicy !ChangeIdentityPolicyData
   | OpenInstrument !OpenInstrumentData
   | SetDeadline !SetDeadlineData
+  | SetPublicAccess !SetPublicAccessData
   | CloseInstrument !CloseInstrumentData
   deriving stock (Generic, Eq, Show)
 
@@ -175,6 +187,16 @@ data InstrumentDeadlineSetData = InstrumentDeadlineSetData
   }
   deriving stock (Generic, Eq, Show)
 
+data PublicAccessSetData = PublicAccessSetData
+  { instrumentId :: !InstrumentId
+  , actor :: !SubjectRef
+  , actorKind :: !SubjectKind
+  , access :: !PublicAccess
+  , commandId :: !CommandId
+  , changedAt :: !UTCTime
+  }
+  deriving stock (Generic, Eq, Show)
+
 data InstrumentClosedData = InstrumentClosedData
   { instrumentId :: !InstrumentId
   , actor :: !SubjectRef
@@ -190,6 +212,7 @@ data InstrumentEvent = InstrumentCreated !InstrumentCreatedData
   | InstrumentIdentityPolicyChanged !InstrumentIdentityPolicyChangedData
   | InstrumentOpened !InstrumentOpenedData
   | InstrumentDeadlineSet !InstrumentDeadlineSetData
+  | PublicAccessSet !PublicAccessSetData
   | InstrumentClosed !InstrumentClosedData
   deriving stock (Generic, Eq, Show)
 

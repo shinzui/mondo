@@ -12,7 +12,7 @@ import Keiro.ReadModel (readModelCursorAuthority, readModelDefaultFreshness, rea
 readModelFacts :: [(String, String, String)]
 readModelFacts =
   [ ("registryName", "mondo-instrument-state-lookup", T.unpack (readModelName instrumentStateLookupReadModel))
-  , ("shapeHash", "fnv1a:050cc2fe6d189e4b", T.unpack (readModelShapeHash instrumentStateLookupReadModel))
+  , ("shapeHash", "fnv1a:7487f527d9524198", T.unpack (readModelShapeHash instrumentStateLookupReadModel))
   , ("freshness", "Immediate", show (readModelDefaultFreshness instrumentStateLookupReadModel))
   , ("cursorAuthority", "NoQueryCursor", show (readModelCursorAuthority instrumentStateLookupReadModel))
   ]
@@ -20,7 +20,7 @@ readModelFacts =
 
 catalogFactsAgainst :: [Catalog.CatalogRegistration] -> [Catalog.AsyncProjectionRegistration] -> [Catalog.ResolvedQuerySupply] -> [(String, String, String)]
 catalogFactsAgainst registrations _asyncRegistrations supplies =
-  [ ("catalogRegistration", "mondo-instrument-state-lookup|2|fnv1a:050cc2fe6d189e4b|instrument_authority", renderRegistration [entry | entry <- registrations, Catalog.queryModelIdText entry.queryModelId == "instrument_state_lookup"])
+  [ ("catalogRegistration", "mondo-instrument-state-lookup|3|fnv1a:7487f527d9524198|instrument_authority", renderRegistration [entry | entry <- registrations, Catalog.queryModelIdText entry.queryModelId == "instrument_state_lookup"])
   , ("querySupply", "instrument_state_writer|instrument_authority|instrument_state", renderSupply [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "instrument_state_lookup"])
   , ("projectionDelivery", "inline", renderDelivery [entry | entry <- supplies, Catalog.queryModelIdText entry.resolvedQueryModelId == "instrument_state_lookup"])
   ]

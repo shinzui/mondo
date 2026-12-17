@@ -125,7 +125,7 @@ instrumentNoOpText :: InstrumentNoOp -> Text
 instrumentNoOpText = \case
   InstrumentUnchanged -> "instrument-unchanged"
 
-data InstrumentRejection = InstrumentAlreadyExists | IdentityPolicyNotSupported | InstrumentNotFound | InstrumentAlreadyClosed | RevisionConflict | DraftChanged | DraftRequired | PublishRequiresPerson | NoPublishedRevision | RetentionPeriodRequired | SettingsFixed | IdentityPolicyFixed | InvalidSettings | InstrumentNotOpen
+data InstrumentRejection = InstrumentAlreadyExists | IdentityPolicyNotSupported | InstrumentNotFound | InstrumentAlreadyClosed | RevisionConflict | DraftChanged | DraftRequired | PublishRequiresPerson | NoPublishedRevision | RetentionPeriodRequired | SettingsFixed | IdentityPolicyFixed | InvalidSettings | InstrumentNotOpen | PublicAccessRequiresPerson
   deriving stock (Generic, Eq, Ord, Show, Enum, Bounded)
   deriving anyclass (ToJSON, FromJSON)
 
@@ -147,6 +147,7 @@ instrumentRejectionText = \case
   IdentityPolicyFixed -> "identity-policy-fixed"
   InvalidSettings -> "invalid-settings"
   InstrumentNotOpen -> "instrument-not-open"
+  PublicAccessRequiresPerson -> "public-access-requires-person"
 
 
 

@@ -73,6 +73,9 @@ instrumentTransducer =
       B.onCmd inCtorCloseInstrument $ \_d -> B.do
         B.noEmit
         B.goto InstrumentMissing
+      B.onCmd inCtorSetPublicAccess $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentMissing
     B.from InstrumentDraft do
       B.onCmd inCtorCreateInstrument $ \_d -> B.do
         B.noEmit
@@ -211,6 +214,25 @@ instrumentTransducer =
           , changedAt = d.changedAt
           })
         B.goto InstrumentOpen
+      B.onCmd inCtorSetPublicAccess $ \_d -> B.do
+        let commandActorKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorSetPublicAccess (#actorKind :: K.Index (RegFieldsOf SetPublicAccessData) SubjectKind)
+        B.requireGuard $
+          commandActorKind ./= K.lit ("person" :: Text)
+        B.noEmit
+        B.goto InstrumentDraft
+      B.onCmd inCtorSetPublicAccess $ \d -> B.do
+        let commandActorKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorSetPublicAccess (#actorKind :: K.Index (RegFieldsOf SetPublicAccessData) SubjectKind)
+        B.requireGuard $
+          commandActorKind .== K.lit ("person" :: Text)
+        B.emit wirePublicAccessSet (PublicAccessSetTermFields
+          { instrumentId = d.instrumentId
+          , actor = d.actor
+          , actorKind = d.actorKind
+          , access = d.access
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentDraft
       B.onCmd inCtorCloseInstrument $ \_d -> B.do
         B.noEmit
         B.goto InstrumentDraft
@@ -293,6 +315,25 @@ instrumentTransducer =
       B.onCmd inCtorOpenInstrument $ \_d -> B.do
         B.noEmit
         B.goto InstrumentOpen
+      B.onCmd inCtorSetPublicAccess $ \_d -> B.do
+        let commandActorKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorSetPublicAccess (#actorKind :: K.Index (RegFieldsOf SetPublicAccessData) SubjectKind)
+        B.requireGuard $
+          commandActorKind ./= K.lit ("person" :: Text)
+        B.noEmit
+        B.goto InstrumentOpen
+      B.onCmd inCtorSetPublicAccess $ \d -> B.do
+        let commandActorKind = K.inpProj GeneratedNominals.subjectKindEqualityWitness inCtorSetPublicAccess (#actorKind :: K.Index (RegFieldsOf SetPublicAccessData) SubjectKind)
+        B.requireGuard $
+          commandActorKind .== K.lit ("person" :: Text)
+        B.emit wirePublicAccessSet (PublicAccessSetTermFields
+          { instrumentId = d.instrumentId
+          , actor = d.actor
+          , actorKind = d.actorKind
+          , access = d.access
+          , commandId = d.commandId
+          , changedAt = d.changedAt
+          })
+        B.goto InstrumentOpen
       B.onCmd inCtorCloseInstrument $ \d -> B.do
         B.emit wireInstrumentClosed (InstrumentClosedTermFields
           { instrumentId = d.instrumentId
@@ -326,13 +367,16 @@ instrumentTransducer =
       B.onCmd inCtorCloseInstrument $ \_d -> B.do
         B.noEmit
         B.goto InstrumentClosedState
+      B.onCmd inCtorSetPublicAccess $ \_d -> B.do
+        B.noEmit
+        B.goto InstrumentClosedState
  where
   isTerminal = \case
 
     _ -> False
 
 instrumentFoldFingerprint :: Text
-instrumentFoldFingerprint = "05732a6eae4c76a7ebc53ad4cb48cd66"
+instrumentFoldFingerprint = "e27c8b11a2b02821a0b106bed2792a8f"
 
 data BehaviorOwnership = GeneratedOwned | HoleOwned
   deriving stock (Eq, Show)
@@ -350,6 +394,7 @@ instrumentPredicateVerifications = sequence
   , verifyTransition "transition14MissingOpenInstrument" GeneratedOwned InstrumentMissing 6
   , verifyTransition "transition16MissingSetDeadline" GeneratedOwned InstrumentMissing 7
   , verifyTransition "transition18MissingCloseInstrument" GeneratedOwned InstrumentMissing 8
+  , verifyTransition "transition45MissingSetPublicAccess" GeneratedOwned InstrumentMissing 9
   , verifyTransition "transition3DraftCreateInstrument" GeneratedOwned InstrumentDraft 0
   , verifyTransition "transition20DraftReplaceDraft" GeneratedOwned InstrumentDraft 1
   , verifyTransition "transition21DraftReplaceDraft" GeneratedOwned InstrumentDraft 2
@@ -366,7 +411,9 @@ instrumentPredicateVerifications = sequence
   , verifyTransition "transition41DraftOpenInstrument" GeneratedOwned InstrumentDraft 13
   , verifyTransition "transition42DraftOpenInstrument" GeneratedOwned InstrumentDraft 14
   , verifyTransition "transition43DraftOpenInstrument" GeneratedOwned InstrumentDraft 15
-  , verifyTransition "transition45DraftCloseInstrument" GeneratedOwned InstrumentDraft 16
+  , verifyTransition "transition47DraftSetPublicAccess" GeneratedOwned InstrumentDraft 16
+  , verifyTransition "transition48DraftSetPublicAccess" GeneratedOwned InstrumentDraft 17
+  , verifyTransition "transition51DraftCloseInstrument" GeneratedOwned InstrumentDraft 18
   , verifyTransition "transition4OpenCreateInstrument" GeneratedOwned InstrumentOpen 0
   , verifyTransition "transition28OpenReplaceDraft" GeneratedOwned InstrumentOpen 1
   , verifyTransition "transition29OpenReplaceDraft" GeneratedOwned InstrumentOpen 2
@@ -378,7 +425,9 @@ instrumentPredicateVerifications = sequence
   , verifyTransition "transition37OpenChangeSettings" GeneratedOwned InstrumentOpen 8
   , verifyTransition "transition40OpenChangeIdentityPolicy" GeneratedOwned InstrumentOpen 9
   , verifyTransition "transition44OpenOpenInstrument" GeneratedOwned InstrumentOpen 10
-  , verifyTransition "transition46OpenCloseInstrument" GeneratedOwned InstrumentOpen 11
+  , verifyTransition "transition49OpenSetPublicAccess" GeneratedOwned InstrumentOpen 11
+  , verifyTransition "transition50OpenSetPublicAccess" GeneratedOwned InstrumentOpen 12
+  , verifyTransition "transition52OpenCloseInstrument" GeneratedOwned InstrumentOpen 13
   , verifyTransition "transition5ClosedStateCreateInstrument" GeneratedOwned InstrumentClosedState 0
   , verifyTransition "transition7ClosedStateReplaceDraft" GeneratedOwned InstrumentClosedState 1
   , verifyTransition "transition9ClosedStatePublishRevision" GeneratedOwned InstrumentClosedState 2
@@ -387,6 +436,7 @@ instrumentPredicateVerifications = sequence
   , verifyTransition "transition15ClosedStateOpenInstrument" GeneratedOwned InstrumentClosedState 5
   , verifyTransition "transition17ClosedStateSetDeadline" GeneratedOwned InstrumentClosedState 6
   , verifyTransition "transition19ClosedStateCloseInstrument" GeneratedOwned InstrumentClosedState 7
+  , verifyTransition "transition46ClosedStateSetPublicAccess" GeneratedOwned InstrumentClosedState 8
   ]
  where
   verifyTransition label owner source edgeIndex =

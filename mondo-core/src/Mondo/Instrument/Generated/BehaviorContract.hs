@@ -137,7 +137,19 @@ instance ToJSON BehaviorConformanceReport where
 
 behaviorRequirements :: [BehaviorRequirement]
 behaviorRequirements =
-  [ -- InstrumentOpen x ReplaceDraft: live transition
+  [ -- InstrumentDraft x SetPublicAccess: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-02ec5c3aaf00837e"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = InstrumentDraft
+      , commandName = "SetPublicAccess"
+      , expectedEdge = (Just (K.EdgeRef InstrumentDraft 16))
+      , target = Just InstrumentDraft
+      , eventKinds = []
+      }
+  , -- InstrumentOpen x ReplaceDraft: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-14f337f9376514f7"
       , kind = LiveTransition
@@ -209,6 +221,18 @@ behaviorRequirements =
       , target = Just InstrumentOpen
       , eventKinds = []
       }
+  , -- InstrumentMissing x SetPublicAccess: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-2d5772ebc95ac978"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = InstrumentMissing
+      , commandName = "SetPublicAccess"
+      , expectedEdge = (Just (K.EdgeRef InstrumentMissing 9))
+      , target = Just InstrumentMissing
+      , eventKinds = []
+      }
   , -- InstrumentMissing x PublishRevision: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-326f7fdd57077849"
@@ -243,6 +267,18 @@ behaviorRequirements =
       , commandName = "CreateInstrument"
       , expectedEdge = (Just (K.EdgeRef InstrumentMissing 1))
       , target = Just InstrumentMissing
+      , eventKinds = []
+      }
+  , -- InstrumentOpen x SetPublicAccess: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-3c262c6fb234691a"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = InstrumentOpen
+      , commandName = "SetPublicAccess"
+      , expectedEdge = (Just (K.EdgeRef InstrumentOpen 11))
+      , target = Just InstrumentOpen
       , eventKinds = []
       }
   , -- InstrumentDraft x PublishRevision: live transition
@@ -377,6 +413,18 @@ behaviorRequirements =
       , target = Just InstrumentOpen
       , eventKinds = []
       }
+  , -- InstrumentDraft x SetPublicAccess: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-66c0b8d662329bac"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = InstrumentDraft
+      , commandName = "SetPublicAccess"
+      , expectedEdge = (Just (K.EdgeRef InstrumentDraft 17))
+      , target = Just InstrumentDraft
+      , eventKinds = ["PublicAccessSet"]
+      }
   , -- InstrumentOpen x CloseInstrument: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-68d2efdc21d3b354"
@@ -385,7 +433,7 @@ behaviorRequirements =
       , guardCoverage = GuardTotal
       , source = InstrumentOpen
       , commandName = "CloseInstrument"
-      , expectedEdge = (Just (K.EdgeRef InstrumentOpen 11))
+      , expectedEdge = (Just (K.EdgeRef InstrumentOpen 13))
       , target = Just InstrumentClosedState
       , eventKinds = ["InstrumentClosed"]
       }
@@ -449,6 +497,18 @@ behaviorRequirements =
       , target = Just InstrumentOpen
       , eventKinds = []
       }
+  , -- InstrumentOpen x SetPublicAccess: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-89b9b138ba99f7a2"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = InstrumentOpen
+      , commandName = "SetPublicAccess"
+      , expectedEdge = (Just (K.EdgeRef InstrumentOpen 12))
+      , target = Just InstrumentOpen
+      , eventKinds = ["PublicAccessSet"]
+      }
   , -- InstrumentOpen x CreateInstrument: live transition
     BehaviorRequirement
       { key = BehaviorKey "behavior-v1-8dfc7d3f9f7933e5"
@@ -469,7 +529,7 @@ behaviorRequirements =
       , guardCoverage = GuardTotal
       , source = InstrumentDraft
       , commandName = "CloseInstrument"
-      , expectedEdge = (Just (K.EdgeRef InstrumentDraft 16))
+      , expectedEdge = (Just (K.EdgeRef InstrumentDraft 18))
       , target = Just InstrumentDraft
       , eventKinds = []
       }
@@ -603,6 +663,18 @@ behaviorRequirements =
       , commandName = "PublishRevision"
       , expectedEdge = (Just (K.EdgeRef InstrumentDraft 4))
       , target = Just InstrumentDraft
+      , eventKinds = []
+      }
+  , -- InstrumentClosedState x SetPublicAccess: live transition
+    BehaviorRequirement
+      { key = BehaviorKey "behavior-v1-d207f01b7264caf9"
+      , kind = LiveTransition
+      , evidence = GeneratedAuthoritative
+      , guardCoverage = GuardTotal
+      , source = InstrumentClosedState
+      , commandName = "SetPublicAccess"
+      , expectedEdge = (Just (K.EdgeRef InstrumentClosedState 8))
+      , target = Just InstrumentClosedState
       , eventKinds = []
       }
   , -- InstrumentOpen x PublishRevision: live transition
@@ -902,6 +974,7 @@ commandKind command = case command of
   ChangeIdentityPolicy _ -> "ChangeIdentityPolicy"
   OpenInstrument _ -> "OpenInstrument"
   SetDeadline _ -> "SetDeadline"
+  SetPublicAccess _ -> "SetPublicAccess"
   CloseInstrument _ -> "CloseInstrument"
 
 eventKind :: InstrumentEvent -> Text

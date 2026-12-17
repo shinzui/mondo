@@ -21,6 +21,7 @@ import Mondo.Generated.Structural.NominalLeaves qualified as NominalLeaves
 import Mondo.Generated.Structural.Shape.ResponsePathReason qualified as ResponsePathReason
 import Mondo.Generated.Structural.Shape.ResponsePathStep qualified as ResponsePathStep
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
+import Mondo.Instrument.PublicAccess qualified as PublicAccess
 import Mondo.Instrument.Schedule (InstrumentDeadline)
 import Mondo.Invitation.Types (InvitationDeadline, LinkDigest, RecipientReference)
 import Mondo.Response.Fixtures qualified as Fixtures
@@ -42,6 +43,7 @@ structuralConformanceAssertions =
     , storedResponsePathBindingAssertions
     , answerPatchOpaqueAssertions
     , definitionOpaqueAssertions
+    , publicAccessOpaqueAssertions
     , subjectRefNominalAssertions
     , [("generated nominal canonical text: mondo.ResponsePathStep.v1/QuestionId", all (\(_, value) -> (case bindingToShape Bindings.responsePathStepBinding value of ResponsePathStep.ResponsePathStep field0_0 _ _ -> ((NominalLeaves.encodeQuestionIdLeaf (field0_0) == Aeson.String (Nominals.questionIdText (field0_0)) && AesonTypes.parseEither NominalLeaves.parseQuestionIdLeaf (NominalLeaves.encodeQuestionIdLeaf (field0_0)) == Right (field0_0))))) (NonEmpty.toList (fixtureCases Fixtures.pathStepFixtures)))]
     , [("generated nominal canonical text: mondo.StoredResponsePath.v1/QuestionId", all (\(_, value) -> all (\item0 -> (case item0 of ResponsePathStep.ResponsePathStep field1_0 _ _ -> ((NominalLeaves.encodeQuestionIdLeaf (field1_0) == Aeson.String (Nominals.questionIdText (field1_0)) && AesonTypes.parseEither NominalLeaves.parseQuestionIdLeaf (NominalLeaves.encodeQuestionIdLeaf (field1_0)) == Right (field1_0))))) (bindingToShape Bindings.responsePathBinding value)) (NonEmpty.toList (fixtureCases Fixtures.pathFixtures)))]
@@ -206,6 +208,15 @@ definitionOpaqueAssertions =
   ]
   where
     cases = fixtureCases DefinitionFixtures.definitionFixtures
+
+publicAccessOpaqueAssertions :: [(String, Bool)]
+publicAccessOpaqueAssertions =
+  ("opaque boundary fixtures: mondo.public-access.json@1", validFixtureLabels cases) :
+  [ ("opaque codec round-trip: mondo.public-access.json@1/" <> T.unpack caseLabel, case Aeson.fromJSON (Aeson.toJSON value) of Aeson.Success decoded -> decoded == value; Aeson.Error _ -> False)
+  | (caseLabel, value) <- NonEmpty.toList cases
+  ]
+  where
+    cases = fixtureCases PublicAccess.publicAccessFixtures
 
 coverageInstrumentDeadline :: Bool
 coverageInstrumentDeadline = any isNothing shapes && any isJust shapes

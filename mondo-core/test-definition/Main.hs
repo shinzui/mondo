@@ -79,4 +79,4 @@ main = do
           sameAnswerDomain (SingleChoice [Option "web" "Website"]) (SingleChoice [Option "app" "Website"]) @?= False
       ]
   where
-    limits = Limits 200 100 10000 1000 1048576
+    limits = Limits 200 100 10000 1000 1048576 1000 100000

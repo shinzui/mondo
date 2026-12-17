@@ -12,6 +12,8 @@ module Mondo.Instrument.AuthoringApi
     RevisionResponse (..),
     RevisionPage (..),
     AuthorityResponse (..),
+    PublicAccessRequest (..),
+    PublicAccessResponse (..),
     JsonObject (..),
   )
 where
@@ -136,6 +138,31 @@ data AuthorityResponse = AuthorityResponse
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
 
+-- | Every field is optional. An absent field takes its default: access off,
+-- no origins, plain posts and proof of work off, the configured daily cap and
+-- no success page.
+data PublicAccessRequest = PublicAccessRequest
+  { enabled :: !(Maybe Bool),
+    allowedOrigins :: !(Maybe [Text]),
+    plainPost :: !(Maybe Bool),
+    proofOfWork :: !(Maybe Bool),
+    dailyCap :: !(Maybe Integer),
+    successUrl :: !(Maybe Text)
+  }
+  deriving stock (Eq, Generic, Show)
+  deriving anyclass (FromJSON, ToJSON, ToSchema)
+
+data PublicAccessResponse = PublicAccessResponse
+  { enabled :: !Bool,
+    allowedOrigins :: ![Text],
+    plainPost :: !Bool,
+    proofOfWork :: !Bool,
+    dailyCap :: !Natural,
+    successUrl :: !(Maybe Text)
+  }
+  deriving stock (Eq, Generic, Show)
+  deriving anyclass (FromJSON, ToJSON, ToSchema)
+
 type Change method body response =
   Header' '[Required, Strict] "Idempotency-Key" Text
     :> ReqBody '[JSON] body
@@ -166,6 +193,8 @@ data AuthoringApi mode = AuthoringApi
       mode
         :- "close"
           :> Header' '[Required, Strict] "Idempotency-Key" Text
-          :> MultiVerb 'POST '[JSON, ProblemJSON] (ProblemResponses 200 "Closed instrument" AuthorityResponse) (Result AuthorityResponse)
+          :> MultiVerb 'POST '[JSON, ProblemJSON] (ProblemResponses 200 "Closed instrument" AuthorityResponse) (Result AuthorityResponse),
+    setPublicAccess :: mode :- "public-access" :> Change 'PUT PublicAccessRequest PublicAccessResponse,
+    getPublicAccess :: mode :- "public-access" :> QueryResponse PublicAccessResponse
   }
   deriving stock (Generic)

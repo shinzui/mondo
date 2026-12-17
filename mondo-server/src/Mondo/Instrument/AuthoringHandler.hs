@@ -12,9 +12,9 @@ import Data.Text.Encoding qualified as Text
 import Data.Time (NominalDiffTime)
 import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Transaction (runTransaction)
-import Mondo.Api.Problem (ProblemCode (..), ProblemItem (..), Result (..), problemFor, resultFor, resultWithProblems)
+import Mondo.Api.Problem (Problem (..), ProblemCode (..), ProblemItem (..), Result (..), problemFor, resultFor, resultWithProblems)
 import Mondo.App.Config (AppConfig (..))
-import Mondo.App.Settings (Settings (..))
+import Mondo.App.Settings (Limits (..), Settings (..))
 import Mondo.Authorization (Permission (..))
 import Mondo.Instrument.Authoring
 import Mondo.Instrument.AuthoringApi
@@ -22,6 +22,7 @@ import Mondo.Instrument.Definition qualified as Domain
 import Mondo.Instrument.Identity (InstrumentId, identityPolicyText, instrumentIdText, parseIdentityPolicy, parseInstrumentId)
 import Mondo.Instrument.Identity qualified as Domain
 import Mondo.Instrument.Persistence qualified as Store
+import Mondo.Instrument.PublicAccess qualified as PublicAccess
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt
@@ -46,7 +47,9 @@ refusedAuthoring code =
       changePolicy = \_ _ -> pure (resultFor code),
       openInstrument = \_ _ -> pure (resultFor code),
       changeDeadline = \_ _ -> pure (resultFor code),
-      closeInstrument = \_ -> pure (resultFor code)
+      closeInstrument = \_ -> pure (resultFor code),
+      setPublicAccess = \_ _ -> pure (resultFor code),
+      getPublicAccess = pure (resultFor code)
     }
 
 authoringHandlers :: AppConfig -> ReceiptKeyring -> NominalDiffTime -> Caller -> Text -> AuthoringApi (AsServerT Handler)
@@ -123,7 +126,30 @@ authoringHandlers config keys window caller rawInstrument =
                 (ChangeDefaultDeadline (InstrumentDeadline request.deadline))
                 (renderAuthority instrument),
           closeInstrument = \key ->
-            liftIO $ mutate instrument Ask "close-instrument" key [] EndInstrument (renderAuthority instrument)
+            liftIO $ mutate instrument Ask "close-instrument" key [] EndInstrument (renderAuthority instrument),
+          setPublicAccess = \key request ->
+            liftIO $
+              accessFailure <$> case parseRequestKey key of
+                Nothing -> pure (resultFor InvalidRequest)
+                Just _ ->
+                  withAuthority instrument Publish $ \_ ->
+                    case PublicAccess.validatePublicAccess config.settings.limits (accessInput request) of
+                      Left problems ->
+                        pure (resultWithProblems PublicAccessInvalid (Just [ProblemItem Nothing problem.code | problem <- NonEmpty.toList problems]))
+                      Right valid ->
+                        mutateWith
+                          instrument
+                          Publish
+                          "set-public-access"
+                          key
+                          -- The fingerprint covers what was sent, before defaults are resolved.
+                          [jsonText request]
+                          (ConfigurePublicAccess valid)
+                          (\_ -> pure (resultFor DependencyUnavailable))
+                          (renderAcceptedAccess instrument),
+          getPublicAccess = liftIO $
+            withAuthority instrument Draft $ \authority ->
+              pure (Success (accessResponse (maybe (PublicAccess.defaultPublicAccess (fromIntegral config.settings.limits.publicDailyCap)) id authority.publicAccess)))
         }
 
     withAuthority :: InstrumentId -> Permission -> (Store.InstrumentAuthority -> IO (Result response)) -> IO (Result response)
@@ -132,6 +158,19 @@ authoringHandlers config keys window caller rawInstrument =
 
     mutate :: InstrumentId -> Permission -> Text -> Text -> [Text] -> AuthoringRequest -> (AcceptedResource -> IO (Result response)) -> IO (Result response)
     mutate instrument permission operation rawKey values request render =
+      mutateWith instrument permission operation rawKey values request render (\receipt -> maybe (pure (resultFor DependencyUnavailable)) render (parseResource receipt.resourceId))
+
+    mutateWith ::
+      InstrumentId ->
+      Permission ->
+      Text ->
+      Text ->
+      [Text] ->
+      AuthoringRequest ->
+      (AcceptedResource -> IO (Result response)) ->
+      (ReceiptResult -> IO (Result response)) ->
+      IO (Result response)
+    mutateWith instrument permission operation rawKey values request render renderReceipt =
       case parseRequestKey rawKey of
         Nothing -> pure (resultFor InvalidRequest)
         Just key ->
@@ -141,9 +180,7 @@ authoringHandlers config keys window caller rawInstrument =
                   result <- claimReceipt keys window input cmd (resourceText resource)
                   pure (case result of Claimed -> Right (); ExistingReceipt -> Left MatchingKeyClaimed)
                 recover receipt
-                  | Just _ <- receipt.position,
-                    Just resource <- parseResource receipt.resourceId =
-                      render resource
+                  | Just _ <- receipt.position = renderReceipt receipt
                   | otherwise = pure (resultFor DependencyUnavailable)
             withReceipt config keys input resultFor (runAuthoring config caller instrument request claim) (either (pure . failureResult) render) recover
 
@@ -179,6 +216,15 @@ authoringHandlers config keys window caller rawInstrument =
         pure $
           Success (AuthorityResponse row.state row.currentRevision (identityPolicyText row.identityPolicy) row.voluntary row.minimumGroupSize row.retentionDays row.deadline)
     renderAuthority _ _ = pure (resultFor DependencyUnavailable)
+
+    renderAcceptedAccess instrument receipt =
+      either failureResult (Success . accessResponse) <$> loadAcceptedPublicAccess config instrument receipt.commandId
+
+    -- An agent acting for the owner is told that a person is required, not
+    -- that publishing is.
+    accessFailure = \case
+      Refused problem | problem.code == "publish_requires_person" -> resultFor PublicAccessRequiresPerson
+      other -> other
 
     renderRow :: Tx.Transaction (Maybe row) -> (row -> response) -> IO (Result response)
     renderRow query shape = do
@@ -221,8 +267,23 @@ draftFingerprint input parsed =
 jsonText :: (ToJSON a) => a -> Text
 jsonText = Text.decodeUtf8 . Lazy.toStrict . encode
 
+accessInput :: PublicAccessRequest -> PublicAccess.PublicAccessInput
+accessInput request =
+  PublicAccess.PublicAccessInput request.enabled request.allowedOrigins request.plainPost request.proofOfWork request.dailyCap request.successUrl
+
+accessResponse :: PublicAccess.PublicAccess -> PublicAccessResponse
+accessResponse access =
+  PublicAccessResponse
+    access.enabled
+    (map PublicAccess.originText access.allowedOrigins)
+    access.plainPost
+    access.proofOfWork
+    access.dailyCap
+    access.successUrl
+
 resourceText :: AcceptedResource -> Text
 resourceText = \case
+  AcceptedPublicAccess -> "public-access"
   AcceptedInstrument -> "instrument"
   AcceptedDraft sequenceNumber -> "draft:" <> renderNumber sequenceNumber
   AcceptedRevision number -> "revision:" <> renderNumber number
@@ -233,6 +294,7 @@ resourceText = \case
 parseResource :: Text -> Maybe AcceptedResource
 parseResource value = case Text.splitOn ":" value of
   ["instrument"] -> Just AcceptedInstrument
+  ["public-access"] -> Just AcceptedPublicAccess
   ["draft", sequenceNumber] -> AcceptedDraft <$> readMaybe (Text.unpack sequenceNumber)
   ["revision", number] -> AcceptedRevision <$> readMaybe (Text.unpack number)
   _ -> Nothing
@@ -263,6 +325,7 @@ failureResult = \case
     Domain.NoPublishedRevision -> NoPublishedRevision
     Domain.RetentionPeriodRequired -> RetentionPeriodRequired
     Domain.InvalidSettings -> InvalidRequest
+    Domain.PublicAccessRequiresPerson -> PublicAccessRequiresPerson
 
 problemItem :: Domain.DefinitionProblem -> ProblemItem
 problemItem problem = ProblemItem (Domain.questionIdText <$> problem.questionId) problem.code

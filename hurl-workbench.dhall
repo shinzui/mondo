@@ -17,6 +17,7 @@ in Schema.Workspace::{
     , Schema.Fragment::{ name = "responses", path = "tests/api/responses.hurl" }
     , Schema.Fragment::{ name = "results", path = "tests/api/results.hurl" }
     , Schema.Fragment::{ name = "removal", path = "tests/api/removal.hurl" }
+    , Schema.Fragment::{ name = "public-access", path = "tests/api/public-access.hurl" }
     ]
   , workflows =
     [ Schema.Workflow::{ name = "health", fragments = [ "health" ], parameters = [ "base_url" ] }
@@ -26,6 +27,7 @@ in Schema.Workspace::{
     , Schema.Workflow::{ name = "responses", fragments = [ "responses" ], parameters = [ "base_url", "owner_token", "other_token" ] }
     , Schema.Workflow::{ name = "results", fragments = [ "results" ], parameters = [ "base_url", "owner_token", "other_token", "agent_token" ] }
     , Schema.Workflow::{ name = "removal", fragments = [ "removal" ], parameters = [ "base_url", "owner_token", "agent_token" ] }
+    , Schema.Workflow::{ name = "public-access", fragments = [ "public-access" ], parameters = [ "base_url", "owner_token", "other_token", "agent_token" ] }
     ]
   , recipes =
     [ Schema.Recipe::{ name = "health", workflow = "health", safety = Schema.Safety.ReadOnly }
@@ -35,6 +37,7 @@ in Schema.Workspace::{
     , Schema.Recipe::{ name = "responses", workflow = "responses", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "results", workflow = "results", safety = Schema.Safety.Mutating }
     , Schema.Recipe::{ name = "removal", workflow = "removal", safety = Schema.Safety.Mutating }
+    , Schema.Recipe::{ name = "public-access", workflow = "public-access", safety = Schema.Safety.Mutating }
     ]
   , suites =
     [ Schema.Suite::{ name = "smoke", runs = [ Schema.RunReference.Recipe "health" ], failFast = True }
@@ -44,5 +47,6 @@ in Schema.Workspace::{
     , Schema.Suite::{ name = "responses", runs = [ Schema.RunReference.Recipe "responses" ], failFast = True }
     , Schema.Suite::{ name = "results", runs = [ Schema.RunReference.Recipe "results" ], failFast = True }
     , Schema.Suite::{ name = "removal", runs = [ Schema.RunReference.Recipe "removal" ], failFast = True }
+    , Schema.Suite::{ name = "public-access", runs = [ Schema.RunReference.Recipe "public-access" ], failFast = True }
     ]
 }

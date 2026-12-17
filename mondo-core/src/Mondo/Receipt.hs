@@ -3,6 +3,12 @@
 module Mondo.Receipt
   ( RequestKey,
     parseRequestKey,
+    parseVisitorKey,
+    VisitorKey (..),
+    VisitorKeySource (..),
+    VisitorLookupKey,
+    makeVisitorLookupKey,
+    visitorRequestKey,
     ReceiptKeyring,
     makeReceiptKeyring,
     ReceiptInput (..),
@@ -33,7 +39,7 @@ import Hasql.Encoders qualified as Encode
 import Hasql.Statement (preparable)
 import Hasql.Transaction qualified as Tx
 import Kiroku.Store.Types (GlobalPosition (..))
-import Mondo.Generated.Nominals (CommandId, InvitationId, commandIdText, invitationIdText, parseCommandId)
+import Mondo.Generated.Nominals (CommandId, InstrumentId, InvitationId, commandIdText, instrumentIdText, invitationIdText, parseCommandId)
 import Mondo.Subject (Caller (..), callerOwner, subjectKindText, subjectRefText)
 import "ram" Data.ByteArray qualified as Bytes
 
@@ -49,6 +55,49 @@ parseRequestKey raw
 requestKeyText :: RequestKey -> Text
 requestKeyText (RequestKey value) = value
 
+-- | A visitor's explicit key. It must be long enough that two visitors do
+-- not choose the same one by accident.
+parseVisitorKey :: Text -> Maybe RequestKey
+parseVisitorKey raw = case parseRequestKey raw of
+  Just key | Text.length raw >= 16 -> Just key
+  _ -> Nothing
+
+data VisitorKeySource = TokenNonce | ExplicitKey | DerivedKey
+  deriving stock (Eq, Show)
+
+-- | Where a visitor's key came from and its material. The material is never
+-- stored: only a keyed digest of it is.
+data VisitorKey = VisitorKey !VisitorKeySource !Text
+  deriving stock (Eq)
+
+instance Show VisitorKey where
+  show (VisitorKey source _) = "VisitorKey " <> show source <> " <redacted>"
+
+-- | The secret every process that accepts visitor writes shares, so that a
+-- retry finds the same receipt whichever process receives it.
+newtype VisitorLookupKey = VisitorLookupKey ByteString
+
+makeVisitorLookupKey :: Text -> Maybe VisitorLookupKey
+makeVisitorLookupKey secret
+  | ByteString.length bytes >= 32 = Just (VisitorLookupKey bytes)
+  | otherwise = Nothing
+  where
+    bytes = Text.encodeUtf8 secret
+
+-- | HMAC-SHA256 over the length-framed instrument, key source and material.
+visitorRequestKey :: VisitorLookupKey -> InstrumentId -> VisitorKey -> RequestKey
+visitorRequestKey (VisitorLookupKey secret) instrument (VisitorKey source material) =
+  RequestKey (Text.pack (show (hmacGetDigest (hmac secret encoded :: HMAC SHA256))))
+  where
+    encoded = ByteString.concat (map framed [instrumentIdText instrument, sourceText, material])
+    sourceText = case source of
+      TokenNonce -> "token"
+      ExplicitKey -> "explicit"
+      DerivedKey -> "derived"
+    framed value =
+      let bytes = Text.encodeUtf8 value
+       in Text.encodeUtf8 (Text.pack (show (ByteString.length bytes)) <> ":") <> bytes
+
 data ReceiptKey = ReceiptKey !Text !ByteString
 
 data ReceiptKeyring = ReceiptKeyring !ReceiptKey ![ReceiptKey]
@@ -60,7 +109,9 @@ makeReceiptKeyring active previous = ReceiptKeyring (key active) (map key previo
       let bytes = Text.encodeUtf8 secret
        in ReceiptKey (Text.pack (show (hash bytes :: Digest SHA256))) bytes
 
-data ReceiptActor = BearerActor !Caller | LinkActor !InvitationId | ErasureActor !Caller
+-- | A visitor has no identity, so a visitor's receipt is scoped to the
+-- instrument it was submitted to.
+data ReceiptActor = BearerActor !Caller | LinkActor !InvitationId | ErasureActor !Caller | VisitorActor !InstrumentId
 
 data ReceiptInput = ReceiptInput
   { actor :: !ReceiptActor,
@@ -87,7 +138,7 @@ data ReceiptLookup
 data ClaimResult = Claimed | ExistingReceipt
   deriving stock (Eq, Show)
 
-data StoredReceipt = StoredReceipt !Bool !Text !ByteString !ReceiptResult
+data StoredReceipt = StoredReceipt !Bool !(Maybe Text) !(Maybe ByteString) !(Maybe ReceiptResult)
 
 -- Length-prefix each canonical business field, including the delegated owner.
 -- The keyring signs no IDs or timestamps minted by the server for the attempt.
@@ -101,7 +152,8 @@ fingerprint (ReceiptKey _ secret) input =
         case input.actor of
           BearerActor caller -> subjectRefText (callerOwner caller)
           ErasureActor caller -> subjectRefText caller.subject
-          LinkActor invitation -> invitationIdText invitation,
+          LinkActor invitation -> invitationIdText invitation
+          VisitorActor instrument -> instrumentIdText instrument,
         maybe "no-target" (const "target") input.target,
         maybe "" id input.target
       ]
@@ -127,18 +179,23 @@ queryReceipt lockingClause (ReceiptKeyring current previous) input = do
         ( Decode.rowMaybe $
             StoredReceipt
               <$> Decode.column (Decode.nonNullable Decode.bool)
-              <*> Decode.column (Decode.nonNullable Decode.text)
-              <*> Decode.column (Decode.nonNullable Decode.bytea)
-              <*> ( ReceiptResult
-                      <$> Decode.column (Decode.nonNullable Decode.text)
-                      <*> Decode.column (Decode.nonNullable (Decode.refine parseCommandId Decode.text))
+              <*> Decode.column (Decode.nullable Decode.text)
+              <*> Decode.column (Decode.nullable Decode.bytea)
+              <*> ( (\resource command position -> ReceiptResult <$> resource <*> command <*> pure position)
+                      <$> Decode.column (Decode.nullable Decode.text)
+                      <*> Decode.column (Decode.nullable (Decode.refine parseCommandId Decode.text))
                       <*> Decode.column (Decode.nullable (GlobalPosition <$> Decode.int8))
                   )
         )
+  -- A suppressed row may be a spent visitor key with no result left in it,
+  -- so suppression is checked before anything else is read.
   pure $ case found of
     Nothing -> MissingReceipt
     Just (StoredReceipt True _ _ _) -> MismatchedReceipt
-    Just (StoredReceipt False keyId recorded result) ->
+    Just (StoredReceipt False (Just keyId) (Just recorded) (Just result)) -> matching keyId recorded result
+    Just (StoredReceipt False _ _ _) -> ReceiptKeyUnavailable
+  where
+    matching keyId recorded result =
       case find (\(ReceiptKey identifier _) -> identifier == keyId) (current : previous) of
         Just key
           | Bytes.constEq recorded (fingerprint key input) -> MatchingReceipt result
@@ -195,6 +252,7 @@ receiptScope =
       BearerActor caller -> (subjectKindText caller.kind, subjectRefText caller.subject)
       LinkActor invitation -> ("link", invitationIdText invitation)
       ErasureActor _ -> ("operator", "erasure")
+      VisitorActor instrument -> ("visitor", instrumentIdText instrument)
 
 textParam :: Encode.Params Text
 textParam = Encode.param (Encode.nonNullable Encode.text)

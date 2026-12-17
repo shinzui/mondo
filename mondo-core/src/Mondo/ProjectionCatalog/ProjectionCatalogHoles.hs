@@ -102,6 +102,7 @@ applyInstrumentWriterReplay event _ = case validateStoredInstrumentEvent event o
   Right DraftReplaced {} -> pure ()
   Right InstrumentSettingsChanged {} -> pure ()
   Right InstrumentDeadlineSet {} -> pure ()
+  Right PublicAccessSet {} -> pure ()
   where
     updateState instrument state =
       Tx.statement (instrument, state) $

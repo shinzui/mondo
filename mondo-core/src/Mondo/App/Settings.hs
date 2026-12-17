@@ -33,7 +33,9 @@ data Limits = Limits
     options :: !Int,
     textAnswerCharacters :: !Int,
     audience :: !Int,
-    requestBytes :: !Int
+    requestBytes :: !Int,
+    publicDailyCap :: !Int,
+    publicDailyCapMaximum :: !Int
   }
   deriving stock (Eq, Show)
 
@@ -79,6 +81,8 @@ settingsConfig =
             <*> defaultSetting "limits.text-characters" "Characters in one text answer" boundedIntegralDecoder 10000
             <*> defaultSetting "limits.audience" "Subjects in an issuance request" boundedIntegralDecoder 1000
             <*> defaultSetting "limits.request-bytes" "Bytes in an HTTP request body" boundedIntegralDecoder 1048576
+            <*> defaultSetting "limits.public-daily-cap" "Default visitor responses one instrument accepts in a UTC day" boundedIntegralDecoder 1000
+            <*> defaultSetting "limits.public-daily-cap-maximum" "Largest daily visitor cap an owner may set" boundedIntegralDecoder 100000
         )
 
 settingsValidators :: (a -> Settings) -> [Validator a]
@@ -114,6 +118,11 @@ settingsValidators project =
       "Use a webhook timeout between 1 and 30000 milliseconds."
       (\input -> let millis = (project input).webhookWaitMillis in millis > 0 && millis <= 30000),
     check
+      (InvariantRule "public-daily-cap")
+      (map keyOf ["limits.public-daily-cap", "limits.public-daily-cap-maximum"])
+      "The default daily visitor cap must not exceed its maximum."
+      (\input -> let limits = (project input).limits in limits.publicDailyCap <= limits.publicDailyCapMaximum),
+    check
       (InvariantRule "positive-limits")
       (map keyOf positiveKeys)
       "The pool size, wait, retry window and limits must be positive."
@@ -129,7 +138,9 @@ settingsValidators project =
                   limits.options,
                   limits.textAnswerCharacters,
                   limits.audience,
-                  limits.requestBytes
+                  limits.requestBytes,
+                  limits.publicDailyCap,
+                  limits.publicDailyCapMaximum
                 ]
       )
   ]
@@ -142,7 +153,9 @@ settingsValidators project =
         "limits.options",
         "limits.text-characters",
         "limits.audience",
-        "limits.request-bytes"
+        "limits.request-bytes",
+        "limits.public-daily-cap",
+        "limits.public-daily-cap-maximum"
       ]
 
 secret :: Text -> Text -> Config SecretText
@@ -174,7 +187,9 @@ environmentKeys =
     ("MONDO_LIMIT_OPTIONS", "limits.options"),
     ("MONDO_LIMIT_TEXT_CHARACTERS", "limits.text-characters"),
     ("MONDO_LIMIT_AUDIENCE", "limits.audience"),
-    ("MONDO_LIMIT_REQUEST_BYTES", "limits.request-bytes")
+    ("MONDO_LIMIT_REQUEST_BYTES", "limits.request-bytes"),
+    ("MONDO_LIMIT_PUBLIC_DAILY_CAP", "limits.public-daily-cap"),
+    ("MONDO_LIMIT_PUBLIC_DAILY_CAP_MAXIMUM", "limits.public-daily-cap-maximum")
   ]
 
 loadSettings :: String -> Config a -> [Validator a] -> [(Text, Text)] -> IO (Maybe a)

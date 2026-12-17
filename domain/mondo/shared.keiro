@@ -26,6 +26,13 @@ mapped opaque Definition {
   fixtures = "Mondo.Instrument.DefinitionFixtures.definitionFixtures"
 }
 
+mapped opaque PublicAccess {
+  haskell package=mondo-core module=Mondo.Instrument.PublicAccess type=PublicAccess
+  codec = "mondo.public-access.json"
+  version = "1"
+  fixtures = "Mondo.Instrument.PublicAccess.publicAccessFixtures"
+}
+
 mapped structural value InstrumentDeadline {
   haskell package=mondo-core module=Mondo.Instrument.Schedule type=InstrumentDeadline
   binding = "Mondo.Bindings.deadlineBinding"

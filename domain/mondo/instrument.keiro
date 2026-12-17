@@ -24,6 +24,7 @@ enum InstrumentRejection {
   IdentityPolicyFixed=identity-policy-fixed
   InvalidSettings=invalid-settings
   InstrumentNotOpen=instrument-not-open
+  PublicAccessRequiresPerson=public-access-requires-person
 }
 
 enum InstrumentNoOp { InstrumentUnchanged=instrument-unchanged }
@@ -77,6 +78,12 @@ aggregate Instrument
     commandId:CommandId changedAt:Time
   }
   event InstrumentDeadlineSet = fields(SetDeadline)
+
+  command SetPublicAccess {
+    instrumentId:InstrumentId actor:SubjectRef actorKind:SubjectKind access:PublicAccess
+    commandId:CommandId changedAt:Time
+  }
+  event PublicAccessSet = fields(SetPublicAccess)
 
   command CloseInstrument {
     instrumentId:InstrumentId actor:SubjectRef
@@ -295,6 +302,36 @@ aggregate Instrument
 
   Open -- OpenInstrument -->
     outcome no-op InstrumentNoOp.InstrumentUnchanged
+    goto Open
+
+  Missing -- SetPublicAccess -->
+    outcome rejected InstrumentRejection.InstrumentNotFound
+    goto Missing
+
+  ClosedState -- SetPublicAccess -->
+    outcome rejected InstrumentRejection.InstrumentAlreadyClosed
+    goto ClosedState
+
+  Draft -- SetPublicAccess -->
+    guard cmd.actorKind != SubjectKind.Person
+    outcome rejected InstrumentRejection.PublicAccessRequiresPerson
+    goto Draft
+
+  Draft -- SetPublicAccess -->
+    guard cmd.actorKind == SubjectKind.Person
+    outcome accepted
+    emit PublicAccessSet
+    goto Draft
+
+  Open -- SetPublicAccess -->
+    guard cmd.actorKind != SubjectKind.Person
+    outcome rejected InstrumentRejection.PublicAccessRequiresPerson
+    goto Open
+
+  Open -- SetPublicAccess -->
+    guard cmd.actorKind == SubjectKind.Person
+    outcome accepted
+    emit PublicAccessSet
     goto Open
 
   Draft -- CloseInstrument -->

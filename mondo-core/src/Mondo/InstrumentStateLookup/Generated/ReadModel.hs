@@ -18,8 +18,8 @@ instrumentStateLookupReadModelBlueprint =
     { name = "mondo-instrument-state-lookup"
     , tableName = "instrument_state"
     , schema = "mondo"
-    , version = 2
-    , shapeHash = "fnv1a:050cc2fe6d189e4b"
+    , version = 3
+    , shapeHash = "fnv1a:7487f527d9524198"
     , cursorAuthority = NoQueryCursor
     , query = instrumentStateLookupQuery
     }

@@ -81,6 +81,7 @@ instrumentSilentDecision (SilentCommandContext _ registers command (EdgeRef edge
         6 -> SilentRejected (K.evalTerm (K.lit InstrumentNotFound) registers command)
         7 -> SilentRejected (K.evalTerm (K.lit InstrumentNotFound) registers command)
         8 -> SilentRejected (K.evalTerm (K.lit InstrumentNotFound) registers command)
+        9 -> SilentRejected (K.evalTerm (K.lit InstrumentNotFound) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
     InstrumentDraft ->
       case edgeIndex of
@@ -94,7 +95,8 @@ instrumentSilentDecision (SilentCommandContext _ registers command (EdgeRef edge
         12 -> SilentRejected (K.evalTerm (K.lit IdentityPolicyNotSupported) registers command)
         13 -> SilentRejected (K.evalTerm (K.lit NoPublishedRevision) registers command)
         14 -> SilentRejected (K.evalTerm (K.lit RetentionPeriodRequired) registers command)
-        16 -> SilentRejected (K.evalTerm (K.lit InstrumentNotOpen) registers command)
+        16 -> SilentRejected (K.evalTerm (K.lit PublicAccessRequiresPerson) registers command)
+        18 -> SilentRejected (K.evalTerm (K.lit InstrumentNotOpen) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
     InstrumentOpen ->
       case edgeIndex of
@@ -106,6 +108,7 @@ instrumentSilentDecision (SilentCommandContext _ registers command (EdgeRef edge
         8 -> SilentRejected (K.evalTerm (K.lit SettingsFixed) registers command)
         9 -> SilentRejected (K.evalTerm (K.lit IdentityPolicyFixed) registers command)
         10 -> SilentNoOp (K.evalTerm (K.lit InstrumentUnchanged) registers command)
+        11 -> SilentRejected (K.evalTerm (K.lit PublicAccessRequiresPerson) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
     InstrumentClosedState ->
       case edgeIndex of
@@ -117,6 +120,7 @@ instrumentSilentDecision (SilentCommandContext _ registers command (EdgeRef edge
         5 -> SilentRejected (K.evalTerm (K.lit InstrumentAlreadyClosed) registers command)
         6 -> SilentRejected (K.evalTerm (K.lit InstrumentAlreadyClosed) registers command)
         7 -> SilentNoOp (K.evalTerm (K.lit InstrumentUnchanged) registers command)
+        8 -> SilentRejected (K.evalTerm (K.lit InstrumentAlreadyClosed) registers command)
         _ -> outcomeInvariant edgeSource edgeIndex
  where
   outcomeInvariant source index =

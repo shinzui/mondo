@@ -4,10 +4,12 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
+import Keiro.Codec.Structural (FixtureCases (..))
 import Mondo.Generated.Nominals
 import Mondo.Instrument.DefinitionFixtures (representativeDefinition)
 import Mondo.Instrument.Generated.BehaviorContract
 import Mondo.Instrument.Generated.Domain
+import Mondo.Instrument.PublicAccess (PublicAccess, publicAccessFixtures)
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (InstrumentTitle, parseInstrumentTitle)
 import Mondo.Subject (SubjectRef, parseSubjectRef)
@@ -64,7 +66,14 @@ behaviorWitnesses =
     live "behavior-v1-53623593540702e2" closedHistory (identity Attributed) (RejectedWith InstrumentAlreadyClosed),
     live "behavior-v1-b211f11b994008cd" closedHistory open (RejectedWith InstrumentAlreadyClosed),
     live "behavior-v1-a4958248faf09b88" closedHistory deadline (RejectedWith InstrumentAlreadyClosed),
-    live "behavior-v1-ffb6211bf45f6fa2" closedHistory close (NoOpWith InstrumentUnchanged)
+    live "behavior-v1-ffb6211bf45f6fa2" closedHistory close (NoOpWith InstrumentUnchanged),
+    -- Public access
+    live "behavior-v1-2d5772ebc95ac978" [] (setAccess Person) (RejectedWith InstrumentNotFound),
+    live "behavior-v1-02ec5c3aaf00837e" draftHistory (setAccess Agent) (RejectedWith PublicAccessRequiresPerson),
+    live "behavior-v1-66c0b8d662329bac" draftHistory (setAccess Person) (emits accessSet),
+    live "behavior-v1-3c262c6fb234691a" openHistory (setAccess Agent) (RejectedWith PublicAccessRequiresPerson),
+    live "behavior-v1-89b9b138ba99f7a2" openHistory (setAccess Person) (emits accessSet),
+    live "behavior-v1-d207f01b7264caf9" closedHistory (setAccess Person) (RejectedWith InstrumentAlreadyClosed)
   ]
 
 live :: Text -> [InstrumentEvent] -> InstrumentCommand -> LiveExpectation -> BehaviorWitness
@@ -121,6 +130,15 @@ opened, deadlineSet, closed :: InstrumentEvent
 opened = InstrumentOpened (InstrumentOpenedData instrumentId owner sampleDeadline commandId createdAt)
 deadlineSet = InstrumentDeadlineSet (InstrumentDeadlineSetData instrumentId sampleDeadline commandId createdAt)
 closed = InstrumentClosed (InstrumentClosedData instrumentId owner commandId createdAt)
+
+setAccess :: SubjectKind -> InstrumentCommand
+setAccess kind = SetPublicAccess (SetPublicAccessData instrumentId owner kind sampleAccess commandId createdAt)
+
+accessSet :: InstrumentEvent
+accessSet = PublicAccessSet (PublicAccessSetData instrumentId owner Person sampleAccess commandId createdAt)
+
+sampleAccess :: PublicAccess
+sampleAccess = case publicAccessFixtures of FixtureCases (_ :| (example : _)) -> snd example; FixtureCases ((_, value) :| []) -> value
 
 create :: IdentityPolicy -> InstrumentCommand
 create policy =

@@ -66,6 +66,7 @@ routeFor request = case pathInfo request of
   ["instruments", _, "open"] -> Just (method, "/instruments/{instrumentId}/open")
   ["instruments", _, "deadline"] -> Just (method, "/instruments/{instrumentId}/deadline")
   ["instruments", _, "close"] -> Just (method, "/instruments/{instrumentId}/close")
+  ["instruments", _, "public-access"] -> Just (method, "/instruments/{instrumentId}/public-access")
   ["instruments", _, "invitations"] -> Just (method, "/instruments/{instrumentId}/invitations")
   ["instruments", _, "link-invitations"] -> Just (method, "/instruments/{instrumentId}/link-invitations")
   ["instruments", _, "progress"] -> Just (method, "/instruments/{instrumentId}/progress")

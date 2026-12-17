@@ -68,9 +68,11 @@ a visitor through the core function, and reads the count back over HTTP.
       `mondo-core-domain`, `mondo-migrations-test`, `mondo-workers-removal` and
       `mondo-server-authoring-replay` pass. The projected rows, timer and absent
       reservation are asserted by `mondo-server-visitor` in M3.)
-- [ ] M2: A person who owns an instrument sets and reads its public access over HTTP. An
+- [x] M2: A person who owns an instrument sets and reads its public access over HTTP. An
       agent is refused. An invalid origin is refused with the problem named. The
-      `public-access` Hurl suite passes.
+      `public-access` Hurl suite passes. (2026-12-16: `scripts/http-conformance` passes all
+      eight suites; `public-access` runs 28 requests. Instrument replay stays
+      `replay-neutral`; `instrument_state_lookup` is version 3.)
 - [ ] M3: `readPublicForm` and `submitVisitorResponse` exist. A submission is validated in
       one step, recorded once under its key, refused when the instrument is not public and
       open, and publishes one fact with no subject and no answer.

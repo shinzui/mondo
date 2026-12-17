@@ -20,6 +20,7 @@ import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..), picosecondsToDiffTime)
 import Mondo.Bindings qualified as Bindings
 import Mondo.Instrument.DefinitionFixtures qualified as DefinitionFixtures
+import Mondo.Instrument.PublicAccess qualified as PublicAccess
 
 -- | (label, passed). A driver runs these and exits non-zero on any False,
 -- naming the failing assertion. Filling a hole wrongly turns a specific
@@ -35,6 +36,7 @@ harnessAssertions =
   , ("golden round-trip: InstrumentIdentityPolicyChanged", roundTrips sampleEventInstrumentIdentityPolicyChanged)
   , ("golden round-trip: InstrumentOpened", roundTrips sampleEventInstrumentOpened)
   , ("golden round-trip: InstrumentDeadlineSet", roundTrips sampleEventInstrumentDeadlineSet)
+  , ("golden round-trip: PublicAccessSet", roundTrips sampleEventPublicAccessSet)
   , ("golden round-trip: InstrumentClosed", roundTrips sampleEventInstrumentClosed)
   , ("accepts CreateInstrument from InstrumentMissing", acceptCreateInstrument)
   , ("accepts ReplaceDraft from InstrumentMissing", acceptReplaceDraft)
@@ -44,6 +46,7 @@ harnessAssertions =
   , ("accepts OpenInstrument from InstrumentMissing", acceptOpenInstrument)
   , ("accepts SetDeadline from InstrumentMissing", acceptSetDeadline)
   , ("accepts CloseInstrument from InstrumentMissing", acceptCloseInstrument)
+  , ("accepts SetPublicAccess from InstrumentMissing", acceptSetPublicAccess)
   ]
   ++ mappedConformanceAssertions
   ++ nominalConformanceAssertions
@@ -87,6 +90,9 @@ sampleEventInstrumentOpened = InstrumentOpened (InstrumentOpenedData sampleInstr
 
 sampleEventInstrumentDeadlineSet :: InstrumentEvent
 sampleEventInstrumentDeadlineSet = InstrumentDeadlineSet (InstrumentDeadlineSetData sampleInstrumentId (snd (NonEmpty.head (fixtureCases Bindings.deadlineFixtures))) sampleCommandId sampleTime)
+
+sampleEventPublicAccessSet :: InstrumentEvent
+sampleEventPublicAccessSet = PublicAccessSet (PublicAccessSetData sampleInstrumentId (nominalFixtureDomain (NonEmpty.head (nominalFixtureCases Bindings.subjectRefFixtures))) Person (snd (NonEmpty.head (fixtureCases PublicAccess.publicAccessFixtures))) sampleCommandId sampleTime)
 
 sampleEventInstrumentClosed :: InstrumentEvent
 sampleEventInstrumentClosed = InstrumentClosed (InstrumentClosedData sampleInstrumentId (nominalFixtureDomain (NonEmpty.head (nominalFixtureCases Bindings.subjectRefFixtures))) sampleCommandId sampleTime)
@@ -147,6 +153,12 @@ acceptCloseInstrument =
     Just (v, _, _) -> v == InstrumentMissing
     Nothing -> False
 
+acceptSetPublicAccess :: Bool
+acceptSetPublicAccess =
+  case step instrumentTransducer (InstrumentMissing, initialInstrumentRegs) (SetPublicAccess (SetPublicAccessData sampleInstrumentId (nominalFixtureDomain (NonEmpty.head (nominalFixtureCases Bindings.subjectRefFixtures))) Person (snd (NonEmpty.head (fixtureCases PublicAccess.publicAccessFixtures))) sampleCommandId sampleTime)) of
+    Just (v, _, _) -> v == InstrumentMissing
+    Nothing -> False
+
 -- forward/replay equality (plan 147): cross the persisted codec boundary,
 -- replay the emitted chain, and compare the final vertex and every register.
 forwardReplayCreateInstrument :: [(String, Bool)]
@@ -176,6 +188,7 @@ mappedConformanceAssertions =
     , revisionPublishedDefinitionAssertions
     , instrumentOpenedDeadlineAssertions
     , instrumentDeadlineSetDeadlineAssertions
+    , publicAccessSetAccessAssertions
     , structuralWirePolicyAssertions
     ]
 
@@ -201,6 +214,12 @@ instrumentDeadlineSetDeadlineAssertions :: [(String, Bool)]
 instrumentDeadlineSetDeadlineAssertions =
   [ ("mapped codec round-trip: InstrumentDeadlineSet/deadline/" <> T.unpack label, roundTrips (InstrumentDeadlineSet (InstrumentDeadlineSetData sampleInstrumentId mappedValue sampleCommandId sampleTime)))
   | (label, mappedValue) <- NonEmpty.toList (fixtureCases Bindings.deadlineFixtures)
+  ]
+
+publicAccessSetAccessAssertions :: [(String, Bool)]
+publicAccessSetAccessAssertions =
+  [ ("mapped codec round-trip: PublicAccessSet/access/" <> T.unpack label, roundTrips (PublicAccessSet (PublicAccessSetData sampleInstrumentId (nominalFixtureDomain (NonEmpty.head (nominalFixtureCases Bindings.subjectRefFixtures))) Person mappedValue sampleCommandId sampleTime)))
+  | (label, mappedValue) <- NonEmpty.toList (fixtureCases PublicAccess.publicAccessFixtures)
   ]
 
 structuralWirePolicyAssertions :: [(String, Bool)]

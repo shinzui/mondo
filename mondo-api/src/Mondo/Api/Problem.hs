@@ -105,6 +105,8 @@ data ProblemCode
   | ResponseIncomplete
   | RunReferenceRequired
   | PublishRequiresPerson
+  | PublicAccessRequiresPerson
+  | PublicAccessInvalid
   | DefinitionInvalid
   | QuestionDomainChanged
   | NoPublishedRevision
@@ -157,6 +159,8 @@ problemFor value =
       ResponseIncomplete -> ("response_incomplete", 422, "Response incomplete", "Answer every required question on the current path.", False)
       RunReferenceRequired -> ("run_reference_required", 422, "Run reference required", "Provide the agent's run reference.", False)
       PublishRequiresPerson -> ("publish_requires_person", 403, "Person required", "A person with authority must publish the draft.", False)
+      PublicAccessRequiresPerson -> ("public_access_requires_person", 403, "Person required", "A person who owns the instrument must change its public access.", False)
+      PublicAccessInvalid -> ("public_access_invalid", 422, "Invalid public access", "Resolve the reported public access problems.", False)
       DefinitionInvalid -> ("definition_invalid", 422, "Invalid definition", "Resolve the reported definition problems.", False)
       QuestionDomainChanged -> ("question_domain_changed", 422, "Question domain changed", "Use a new question identifier for a changed answer domain.", False)
       NoPublishedRevision -> ("no_published_revision", 422, "Revision required", "Publish an instrument revision before opening.", False)
