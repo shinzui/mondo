@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Update**: FRIC-7 promoted to mori://shinzui/pg-migrate/okf/improvement-requests/concepts/IR-1; Mondo works around it by deriving `--name` in `just new-migration` and parsing before resolving its own migrations.
+
+
 * **Update**: FRIC-10 resolved: Status set to resolved.
 
 
@@ -16,7 +19,7 @@
 
 * **Addition**: FRIC-8 records slowdown interface friction with mori://shinzui/mondo: The worker runner silently skips removal without a destructive connection
 
-* **Addition**: FRIC-7 records nuisance tooling friction with mori://shinzui/postgresql-migrate: Creating a migration yields an unnamed file that breaks the migrate CLI
+* **Addition**: FRIC-7 records nuisance tooling friction with mori://shinzui/pg-migrate: Creating a migration yields an unnamed file that breaks the migrate CLI
 
 ## 2026-12-16
 
