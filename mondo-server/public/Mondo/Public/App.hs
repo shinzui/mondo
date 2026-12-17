@@ -1,6 +1,7 @@
 -- | The public WAI application. Its middleware runs, outermost first: the
--- request log, the response headers, the outcome counter, rejection
--- formatting, the body limit, the rate limiter, then the routes.
+-- request log, the response headers, the outcome counter, the fixed pages of
+-- the HTML routes, rejection formatting, the body limit, the rate limiter,
+-- then the routes.
 module Mondo.Public.App (mkPublicApp, mkPublicAppWith, publicRoute) where
 
 import Data.Text (Text)
@@ -12,6 +13,7 @@ import Mondo.Public.Config (PublicSettings (..))
 import Mondo.Public.Counters (Counters, countRequests, newOutcomeKey)
 import Mondo.Public.Handler (PublicRuntime (..), publicServer)
 import Mondo.Public.Headers (newGrantKey, publicHeaders)
+import Mondo.Public.Pages (formPages)
 import Mondo.Public.RateLimit (Limiter, monotonicSeconds, newLimiter, rateLimit)
 import Mondo.Receipt (makeReceiptKeyring)
 import Network.Wai (Application, Request, pathInfo)
@@ -43,6 +45,7 @@ mkPublicAppWith limiter counters config settings liveCheck readyCheck = do
     ( observeRequests IgnoreCallerTrace publicRoute config.tracer
         . publicHeaders grants
         . countRequests counters outcomes
+        . formPages grants
         . formatRejections
         . bodyLimit settings.requestBytes
         . rateLimit settings.trustedProxies limiter
@@ -55,4 +58,5 @@ publicRoute :: Request -> Maybe Text
 publicRoute request = case pathInfo request of
   "health" : _ -> Nothing
   ["f", _] -> Just "/f/{instrumentId}"
+  ["f", _, "form"] -> Just "/f/{instrumentId}/form"
   _ -> Just "<unmatched>"

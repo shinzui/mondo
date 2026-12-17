@@ -108,7 +108,26 @@ publicOpenApi =
     & paths . ix "/f/{instrumentId}" . get . traverse . responses . responses . at 429 ?~ rateLimitedResponse
     & paths . ix "/f/{instrumentId}" . post . traverse . responses . responses . at 429 ?~ rateLimitedResponse
     & paths . ix "/f/{instrumentId}" . options . traverse . responses . responses . at 429 ?~ rateLimitedResponse
+    & paths . ix "/f/{instrumentId}/form" . get . traverse . operationId ?~ "readPublicFormPage"
+    & paths . ix "/f/{instrumentId}/form" . get . traverse . description
+      ?~ "The form as an HTML page to embed in a frame. The response's Content-Security-Policy lets only the allowed origins frame it (with X-Frame-Options: DENY when there are none), and every refusal is a fixed page that names no form. A browser is answered with a page whatever its Accept header says."
+    & paths . ix "/f/{instrumentId}/form" . get . traverse . responses . responses %~ withoutStatuses [400]
+    & paths . ix "/f/{instrumentId}/form" . get . traverse . responses . responses . at 429 ?~ rateLimitedPage
     & nullableProbeTimestamp
+
+-- | The limiter's refusal on an HTML route: the fixed page, with the same
+-- delay.
+rateLimitedPage :: Referenced Response
+rateLimitedPage =
+  Inline
+    ( mempty
+        & description .~ "The fixed page for too many requests from this client, the same whether or not the form exists"
+        & content .~ InsOrd.singleton "text/html;charset=utf-8" (mempty & schema ?~ Ref (Reference "HtmlPage"))
+        & headers
+          .~ InsOrd.singleton
+            "Retry-After"
+            (Inline (mempty & description ?~ "Whole seconds until a retry can succeed" & schema ?~ Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiInteger)))
+    )
 
 -- | The limiter's refusal, given before any lookup and the same for every
 -- instrument.

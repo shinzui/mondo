@@ -67,9 +67,26 @@ come back.
       fail after 32 cases. 500 generated name and value lists survive form encoding.
       Envelope, conversion and escaping cases pass. `blaze-html` 0.9.2.0 resolves under
       the pinned index state.)
-- [ ] M2: `GET /f/{instrumentId}/form` returns an HTML document with the consent text, the
+- [x] M2: `GET /f/{instrumentId}/form` returns an HTML document with the consent text, the
       questions, the token and the decoy field, escaped, under a content security policy
       that lets only the allowed origins frame it.
+      (2026-12-17: `mondo-server-public` asks for the page with `Accept:
+      application/json` and gets `200 text/html;charset=utf-8`. The consent text,
+      attribution and retention come before the first control, and the instrument's
+      title appears nowhere. There are two radios for the yes-or-no question, one
+      control each for the others, one `mondo_token`, `mondo_revision` 1, the
+      off-screen `website` field and one script. The policy is `default-src 'none';
+      base-uri 'none'; style-src 'sha256-…'; script-src 'sha256-…'; form-action 'self';
+      frame-ancestors https://www.example.com`, with `Referrer-Policy: same-origin`
+      and no `X-Frame-Options`. With no allowed origin it ends `frame-ancestors
+      'none'`, with `X-Frame-Options: DENY`. With proof of work on, the button is
+      disabled and the form names `data-work-bits`. A definition whose prompt, option
+      label and consent hold `<script>`, a quote, `</textarea>` and `<img>` yields one
+      `script` element, no `img` and one `</textarea>`. Unknown, malformed, draft,
+      closed and withdrawn forms get byte-identical `404` pages. The 61st read from a
+      drained client gets the same `429` page with `Retry-After` for an existing and
+      an unknown form. The JS SHA-256 matches Bun's for every padding boundary and
+      solves 16 bits in 56 ms under Bun.)
 - [ ] M3: A post of the served form is accepted, or comes back with a message per failing
       question and the entered values kept. Proof of work is computed by the form's script
       when the instrument requires it.
@@ -88,6 +105,28 @@ sharing its URL across origins. Keep the JSON default and reject null origins.
 
 
 ## Decision Log
+
+- Decision: The fixed pages that name no form (unavailable, too many, too large,
+  unreadable, not allowed) carry `default-src 'none'; base-uri 'none'; style-src <hash>;
+  form-action 'none'; frame-ancestors *`, the default `Referrer-Policy: no-referrer`
+  and no script. A form page carries the plan's policy and `same-origin`. A refusal
+  decided before the handler is rewritten into its fixed page by `Mondo.Public.Pages`,
+  which also sets `Accept: text/html` on every `/form` request so servant never
+  answers `406`.
+  Rationale: The limiter and the body limit answer before any form is known, so their
+  pages cannot name the allowed origins. A page with nothing to click carries no
+  clickjacking risk, and a visitor inside the owner's frame then sees why the form did
+  not load instead of a browser error.
+  Date: 2026-12-17
+
+- Decision: The form's script holds its own synchronous SHA-256 and is embedded in
+  every form page, but it acts only when the form names `data-work-bits`. With proof
+  of work on, the submit button is rendered disabled and only the script enables it.
+  Rationale: One promise per `crypto.subtle` digest makes a 65,536-attempt search
+  many times slower. One constant script keeps the policy to one hash. A disabled
+  button stops a visitor without scripts from sending a form that would be dropped
+  silently, and the `noscript` notice says why.
+  Date: 2026-12-17
 
 - Decision: A number range, and a scale with more than eleven points, is a text input
   with `inputmode`, not `type="number"`. A scale of up to eleven points is a row of radio

@@ -137,6 +137,7 @@ countRequests counters (OutcomeKey key) app request reply
   where
     instrumentOf = \case
       ["f", raw] | Right _ <- parseInstrumentId raw -> Just raw
+      ["f", raw, "form"] | Right _ <- parseInstrumentId raw -> Just raw
       _ -> Nothing
     readOutcome status
       | status == 429 = RefusedRate

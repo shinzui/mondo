@@ -10,9 +10,13 @@ import Data.Aeson (FromJSON (..), Value (..), fromJSON, toJSON, withObject, (.:)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Char8 qualified as Char8
-import Data.List (nubBy)
+import Data.List (find, nubBy)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, getCurrentTime)
 import Data.Vault.Lazy (Vault)
 import Data.Vector qualified as Vector
@@ -20,16 +24,18 @@ import Mondo.Api.Problem (Problem (..), ProblemCode (..), ProblemItem (..), Resu
 import Mondo.App.Config (AppConfig)
 import Mondo.Http.Problem (problemError)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
-import Mondo.Instrument.Definition (Definition (..), QuestionId, questionIdText, validatedDefinition)
+import Mondo.Instrument.Definition (Definition (..), Question (..), QuestionId, questionIdText, validatedDefinition)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
-import Mondo.Instrument.PublicAccess (PublicAccess (..), parseOrigin)
+import Mondo.Instrument.PublicAccess (PublicAccess (..), originText, parseOrigin)
 import Mondo.Public.Api
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, decoyFieldName, workAlgorithm)
 import Mondo.Public.Config (PublicSettings (..))
 import Mondo.Public.Counters (Outcome, OutcomeKey, reportOutcome)
 import Mondo.Public.Counters qualified as Outcome
 import Mondo.Public.FormToken (issueToken)
-import Mondo.Public.Headers (CorsGrant (..), GrantKey, grantOrigin)
+import Mondo.Public.Headers (CorsGrant (..), GrantKey, PagePolicy (..), grantOrigin, grantPage)
+import Mondo.Public.Html (FormPage (..), QuestionView (..), contentSecurityPolicy, formPage, messagePolicy, renderPage)
+import Mondo.Public.Pages (fixedPage)
 import Mondo.Receipt (ReceiptKeyring)
 import Mondo.Response.Answer (AnswerProblem (..))
 import Mondo.Response.Identity (CollectionMode (..))
@@ -41,6 +47,7 @@ import Servant (throwError)
 import Servant.Health (ProbeCheck, healthServer)
 import Servant.Server (Handler, ServerError (..))
 import Servant.Server.Generic (AsServerT)
+import Text.Blaze.Html5 (Html)
 
 data PublicRuntime = PublicRuntime
   { config :: !AppConfig,
@@ -63,13 +70,14 @@ formHandlers runtime rawInstrument cells origin =
   PublicFormApi
     { readForm = liftIO readFormDocument,
       submitForm = \key body -> liftIO (submit key body) >>= either throwError pure,
-      preflight = liftIO answerPreflight
+      preflight = liftIO answerPreflight,
+      readPage = liftIO readFormPage
     }
   where
     automation = runtime.settings.automation
 
     readFormDocument =
-      withForm resultFor $ \instrument current -> do
+      withForm (pure . resultFor) $ \instrument current -> do
         allow current False
         now <- getCurrentTime
         token <- issueToken automation.keys instrument current.revision now
@@ -83,7 +91,7 @@ formHandlers runtime rawInstrument cells origin =
       Right (SubmissionBody value)
         | entryCount value > runtime.settings.fields -> answer (resultFor InvalidRequest)
         | otherwise ->
-            withForm (Right . resultFor) $ \instrument current ->
+            withForm (pure . Right . resultFor) $ \instrument current ->
               case originCheck current.access of
                 OriginRefused -> answer (resultFor OriginNotAllowed)
                 _ -> do
@@ -153,7 +161,7 @@ formHandlers runtime rawInstrument cells origin =
         Left VisitorDependencyUnavailable -> answer (resultFor DependencyUnavailable)
 
     answerPreflight =
-      withForm refusal $ \_ current -> do
+      withForm (pure . refusal) $ \_ current -> do
         allow current True
         pure PreflightAnswered
       where
@@ -162,15 +170,29 @@ formHandlers runtime rawInstrument cells origin =
           _ -> PreflightUnavailable (problemFor DependencyUnavailable)
 
     -- A malformed identifier and an unavailable form are the same refusal.
-    withForm :: (ProblemCode -> a) -> (InstrumentId -> PublicForm -> IO a) -> IO a
+    withForm :: (ProblemCode -> IO a) -> (InstrumentId -> PublicForm -> IO a) -> IO a
     withForm refuse found = case parseInstrumentId rawInstrument of
-      Left _ -> pure (refuse FormNotFound)
+      Left _ -> refuse FormNotFound
       Right instrument -> do
         current <- readPublicForm runtime.config instrument
         case current of
-          Left FormUnavailable -> pure (refuse FormNotFound)
-          Left FormDependencyUnavailable -> pure (refuse DependencyUnavailable)
+          Left FormUnavailable -> refuse FormNotFound
+          Left FormDependencyUnavailable -> refuse DependencyUnavailable
           Right value -> found instrument value
+
+    -- The served form. Every refusal is a fixed page that names no form.
+    readFormPage =
+      withForm pageRefusal $ \instrument current -> do
+        now <- getCurrentTime
+        token <- issueToken automation.keys instrument current.revision now
+        grantPage runtime.grants cells (formPolicy current.access)
+        pure (FormPageShown (htmlPage (formPage (servedForm automation instrument current token Nothing Map.empty Map.empty))))
+      where
+        pageRefusal code = do
+          grantPage runtime.grants cells (PagePolicy messagePolicy False False)
+          pure $ case code of
+            FormNotFound -> FormPageMissing (HtmlPage (fixedPage 404))
+            _ -> FormPageUnavailable (HtmlPage (fixedPage 503))
 
     allow current preflight = case originCheck current.access of
       OriginAllowed raw -> grantOrigin runtime.grants cells (CorsGrant raw preflight)
@@ -184,6 +206,53 @@ formHandlers runtime rawInstrument cells origin =
         _ -> OriginRefused
 
 data OriginCheck = NoOrigin | OriginAllowed !Text | OriginRefused
+
+-- | The served form for a token, with the values and problems of the
+-- request being answered, if any.
+servedForm :: AutomationSettings -> InstrumentId -> PublicForm -> Text -> Maybe Text -> Map QuestionId [Text] -> Map QuestionId Text -> FormPage
+servedForm automation instrument current token notice entered problems =
+  FormPage
+    { action = "/f/" <> instrumentIdText instrument <> "/form",
+      consentText = definition.consentText,
+      retentionDays = current.retentionDays,
+      questions =
+        [ QuestionView
+            { question,
+              markRequired = question.required && isNothing question.rule,
+              entered = Map.findWithDefault [] question.questionId entered,
+              problem = Map.lookup question.questionId problems
+            }
+        | question <- definition.questions
+        ],
+      token,
+      revision = current.revision,
+      notice,
+      workBits = if current.access.proofOfWork then Just automation.workBits else Nothing
+    }
+  where
+    definition = validatedDefinition current.definition
+
+-- | A form page may be framed by the allowed origins alone and may post to
+-- itself or to the owner's success page.
+formPolicy :: PublicAccess -> PagePolicy
+formPolicy access =
+  PagePolicy
+    { contentSecurity = contentSecurityPolicy origins (successOrigin access),
+      holdsForm = True,
+      denyFraming = null origins
+    }
+  where
+    origins = map originText access.allowedOrigins
+
+-- | The origin of the owner's success page: it was checked to lie under
+-- one of the allowed origins when the owner set it.
+successOrigin :: PublicAccess -> Maybe Text
+successOrigin access = do
+  url <- access.successUrl
+  find (\origin -> url == origin || (origin <> "/") `Text.isPrefixOf` url) (map originText access.allowedOrigins)
+
+htmlPage :: Html -> HtmlPage
+htmlPage = HtmlPage . renderPage
 
 formDocument :: AutomationSettings -> UTCTime -> Text -> InstrumentId -> PublicForm -> PublicFormDocument
 formDocument automation now token instrument current =

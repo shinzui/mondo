@@ -61,8 +61,16 @@ main =
               form = at "/f/{instrumentId}" (at "paths" public)
               post = at "post" form
               statuses operation = case at "responses" operation of Object fields -> sort (KM.keys fields); _ -> []
-          routes @?= ["/f/{instrumentId}", "/health/live", "/health/ready"]
+          routes @?= ["/f/{instrumentId}", "/f/{instrumentId}/form", "/health/live", "/health/ready"]
           at "securitySchemes" (at "components" public) @?= Null
+          -- The HTML form answers every status with a page.
+          let page = at "/f/{instrumentId}/form" (at "paths" public)
+              pageTypes operation = case at "responses" operation of
+                Object fields -> [sort (case at "content" response of Object types -> KM.keys types; _ -> []) | response <- KM.elems fields]
+                _ -> []
+          statuses (at "get" page) @?= ["200", "404", "429", "503"]
+          assertBool "every page response is HTML" (all (== ["text/html;charset=utf-8"]) (pageTypes (at "get" page)))
+          at "operationId" (at "get" page) @?= String "readPublicFormPage"
           statuses (at "get" form) @?= ["200", "404", "429", "500", "503"]
           statuses (at "options" form) @?= ["204", "404", "429", "503"]
           statuses post @?= ["200", "400", "403", "404", "409", "413", "422", "429", "500", "503"]

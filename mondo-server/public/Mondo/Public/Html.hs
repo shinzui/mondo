@@ -1,3 +1,6 @@
+{-# LANGUAGE PackageImports #-}
+{-# LANGUAGE TemplateHaskell #-}
+
 -- | The HTML of the served form, one function per control. Every value that
 -- comes from a definition or a request is written through Blaze's escaping
 -- text functions; raw markup is used only for the page's own constant style
@@ -7,20 +10,38 @@ module Mondo.Public.Html
     renderQuestion,
     controlName,
     problemId,
+    FormPage (..),
+    formPage,
+    messagePage,
+    problemsPage,
+    renderPage,
+    workScript,
+    pageStyle,
+    contentSecurityPolicy,
+    messagePolicy,
   )
 where
 
-import Control.Monad (forM_, when)
+import Control.Monad (forM_, unless, when)
+import Crypto.Hash (Digest, SHA256, hash)
+import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as Lazy
+import Data.FileEmbed (embedStringFile)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Mondo.Instrument.Definition (AnswerDomain (..), Option (..), Question (..), TextFormat (..), questionIdText)
 import Mondo.Public.Wording qualified as Wording
+import Numeric.Natural (Natural)
+import Text.Blaze.Html.Renderer.Utf8 (renderHtml)
 import Text.Blaze.Html5 (Html, (!))
 import Text.Blaze.Html5 qualified as H
 import Text.Blaze.Html5.Attributes qualified as A
 import Text.Blaze.Internal (Attributable)
+import "ram" Data.ByteArray qualified as Ram
+import "ram" Data.ByteArray.Encoding qualified as Ram
 
 -- | One question as shown: whether to mark it required, the values the
 -- visitor entered in the request being answered, and its problem.
@@ -135,3 +156,135 @@ firstEntered :: QuestionView -> Text
 firstEntered view = case view.entered of
   first : _ -> first
   [] -> ""
+
+-- Pages -------------------------------------------------------------------------
+
+-- | The served form. The values entered in the request being answered are
+-- in each question's view; nothing stored is ever shown.
+data FormPage = FormPage
+  { action :: !Text,
+    consentText :: !Text,
+    retentionDays :: !Natural,
+    questions :: ![QuestionView],
+    token :: !Text,
+    revision :: !Natural,
+    notice :: !(Maybe Text),
+    -- | The proof-of-work difficulty, when the owner requires one.
+    workBits :: !(Maybe Int)
+  }
+
+formPage :: FormPage -> Html
+formPage page = document $ do
+  forM_ page.notice $ \text -> H.p ! A.class_ "notice" ! H.customAttribute "role" "alert" $ H.toHtml text
+  H.div ! A.class_ "consent" $ do
+    H.p ! A.class_ "consent-text" $ H.toHtml page.consentText
+    H.p $ H.toHtml Wording.attribution
+    H.p $ H.toHtml (Wording.retention page.retentionDays)
+  withWork (H.form ! A.method "post" ! A.action (H.toValue page.action) ! H.customAttribute "novalidate" "novalidate") $ do
+    forM_ page.questions renderQuestion
+    H.input ! A.type_ "hidden" ! A.name "mondo_token" ! A.value (H.toValue page.token)
+    H.input ! A.type_ "hidden" ! A.name "mondo_revision" ! A.value (H.toValue (show page.revision))
+    forM_ page.workBits $ \_ -> do
+      H.input ! A.type_ "hidden" ! A.name "mondo_work" ! A.value ""
+      H.p ! A.id "work-status" ! H.customAttribute "aria-live" "polite" $ H.toHtml Wording.workPending
+      H.noscript $ H.p ! A.class_ "notice" $ H.toHtml Wording.workNeedsScript
+    -- The decoy: a text field kept off screen and out of the tab order,
+    -- which a person leaves empty.
+    H.div ! A.class_ "decoy" ! H.customAttribute "aria-hidden" "true" $ do
+      H.label ! A.for "website" $ H.toHtml Wording.decoyLabel
+      H.input ! A.type_ "text" ! A.id "website" ! A.name "website" ! A.tabindex "-1" ! A.autocomplete "off"
+    -- With proof of work required the button stays disabled until the
+    -- script has found the counter.
+    (if isJust page.workBits then (! A.disabled "disabled") else id) (H.button ! A.type_ "submit") $ H.toHtml Wording.submitLabel
+  H.script $ H.preEscapedText workScript
+  where
+    withWork element = case page.workBits of
+      Just bits -> element ! H.dataAttribute "work-bits" (H.toValue bits)
+      Nothing -> element
+
+-- | A page with a heading and fixed sentences.
+messagePage :: Text -> [Text] -> Html
+messagePage title sentences = document $ do
+  H.h1 $ H.toHtml title
+  forM_ sentences (H.p . H.toHtml)
+
+-- | The answer to a static page's post with invalid answers: each failing
+-- question by its prompt with the sentence for its problem, and no value.
+problemsPage :: [(Text, Text)] -> Html
+problemsPage problems = document $ do
+  H.h1 $ H.toHtml Wording.problemsTitle
+  H.p $ H.toHtml Wording.problemsIntro
+  unless (null problems) $
+    H.ul $
+      forM_ problems $ \(prompt, code) ->
+        H.li $ do
+          H.strong $ H.toHtml prompt
+          " "
+          H.toHtml (Wording.problemSentence code)
+  H.p $ H.toHtml Wording.goBack
+
+document :: Html -> Html
+document body = H.docTypeHtml ! A.lang "en" $ do
+  H.head $ do
+    H.meta ! A.charset "utf-8"
+    H.meta ! A.name "viewport" ! A.content "width=device-width, initial-scale=1"
+    H.title $ H.toHtml Wording.pageTitle
+    H.style $ H.preEscapedText pageStyle
+  H.body $ H.main body
+
+renderPage :: Html -> Lazy.ByteString
+renderPage = renderHtml
+
+-- | The form's one script, embedded from @public/assets/work.js@ so that a
+-- test can load the same search function.
+workScript :: Text
+workScript = Text.pack $(embedStringFile "public/assets/work.js")
+
+pageStyle :: Text
+pageStyle =
+  Text.concat
+    [ "body{font:16px/1.5 system-ui,-apple-system,sans-serif;margin:0;padding:1rem;color:#1a1a1a;background:#fff}",
+      "main{max-width:40rem;margin:0 auto}",
+      ".consent-text{white-space:pre-line}",
+      ".question{margin:1.5rem 0}",
+      "fieldset{border:0;margin:0;padding:0}",
+      "legend,label{font-weight:600}",
+      ".choice{margin:.25rem 0}.choice label{font-weight:400}",
+      "input[type=text],input[type=email],input[type=url],input[type=tel],input[type=date],textarea",
+      "{display:block;width:100%;box-sizing:border-box;margin-top:.25rem;padding:.5rem;font:inherit}",
+      ".required{font-weight:400;color:#555}",
+      ".problem{color:#b00020;margin:.25rem 0 0}",
+      ".notice{border-left:4px solid #b00020;padding:.5rem .75rem}",
+      ".decoy{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}",
+      "button{font:inherit;margin-top:1rem;padding:.5rem 1.5rem}"
+    ]
+
+-- | The policy of a page that belongs to one form: only its own style and
+-- script, posts to itself or to the owner's success page, and framing by
+-- the allowed origins alone.
+contentSecurityPolicy :: [Text] -> Maybe Text -> ByteString
+contentSecurityPolicy ancestors successOrigin =
+  Text.encodeUtf8 . Text.intercalate "; " $
+    [ "default-src 'none'",
+      "base-uri 'none'",
+      "style-src " <> styleSource,
+      "script-src " <> scriptSource,
+      Text.unwords ("form-action" : "'self'" : maybe [] pure successOrigin),
+      Text.unwords ("frame-ancestors" : if null ancestors then ["'none'"] else ancestors)
+    ]
+
+-- | The policy of a fixed page that names no form: its style only, no form
+-- and no script. Any page may frame it, since it has nothing to click, and
+-- a visitor inside an owner's frame then sees why the form did not load.
+messagePolicy :: ByteString
+messagePolicy =
+  Text.encodeUtf8 . Text.intercalate "; " $
+    ["default-src 'none'", "base-uri 'none'", "style-src " <> styleSource, "form-action 'none'", "frame-ancestors *"]
+
+styleSource, scriptSource :: Text
+styleSource = hashSource pageStyle
+scriptSource = hashSource workScript
+
+hashSource :: Text -> Text
+hashSource text =
+  "'sha256-" <> Text.decodeUtf8 (Ram.convertToBase Ram.Base64 (Ram.convert (hash (Text.encodeUtf8 text) :: Digest SHA256) :: ByteString)) <> "'"

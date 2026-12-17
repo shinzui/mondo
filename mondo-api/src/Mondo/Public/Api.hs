@@ -14,11 +14,16 @@ module Mondo.Public.Api
     received,
     PreflightResult (..),
     attributionStatement,
+    HTML,
+    HtmlPage (..),
+    FormPageResult (..),
   )
 where
 
+import Control.Lens ((&), (?~))
 import Data.Aeson (FromJSON (..), Options (..), ToJSON (..), Value, defaultOptions, genericToEncoding, genericToJSON)
-import Data.OpenApi (ToSchema (..))
+import Data.ByteString.Lazy qualified as Lazy
+import Data.OpenApi (NamedSchema (..), OpenApiType (..), OpenApiTypeValue (..), ToSchema (..), description, type_)
 import Data.Proxy (Proxy (..))
 import Data.SOP (I (..), NS (..))
 import Data.Text (Text)
@@ -26,9 +31,10 @@ import Data.Time (UTCTime)
 import GHC.Generics (Generic)
 import Mondo.Api.Problem (Problem, ProblemJSON, ProblemResponsesWith, Result)
 import Mondo.Instrument.AuthoringApi (JsonObject)
+import Network.HTTP.Media ((//), (/:))
 import Numeric.Natural (Natural)
 import Servant.API
-import Servant.API.MultiVerb (AsUnion (..), MultiVerb, RespondAs, RespondEmpty)
+import Servant.API.MultiVerb (AsUnion (..), MultiVerb, Respond, RespondAs, RespondEmpty)
 import Servant.Health (HealthApi)
 
 data PublicApi mode = PublicApi
@@ -50,7 +56,8 @@ data PublicFormApi mode = PublicFormApi
         :- Header' '[Optional, Lenient, Description "A key for a submission without a form token, repeated on a retry. Ignored when the body carries a valid token, whose nonce is the key."] "Idempotency-Key" Text
           :> ReqBody' '[Required, Lenient] '[JSON] SubmissionBody
           :> MultiVerb 'POST '[JSON] (ProblemResponsesWith 200 "Submission received" "Form unavailable" Received) (Result Received),
-    preflight :: mode :- MultiVerb 'OPTIONS '[JSON] PreflightResponses PreflightResult
+    preflight :: mode :- MultiVerb 'OPTIONS '[JSON] PreflightResponses PreflightResult,
+    readPage :: mode :- "form" :> MultiVerb 'GET '[HTML] FormPageResponses FormPageResult
   }
   deriving stock (Generic)
 
@@ -156,4 +163,52 @@ instance AsUnion PreflightResponses PreflightResult where
     Z (I ()) -> PreflightAnswered
     S (Z (I problem)) -> PreflightMissing problem
     S (S (Z (I problem))) -> PreflightUnavailable problem
+    S (S (S impossible)) -> case impossible of {}
+
+-- HTML ----------------------------------------------------------------------------
+
+-- | @text/html@. A page is rendered by the public process; the route types
+-- hold only its bytes, so this package needs no HTML library.
+data HTML
+
+instance Accept HTML where
+  contentType _ = "text" // "html" /: ("charset", "utf-8")
+
+newtype HtmlPage = HtmlPage {bytes :: Lazy.ByteString}
+  deriving stock (Eq, Show)
+
+instance MimeRender HTML HtmlPage where
+  mimeRender _ page = page.bytes
+
+instance MimeUnrender HTML HtmlPage where
+  mimeUnrender _ = Right . HtmlPage
+
+instance ToSchema HtmlPage where
+  declareNamedSchema _ =
+    pure . NamedSchema (Just "HtmlPage") $
+      mempty
+        & type_ ?~ OpenApiTypeSingle OpenApiString
+        & description ?~ "An HTML document. Every page names the same title and no instrument's."
+
+type FormPageResponses =
+  '[ Respond 200 "The form, with the consent text, the attribution and the retention period before the first question" HtmlPage,
+     Respond 404 "The fixed page for a form that is not available" HtmlPage,
+     Respond 503 "The fixed page for a dependency that is unavailable" HtmlPage
+   ]
+
+data FormPageResult
+  = FormPageShown !HtmlPage
+  | FormPageMissing !HtmlPage
+  | FormPageUnavailable !HtmlPage
+  deriving stock (Eq, Show)
+
+instance AsUnion FormPageResponses FormPageResult where
+  toUnion = \case
+    FormPageShown page -> Z (I page)
+    FormPageMissing page -> S (Z (I page))
+    FormPageUnavailable page -> S (S (Z (I page)))
+  fromUnion = \case
+    Z (I page) -> FormPageShown page
+    S (Z (I page)) -> FormPageMissing page
+    S (S (Z (I page))) -> FormPageUnavailable page
     S (S (S impossible)) -> case impossible of {}

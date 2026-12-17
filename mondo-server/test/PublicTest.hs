@@ -110,6 +110,7 @@ main =
       verifyCounters url config owner caller counters app limited
       verifyCounterBounds config
       verifyDisclosure
+      verifyFormPage config owner caller app limited
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
       verifyDisconnected url app limited path
@@ -562,6 +563,129 @@ psqlScalar url sql = do
   unless (code == ExitSuccess) (fail ("Reading the test database failed: " <> errors))
   pure (filter (/= '\n') out)
 
+-- The served form ----------------------------------------------------------------
+
+-- | The HTML form: what comes before the first control, one control per
+-- question, the hidden fields, the framing policy, escaping, and fixed pages
+-- for every refusal.
+verifyFormPage :: AppConfig -> Application -> Caller -> Application -> Application -> IO ()
+verifyFormPage config owner caller app limited = do
+  instrument <- openInstrument config owner caller "Distinct landing title 7f3a"
+  let pagePath identifier = "/f/" <> Text.encodeUtf8 (instrumentIdText identifier) <> "/form"
+      ids = map questionIdText [q1, q2, q3]
+  -- A browser that asks for JSON still gets the page.
+  page <- send app methodGet (pagePath instrument) [("Accept", "application/json")] Nothing
+  expectStatus 200 page
+  expectPageHeaders True page
+  let body = Text.decodeUtf8 (Lazy.toStrict page.simpleBody)
+      at needle = Text.length (fst (Text.breakOn needle body))
+      firstControl = minimum [at ("name=\"" <> identifier <> "\"") | identifier <- ids]
+  policy <- maybe (fail "The form has no content security policy.") pure (header "Content-Security-Policy" page)
+  unless
+    ( "default-src 'none'; base-uri 'none'; style-src 'sha256-" `Bytes.isPrefixOf` policy
+        && "; form-action 'self'; frame-ancestors https://www.example.com" `Bytes.isSuffixOf` policy
+        && isNothing (header "X-Frame-Options" page)
+        && header "Referrer-Policy" page == Just "same-origin"
+    )
+    (fail ("The form's policy is not as specified: " <> show page.simpleHeaders))
+  unless
+    ( all (\needle -> at needle < firstControl) ["The team reads these answers.", "read by the owner of this form", "kept for 30 days"]
+        && not ("Distinct landing title" `Text.isInfixOf` body)
+        && "<title>Form</title>" `Text.isInfixOf` body
+        && Text.count ("name=\"" <> questionIdText q1 <> "\"") body == 2
+        && Text.count ("name=\"" <> questionIdText q2 <> "\"") body == 1
+        && Text.count ("name=\"" <> questionIdText q3 <> "\"") body == 1
+        && Text.count "name=\"mondo_token\"" body == 1
+        && "name=\"mondo_revision\" value=\"1\"" `Text.isInfixOf` body
+        && "name=\"website\" tabindex=\"-1\" autocomplete=\"off\"" `Text.isInfixOf` body
+        && "class=\"decoy\" aria-hidden=\"true\"" `Text.isInfixOf` body
+        && "action=\"/f/" `Text.isInfixOf` body
+        && "novalidate" `Text.isInfixOf` body
+        && Text.count "<script" body == 1
+        && not ("data-work-bits=" `Text.isInfixOf` body)
+    )
+    (fail ("The served form is not as specified: " <> Text.unpack body))
+  -- With no allowed origin, no page may frame the form.
+  hidden <- openInstrument config owner caller "Unframed form"
+  setAccess owner hidden "public-access-unframed-01" (object ["enabled" .= True, "allowedOrigins" .= ([] :: [Text]), "proofOfWork" .= True])
+  unframed <- send app methodGet (pagePath hidden) [] Nothing
+  expectStatus 200 unframed
+  unless
+    ( maybe False ("; frame-ancestors 'none'" `Bytes.isSuffixOf`) (header "Content-Security-Policy" unframed)
+        && header "X-Frame-Options" unframed == Just "DENY"
+        && bodyHas "data-work-bits=\"8\"" unframed
+        && bodyHas "<button type=\"submit\" disabled=\"disabled\">" unframed
+    )
+    (fail ("An unframed form is not as specified: " <> show unframed.simpleHeaders))
+  -- No value of a definition becomes markup.
+  let hostile = "<script>alert(1)</script>\"></textarea><img src=x>"
+  escaped <-
+    openInstrumentWith config owner caller "Hostile form" $
+      Definition
+        [ Question q1 hostile (SingleChoice [Option "first" hostile, Option "second" "Second"]) True Nothing,
+          Question q3 hostile (FreeText 200) False Nothing
+        ]
+        hostile
+  hostilePage <- send app methodGet (pagePath escaped) [] Nothing
+  expectStatus 200 hostilePage
+  let hostileBody = Lazy.toStrict hostilePage.simpleBody
+  unless
+    (countInfix "<script" hostileBody == 1 && countInfix "<img" hostileBody == 0 && countInfix "</textarea>" hostileBody == 1)
+    (fail ("A definition's text became markup: " <> show hostileBody))
+  -- Every unavailable form is the same fixed page.
+  draft <- createInstrument config caller "Draft page"
+  closed <- openInstrument config owner caller "Closed page"
+  ended <- author config caller closed EndInstrument
+  unless (ended == AcceptedInstrument) (fail "Closing failed.")
+  off <- openInstrument config owner caller "Withdrawn page"
+  setAccess owner off "public-access-page-off-01" (object ["enabled" .= False, "allowedOrigins" .= ([] :: [Text])])
+  missing <-
+    traverse (\target -> send app methodGet target [("Origin", allowed)] Nothing) $
+      [wellFormedUnknown <> "/form", "/f/not-an-identifier/form", pagePath draft, pagePath closed, pagePath off]
+  forM_ missing $ \response -> do
+    expectStatus 404 response
+    expectPageHeaders False response
+  case missing of
+    first : rest | all (\response -> response.simpleBody == first.simpleBody && response.simpleHeaders == first.simpleHeaders) rest -> pure ()
+    _ -> fail "The pages of unavailable forms differ."
+  unless (all (bodyHas "This form is not available.") missing) (fail "The missing page does not say so.")
+  -- A client over its rate gets the same fixed page for any form.
+  existing <- traverse (const (sendFrom (peer 31) limited methodGet (pagePath instrument) [] Nothing)) [1 .. 61 :: Int]
+  unknown <- traverse (const (sendFrom (peer 32) limited methodGet (wellFormedUnknown <> "/form") [] Nothing)) [1 .. 61 :: Int]
+  case (last existing, last unknown) of
+    (left, right) -> do
+      forM_ [left, right] $ \response -> do
+        expectStatus 429 response
+        expectPageHeaders False response
+        when (isNothing (header "Retry-After" response)) (fail "The rate page has no Retry-After.")
+      unless (left.simpleBody == right.simpleBody && bodyHas "Too many submissions" left) (fail "The rate pages differ.")
+  where
+    countInfix needle haystack = length (splitOn needle haystack) - 1
+    splitOn needle haystack = case Bytes.breakSubstring needle haystack of
+      (before, after)
+        | Bytes.null after -> [before]
+        | otherwise -> before : splitOn needle (Bytes.drop (Bytes.length needle) after)
+
+bodyHas :: ByteString -> SResponse -> Bool
+bodyHas needle response = needle `Bytes.isInfixOf` Lazy.toStrict response.simpleBody
+
+-- | An HTML response's headers: the public ones, the page's policy, and for
+-- a fixed page no form or script.
+expectPageHeaders :: Bool -> SResponse -> IO ()
+expectPageHeaders holdsForm response =
+  unless
+    ( header "Content-Type" response == Just "text/html;charset=utf-8"
+        && header "Cache-Control" response == Just "no-store"
+        && header "X-Content-Type-Options" response == Just "nosniff"
+        && header "Referrer-Policy" response == Just (if holdsForm then "same-origin" else "no-referrer")
+        && isNothing (header "Set-Cookie" response)
+        && isNothing (header "Access-Control-Allow-Origin" response)
+        && (holdsForm || header "Content-Security-Policy" response == Just ("default-src 'none'; base-uri 'none'; style-src " <> styleHash <> "; form-action 'none'; frame-ancestors *"))
+    )
+    (fail ("An HTML response lacks its headers: " <> show response.simpleHeaders))
+  where
+    styleHash = maybe "" (fst . Bytes.breakSubstring "; " . snd . Bytes.breakSubstring "'sha256-") (header "Content-Security-Policy" response)
+
 -- Rate limits -----------------------------------------------------------------
 
 defaultRates :: RateSettings
@@ -657,19 +781,24 @@ question :: Text -> QuestionId
 question = either (error . Text.unpack) id . parseQuestionId
 
 createInstrument :: AppConfig -> Caller -> Text -> IO InstrumentId
-createInstrument config caller name = do
+createInstrument config caller name =
+  createInstrumentWith config caller name $
+    Definition
+      [ Question q1 "Did you visit before?" YesNo True Nothing,
+        Question q2 "Your email" (FormattedText Email) True Nothing,
+        Question q3 "Anything else?" (FreeText 200) False Nothing
+      ]
+      "The team reads these answers."
+
+createInstrumentWith :: AppConfig -> Caller -> Text -> Definition -> IO InstrumentId
+createInstrumentWith config caller name definition = do
   title <- maybe (fail "Invalid fixture title.") pure (parseInstrumentTitle name)
   now <- getCurrentTime
   created <- prepareCreate caller title Attributed now >>= either (fail . Text.unpack) pure
   status <- applyCreateInstrument config created (pure (Right ()))
   unless (status == Created) (fail "Creation failed.")
   let instrument = created.instrumentId
-      questions =
-        [ Question q1 "Did you visit before?" YesNo True Nothing,
-          Question q2 "Your email" (FormattedText Email) True Nothing,
-          Question q3 "Anything else?" (FreeText 200) False Nothing
-        ]
-  draft <- author config caller instrument (SaveDraft (Definition questions "The team reads these answers."))
+  draft <- author config caller instrument (SaveDraft definition)
   unless (draft == AcceptedDraft 1) (fail "Draft save failed.")
   published <- author config caller instrument (PublishDraft 1 0)
   unless (published == AcceptedRevision 1) (fail "Publication failed.")
@@ -678,10 +807,15 @@ createInstrument config caller name = do
   pure instrument
 
 openInstrument :: AppConfig -> Application -> Caller -> Text -> IO InstrumentId
-openInstrument config owner caller name = do
-  instrument <- createInstrument config caller name
-  opened <- author config caller instrument (BeginInstrument (InstrumentDeadline Nothing))
-  unless (opened == AcceptedInstrument) (fail "Opening failed.")
+openInstrument config owner caller name = createInstrument config caller name >>= opened config owner caller
+
+openInstrumentWith :: AppConfig -> Application -> Caller -> Text -> Definition -> IO InstrumentId
+openInstrumentWith config owner caller name definition = createInstrumentWith config caller name definition >>= opened config owner caller
+
+opened :: AppConfig -> Application -> Caller -> InstrumentId -> IO InstrumentId
+opened config owner caller instrument = do
+  begun <- author config caller instrument (BeginInstrument (InstrumentDeadline Nothing))
+  unless (begun == AcceptedInstrument) (fail "Opening failed.")
   setAccess owner instrument ("public-access-on-" <> Text.encodeUtf8 (Text.takeEnd 12 (instrumentIdText instrument))) (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed]])
   pure instrument
 

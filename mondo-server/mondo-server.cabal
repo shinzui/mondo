@@ -10,6 +10,7 @@ author: Nadeem Bitar
 maintainer: nadeem@gmail.com
 copyright: 2026 Nadeem Bitar
 build-type: Simple
+extra-source-files: public/assets/work.js
 
 common warnings
   ghc-options:
@@ -179,6 +180,7 @@ library public-endpoint
     Mondo.Public.Handler
     Mondo.Public.Headers
     Mondo.Public.Html
+    Mondo.Public.Pages
     Mondo.Public.RateLimit
     Mondo.Public.Wording
 
@@ -192,6 +194,7 @@ library public-endpoint
     bytestring >=0.12 && <0.13,
     containers >=0.7 && <0.8,
     crypton >=1.0 && <1.2,
+    file-embed >=0.0.16 && <0.1,
     hs-opentelemetry-api,
     http-types >=0.12 && <0.13,
     iproute >=1.7 && <1.8,
