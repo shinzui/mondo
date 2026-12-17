@@ -1,17 +1,18 @@
 -- | The handlers of the public process. A submission is refused in a fixed
--- order, which is part of the contract: the body limit (middleware), the
--- entry count, the form, the origin, the structure and key, then the
--- command. Nothing reads a cookie or an authorization header.
+-- order, which is part of the contract: the rate and body limits
+-- (middleware), the entry count, the form, the origin, the envelope, the
+-- automation check, the answers' structure, then the command. Nothing reads a
+-- cookie or an authorization header.
 module Mondo.Public.Handler (PublicRuntime (..), publicServer) where
 
 import Control.Monad.IO.Class (liftIO)
-import Data.Aeson (FromJSON (..), Value (..), fromJSON, toJSON, withObject, (.:))
+import Data.Aeson (FromJSON (..), Value (..), fromJSON, toJSON, withObject, (.:), (.:?))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.List (nubBy)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Data.Time (NominalDiffTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime, getCurrentTime)
 import Data.Vault.Lazy (Vault)
 import Data.Vector qualified as Vector
 import Mondo.Api.Problem (ProblemCode (..), ProblemItem (..), Result (..), problemFor, resultFor, resultWithProblems)
@@ -21,9 +22,11 @@ import Mondo.Instrument.Definition (Definition (..), QuestionId, questionIdText,
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
 import Mondo.Instrument.PublicAccess (PublicAccess (..), parseOrigin)
 import Mondo.Public.Api
+import Mondo.Public.Automation (AutomationSettings (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, decoyFieldName, workAlgorithm)
 import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Public.FormToken (issueToken)
 import Mondo.Public.Headers (CorsGrant (..), GrantKey, grantOrigin)
-import Mondo.Receipt (ReceiptKeyring, VisitorKey (..), VisitorKeySource (..), parseVisitorKey)
+import Mondo.Receipt (ReceiptKeyring)
 import Mondo.Response.Answer (AnswerProblem (..))
 import Mondo.Response.Identity (CollectionMode (..))
 import Mondo.Response.Path (AnswerEdit (..), AnswerPatch (..), PatchEntry (..))
@@ -56,10 +59,14 @@ formHandlers runtime rawInstrument cells origin =
       preflight = liftIO answerPreflight
     }
   where
+    automation = runtime.settings.automation
+
     readFormDocument =
       withForm resultFor $ \instrument current -> do
         allow current False
-        pure (Success (formDocument instrument current))
+        now <- getCurrentTime
+        token <- issueToken automation.keys instrument current.revision now
+        pure (Success (formDocument automation now token instrument current))
 
     submit key body = case body of
       Left _ -> pure (resultFor InvalidRequest)
@@ -71,9 +78,29 @@ formHandlers runtime rawInstrument cells origin =
                 OriginRefused -> pure (resultFor OriginNotAllowed)
                 _ -> do
                   allow current False
-                  case (submission value, key >>= either (const Nothing) visitorKey) of
-                    (Just (revision, answers), Just visitor) -> accept instrument current revision answers visitor
-                    _ -> pure (resultFor InvalidRequest)
+                  case fromJSON value of
+                    Aeson.Error _ -> pure (resultFor InvalidRequest)
+                    Aeson.Success (AutomationInputs revision token decoy work) -> do
+                      now <- getCurrentTime
+                      let presented =
+                            Presented
+                              { encoding = JsonBody,
+                                revision,
+                                token,
+                                decoy,
+                                work,
+                                origin = origin >>= either (const Nothing) Just,
+                                explicitKey = either (const "") id <$> key
+                              }
+                      case checkSubmission automation now current presented of
+                        Refuse code -> pure (resultFor code)
+                        -- A discarded submission is answered like an acceptance.
+                        Drop _ -> pure (Success received)
+                        -- Only an HTML post may derive its key from its answers.
+                        DeriveAfterValidation -> pure (resultFor InvalidRequest)
+                        Pass visitor -> case submission value of
+                          Just (_, answers) -> accept instrument current revision answers visitor
+                          Nothing -> pure (resultFor InvalidRequest)
 
     accept instrument current revision answers visitor = do
       outcome <-
@@ -128,15 +155,23 @@ formHandlers runtime rawInstrument cells origin =
 
 data OriginCheck = NoOrigin | OriginAllowed !Text | OriginRefused
 
-formDocument :: InstrumentId -> PublicForm -> PublicFormDocument
-formDocument instrument current =
+formDocument :: AutomationSettings -> UTCTime -> Text -> InstrumentId -> PublicForm -> PublicFormDocument
+formDocument automation now token instrument current =
   PublicFormDocument
     { instrumentId = instrumentIdText instrument,
       revision = current.revision,
       consentText = definition.consentText,
       attribution = attributionStatement,
       retentionDays = current.retentionDays,
-      questions = map (JsonObject . toJSON) definition.questions
+      questions = map (JsonObject . toJSON) definition.questions,
+      token,
+      minimumFillSeconds = fromIntegral automation.minimumSeconds,
+      expiresAt = addUTCTime (fromIntegral automation.maximumSeconds) now,
+      decoyField = decoyFieldName,
+      work =
+        if current.access.proofOfWork
+          then Just (PublicWork workAlgorithm (fromIntegral automation.workBits))
+          else Nothing
     }
   where
     definition = validatedDefinition current.definition
@@ -166,8 +201,24 @@ instance FromJSON Envelope where
   parseJSON = withObject "PublicSubmission" $ \fields ->
     Envelope <$> fields .: "revision" <*> fields .: "answers"
 
-visitorKey :: Text -> Maybe VisitorKey
-visitorKey raw = VisitorKey ExplicitKey raw <$ parseVisitorKey raw
+-- | What the automation check reads of a body, before the answers: the
+-- revision, the token, the decoy field (filled when it holds anything but an
+-- empty string or null) and the proof-of-work counter.
+data AutomationInputs = AutomationInputs !Natural !(Maybe Text) !(Maybe Text) !(Maybe Text)
+
+instance FromJSON AutomationInputs where
+  parseJSON = withObject "PublicSubmission" $ \fields -> do
+    decoy <- fields .:? "website"
+    AutomationInputs
+      <$> fields .: "revision"
+      <*> fields .:? "token"
+      <*> pure (decoyText =<< decoy)
+      <*> fields .:? "work"
+    where
+      decoyText = \case
+        Null -> Nothing
+        String text -> Just text
+        _ -> Just "filled"
 
 -- | One item per question, naming the question and the problem but never
 -- the answer.

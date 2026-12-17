@@ -2,9 +2,14 @@
 -- way the server reads them, and its own listener and intake bounds.
 module Mondo.Public.Config (PublicSettings (..), loadPublicSettings, publicSettingsConfig) where
 
+import Data.ByteString qualified as Bytes
 import Data.Maybe (isJust)
+import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
 import Mondo.App.Settings
+import Mondo.Public.Automation (AutomationSettings (..))
 import Mondo.Public.ClientKey (TrustedProxies, noTrustedProxies, parseTrustedProxies)
+import Mondo.Public.FormToken (TokenKeys (..))
 import Mondo.Public.RateLimit (RateSettings (..))
 import Settei
 
@@ -17,7 +22,8 @@ data PublicSettings = PublicSettings
     fields :: !Int,
     -- | Proxies whose @X-Forwarded-For@ names the client.
     trustedProxies :: !TrustedProxies,
-    rate :: !RateSettings
+    rate :: !RateSettings,
+    automation :: !AutomationSettings
   }
 
 loadPublicSettings :: IO (Maybe PublicSettings)
@@ -50,6 +56,25 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
                      && settings.rate.trackedClients <= 10000000
                ),
              check
+               (InvariantRule "public-form-token-keys")
+               (map keyOf ["public.form-token-key", "public.previous-form-token-keys"])
+               "Use form token keys of at least 32 bytes."
+               (\settings -> all ((>= 32) . Bytes.length) (settings.automation.keys.current : settings.automation.keys.previous)),
+             check
+               (InvariantRule "public-form-token-age")
+               (map keyOf ["public.form-token-minimum-seconds", "public.form-token-maximum-seconds", "receipts.hours"])
+               "Keep the minimum fill time from 0 below the maximum token age, and the maximum age below the receipt window, so that a token cannot outlive its receipt."
+               ( \settings ->
+                   settings.automation.minimumSeconds >= 0
+                     && settings.automation.minimumSeconds < settings.automation.maximumSeconds
+                     && settings.automation.maximumSeconds < settings.app.receiptHours * 3600
+               ),
+             check
+               (InvariantRule "public-proof-of-work-bits")
+               [keyOf "public.proof-of-work-bits"]
+               "Ask for 8 to 24 bits of proof of work."
+               (\settings -> settings.automation.workBits >= 8 && settings.automation.workBits <= 24),
+             check
                (InvariantRule "public-visitor-lookup-key")
                [keyOf "receipts.visitor-lookup-key"]
                "The public endpoint accepts visitor submissions and needs the visitor lookup key."
@@ -64,7 +89,12 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
              ("MONDO_PUBLIC_RATE_CLIENT_SUBMISSIONS_PER_MINUTE", "public.rate.client-submissions-per-minute"),
              ("MONDO_PUBLIC_RATE_CLIENT_READS_PER_MINUTE", "public.rate.client-reads-per-minute"),
              ("MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND", "public.rate.global-submissions-per-second"),
-             ("MONDO_PUBLIC_RATE_TRACKED_CLIENTS", "public.rate.tracked-clients")
+             ("MONDO_PUBLIC_RATE_TRACKED_CLIENTS", "public.rate.tracked-clients"),
+             ("MONDO_PUBLIC_FORM_TOKEN_KEY", "public.form-token-key"),
+             ("MONDO_PUBLIC_PREVIOUS_FORM_TOKEN_KEYS", "public.previous-form-token-keys"),
+             ("MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS", "public.form-token-minimum-seconds"),
+             ("MONDO_PUBLIC_FORM_TOKEN_MAXIMUM_SECONDS", "public.form-token-maximum-seconds"),
+             ("MONDO_PUBLIC_PROOF_OF_WORK_BITS", "public.proof-of-work-bits")
            ]
 
 publicSettingsConfig :: Config PublicSettings
@@ -83,7 +113,21 @@ publicSettingsConfig =
             <*> setting "public.rate.global-submissions-per-second" "Submissions the process accepts in a second" 20
             <*> setting "public.rate.tracked-clients" "Clients the limiter tracks before they share an overflow bucket" 100000
         )
+    <*> ( automationSettings
+            <$> required (secretSetting (keyOf "public.form-token-key") "Signing key for public form tokens" textDecoder)
+            <*> (maybe [] id <$> optional (secretSetting (keyOf "public.previous-form-token-keys") "Previous form token keys that still verify, one per line" (Text.lines <$> textDecoder)))
+            <*> setting "public.form-token-minimum-seconds" "Seconds after a form read before its token is accepted" 2
+            <*> setting "public.form-token-maximum-seconds" "Seconds a form token is accepted" 7200
+            <*> setting "public.proof-of-work-bits" "Leading zero bits of proof of work a form asks for" 16
+        )
   where
+    automationSettings current previous minimumSeconds maximumSeconds workBits =
+      AutomationSettings
+        { keys = TokenKeys (Text.encodeUtf8 current) (map Text.encodeUtf8 previous),
+          minimumSeconds,
+          maximumSeconds,
+          workBits
+        }
     setting name description value =
       withDefault
         (publicSetting (keyOf name) description boundedIntegralDecoder)

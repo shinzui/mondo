@@ -169,9 +169,11 @@ library public-endpoint
   hs-source-dirs: public
   exposed-modules:
     Mondo.Public.App
+    Mondo.Public.Automation
     Mondo.Public.Boot
     Mondo.Public.ClientKey
     Mondo.Public.Config
+    Mondo.Public.FormToken
     Mondo.Public.Handler
     Mondo.Public.Headers
     Mondo.Public.RateLimit
@@ -181,6 +183,7 @@ library public-endpoint
     base >=4.21 && <4.22,
     bytestring >=0.12 && <0.13,
     containers >=0.7 && <0.8,
+    crypton >=1.0 && <1.2,
     http-types >=0.12 && <0.13,
     iproute >=1.7 && <1.8,
     mondo-api ==0.1.0.0,
@@ -188,6 +191,7 @@ library public-endpoint
     mondo-server:http-edge,
     network >=3.2 && <3.3,
     pg-migrate ^>=1.2.0.0,
+    ram >=0.22 && <0.23,
     servant >=0.20.2 && <0.21,
     servant-health >=0.1.0.0 && <0.2,
     servant-server >=0.20.2 && <0.21,
@@ -285,12 +289,14 @@ test-suite mondo-server-public
     bytestring,
     case-insensitive,
     containers,
+    crypton,
     directory,
     hasql,
     hasql-transaction,
     http-types,
     keiro,
     kiroku-store,
+    mondo-api,
     mondo-core,
     mondo-migrations:test-support,
     mondo-server,

@@ -154,18 +154,43 @@ replay.
 
 Give it only `DATABASE_URL` for that role, `MONDO_RECEIPT_FINGERPRINT_KEY` (and
 `MONDO_RECEIPT_PREVIOUS_FINGERPRINT_KEYS` while rotating),
-`MONDO_VISITOR_LOOKUP_KEY`, which it requires, and the telemetry variables. It
-needs no API token, removal login or webhook secret. It listens on
-`MONDO_PUBLIC_HTTP_PORT` (8081), buffers at most `MONDO_PUBLIC_REQUEST_BYTES`
-(65536) of a body and accepts at most `MONDO_PUBLIC_FIELD_LIMIT` (200) answer
-entries.
+`MONDO_VISITOR_LOOKUP_KEY` and `MONDO_PUBLIC_FORM_TOKEN_KEY`, which it
+requires, and the telemetry variables. It needs no API token, removal login or
+webhook secret. It listens on `MONDO_PUBLIC_HTTP_PORT` (8081), buffers at most
+`MONDO_PUBLIC_REQUEST_BYTES` (65536) of a body and accepts at most
+`MONDO_PUBLIC_FIELD_LIMIT` (200) answer entries.
+
+Its other settings, with their defaults:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MONDO_PUBLIC_TRUSTED_PROXIES` | empty | Comma-separated networks of the reverse proxies in front of it. The client is then the rightmost address of `X-Forwarded-For` outside them. A value that does not parse stops startup. |
+| `MONDO_PUBLIC_RATE_CLIENT_SUBMISSIONS_PER_MINUTE` | 6 | Submissions one client may send in a minute. |
+| `MONDO_PUBLIC_RATE_CLIENT_READS_PER_MINUTE` | 60 | Form reads and preflights one client may send in a minute. |
+| `MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND` | 20 | Submissions the process accepts in a second from all clients. |
+| `MONDO_PUBLIC_RATE_TRACKED_CLIENTS` | 100000 | Clients held in memory; past it, new clients share one bucket per class. |
+| `MONDO_PUBLIC_FORM_TOKEN_KEY` | required | At least 32 bytes; signs the token issued with each form read. |
+| `MONDO_PUBLIC_PREVIOUS_FORM_TOKEN_KEYS` | none | Previous token keys, one per line, still accepted while rotating. |
+| `MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS` | 2 | A submission sent sooner after its form read is discarded. |
+| `MONDO_PUBLIC_FORM_TOKEN_MAXIMUM_SECONDS` | 7200 | A token older than this is refused as `form_expired`. It must be shorter than the receipt window, `MONDO_RECEIPT_HOURS`, so that no token outlives its receipt. |
+| `MONDO_PUBLIC_PROOF_OF_WORK_BITS` | 16 | From 8 to 24; the work a form asks for when the owner turns proof of work on. |
+
+Behind a reverse proxy, set `MONDO_PUBLIC_TRUSTED_PROXIES`. With the list
+empty, the proxy is the only client the process sees, and every visitor shares
+one rate budget. A client over its rate is answered `429 rate_limited` with
+`Retry-After`, the same for every instrument.
 
 A page reads the form with `GET /f/{instrumentId}` and submits
-`{"revision":1,"answers":[{"question":"<question id>","answer":{"kind":"boolean","value":true}}]}`
-with `POST /f/{instrumentId}` and an `Idempotency-Key` of at least 16
-characters. A request without an `Origin` is accepted. A browser's `Origin` must
-be one the owner allowed. The contract is in
-[the public OpenAPI document](docs/openapi-public.json).
+`{"revision":1,"token":"<token from the read>","answers":[{"question":"<question id>","answer":{"kind":"boolean","value":true}}]}`
+with `POST /f/{instrumentId}`. The token's nonce is the submission's key, so a
+retry with the same token and answers creates nothing more. A submission sent
+less than `minimumFillSeconds` after the read, with the hidden field named by
+`decoyField` filled, or without the proof of work the form asks for is
+discarded and answered exactly like an acceptance. Only when the owner allows
+plain posts may a request from an allowed `Origin` omit the token, and then it
+must send an `Idempotency-Key` of at least 16 characters. A request without an
+`Origin` is accepted. A browser's `Origin` must be one the owner allowed. The
+contract is in [the public OpenAPI document](docs/openapi-public.json).
 
 ### Removal
 

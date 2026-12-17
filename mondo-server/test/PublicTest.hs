@@ -4,6 +4,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, unless, when)
+import Crypto.Random (getRandomBytes)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
@@ -16,6 +17,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Data.Time (getCurrentTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Mondo.Api.Problem (ProblemCode (FormChanged, FormExpired))
 import Mondo.App.Config (AppConfig (..), withAppConfig)
 import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
 import Mondo.Instrument.Authoring
@@ -27,9 +30,12 @@ import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
 import Mondo.Public.App (mkPublicAppWith)
+import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, validWork)
 import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.Config (PublicSettings (..))
-import Mondo.Public.RateLimit (RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
+import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
+import Mondo.Public.RateLimit (Limiter, RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
+import Mondo.Response.Visitor (readPublicForm)
 import Mondo.Results.Policy (ProgressTotals (..))
 import Mondo.Results.Progress (instrumentProgress)
 import Mondo.Subject (Caller (..), SubjectKind (..), parseSubjectRef)
@@ -66,7 +72,9 @@ main =
     plan <- resolveMondoPlan
     withAppConfig plan settings $ \config -> withFixtureApp config $ \owner -> do
       let healthy = boolCheck "all" (pure True)
-          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates}
+          -- No minimum fill time, so the functional checks need not wait;
+          -- the automation checks build their own applications.
+          public = PublicSettings {app = settings, port = 0, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey}
       -- The functional checks send many requests from one peer; the rate
       -- checks below use their own limiter and clock.
       unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
@@ -86,6 +94,7 @@ main =
       verifyUniformMissing config owner caller app instrument
       verifyBounds app path
       verifyRateLimits clock limited path
+      verifyAutomation config owner caller public unlimited instrument path
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
       verifyDisconnected url app limited path
@@ -130,27 +139,31 @@ verifyRead app path = do
 
 verifySubmission :: AppConfig -> Application -> Caller -> InstrumentId -> ByteString -> IO ()
 verifySubmission config app caller instrument path = do
-  let body = submissionBody 1 [(q1, boolean True), (q2, text "ada@example.com"), (q3, text secretSentence)]
+  token <- formToken app path
+  let body = withToken token (submissionBody 1 [(q1, boolean True), (q2, text "ada@example.com"), (q3, text secretSentence)])
       post key origin value = send app methodPost path ([("Idempotency-Key", key) | not (Bytes.null key)] <> origin <> json) (Just (encode value))
   -- A disallowed origin is refused before anything is created.
   refused <- post "public-submission-0001" [("Origin", other)] body
   expectProblem 403 "origin_not_allowed" refused
   when (isJust (header "Access-Control-Allow-Origin" refused)) (fail "A refused origin was named.")
+  -- The token's nonce is the key: a supplied key is ignored.
   first <- post "public-submission-0001" [("Origin", allowed)] body
   expectStatus 200 first
   unless (decode first.simpleBody == Just (object ["status" .= ("received" :: Text)])) (fail "The submission did not answer received.")
   unless (header "Access-Control-Allow-Origin" first == Just allowed) (fail "The submission did not name the allowed origin.")
-  replay <- post "public-submission-0001" [("Origin", allowed)] body
+  replay <- post "public-submission-0099" [("Origin", allowed)] body
   unless (replay.simpleStatus == first.simpleStatus && replay.simpleBody == first.simpleBody) (fail "A replay answered differently.")
-  conflict <- post "public-submission-0001" [] (submissionBody 1 [(q1, boolean False), (q2, text "ada@example.com")])
+  conflict <- post "" [] (withToken token (submissionBody 1 [(q1, boolean False), (q2, text "ada@example.com")]))
   expectProblem 409 "request_key_conflict" conflict
   -- A caller with no origin, such as a server, may submit.
-  serverSide <- post "public-submission-0002" [] (submissionBody 1 [(q1, boolean False), (q2, text "bob@example.com")])
+  serverToken <- formToken app path
+  serverSide <- post "" [] (withToken serverToken (submissionBody 1 [(q1, boolean False), (q2, text "bob@example.com")]))
   expectStatus 200 serverSide
   progress <- instrumentProgress config caller instrument
   unless (fmap (.visitorSubmissions) progress == Right (Just 2)) (fail ("The owner's progress did not count both visitors: " <> show progress))
   -- Every problem in one answer, naming questions and never the answer.
-  invalid <- post "public-submission-0003" [("Origin", allowed)] (submissionBody 1 [(q2, text secretSentence)])
+  invalidToken <- formToken app path
+  invalid <- post "" [("Origin", allowed)] (withToken invalidToken (submissionBody 1 [(q2, text secretSentence)]))
   expectProblem 422 "answer_invalid" invalid
   unless (header "Access-Control-Allow-Origin" invalid == Just allowed) (fail "A validation problem did not name the allowed origin.")
   case decode invalid.simpleBody of
@@ -161,14 +174,18 @@ verifySubmission config app caller instrument path = do
           pure ()
     _ -> fail ("The answer problems did not name both questions once: " <> show invalid.simpleBody)
   when (Text.encodeUtf8 secretSentence `Bytes.isInfixOf` Lazy.toStrict invalid.simpleBody) (fail "A problem repeated an answer.")
-  stale <- post "public-submission-0004" [] (submissionBody 2 [(q1, boolean True), (q2, text "ada@example.com")])
+  staleToken <- formToken app path
+  stale <- post "" [] (withToken staleToken (submissionBody 2 [(q1, boolean True), (q2, text "ada@example.com")]))
   expectProblem 409 "form_changed" stale
-  -- Structure and key are checked after the form and the origin.
-  missingKey <- post "" [] body
-  expectProblem 400 "invalid_request" missingKey
-  shortKey <- post "short" [] body
-  expectProblem 400 "invalid_request" shortKey
-  blank <- post "public-submission-0005" [] (object ["revision" .= (1 :: Int), "answers" .= [object ["question" .= questionIdText q3, "blank" .= True]]])
+  -- The envelope and token are checked after the form and the origin.
+  missingToken <- post "public-submission-0005" [] (submissionBody 1 [(q1, boolean True)])
+  expectProblem 400 "form_token_required" missingToken
+  forged <- post "" [] (withToken "bm90LWEtdG9rZW4.c2lnbmF0dXJl" (submissionBody 1 [(q1, boolean True)]))
+  expectProblem 409 "form_expired" forged
+  noRevision <- post "" [] (object ["token" .= token, "answers" .= ([] :: [Value])])
+  expectProblem 400 "invalid_request" noRevision
+  blankToken <- formToken app path
+  blank <- post "" [] (withToken blankToken (object ["revision" .= (1 :: Int), "answers" .= [object ["question" .= questionIdText q3, "blank" .= True]]]))
   expectProblem 400 "invalid_request" blank
   malformedFromOther <- post "public-submission-0006" [("Origin", other)] (object ["answers" .= ("none" :: Text)])
   expectProblem 403 "origin_not_allowed" malformedFromOther
@@ -265,6 +282,119 @@ verifyDisconnected url app limited path = do
   expectProblem 413 "request_too_large" large
   expectProblem 400 "invalid_request" many
 
+-- The automation check ------------------------------------------------------
+
+verifyAutomation :: AppConfig -> Application -> Caller -> PublicSettings -> Limiter -> InstrumentId -> ByteString -> IO ()
+verifyAutomation config owner caller public unlimited instrument path = do
+  let healthy = boolCheck "all" (pure True)
+      answers = submissionBody 1 [(q1, boolean True), (q2, text "carol@example.com")]
+      post app target value = send app methodPost target json (Just (encode value))
+      visitors = either (const Nothing) (.visitorSubmissions) <$> instrumentProgress config caller instrument
+  app <- mkPublicAppWith unlimited config public healthy healthy
+  before <- visitors
+  -- The form document carries the token, its window and the decoy name.
+  document <- send app methodGet path [] Nothing
+  case decode document.simpleBody of
+    Just (Object fields)
+      | Just (String _) <- KeyMap.lookup "token" fields,
+        KeyMap.lookup "minimumFillSeconds" fields == Just (Number 0),
+        Just (String _) <- KeyMap.lookup "expiresAt" fields,
+        KeyMap.lookup "decoyField" fields == Just (String "website"),
+        not (KeyMap.member "work" fields) ->
+          pure ()
+    _ -> fail ("The form document lacks its token fields: " <> show document.simpleBody)
+  -- Too soon after the read: answered as received, and nothing is created.
+  patient <- mkPublicAppWith unlimited config public {automation = automationWith 60 [] tokenKey} healthy healthy
+  early <- formToken patient path
+  tooFast <- post patient path (withToken early answers)
+  expectReceived tooFast
+  -- A filled decoy is dropped the same way.
+  decoyToken <- formToken app path
+  decoy <- post app path (withDecoy (withToken decoyToken answers))
+  expectReceived decoy
+  unless (decoy.simpleBody == tooFast.simpleBody) (fail "Two drops answered differently.")
+  after <- visitors
+  unless (after == before) (fail ("A dropped submission was stored: " <> show (before, after)))
+  -- A token of another form, an old token and a future token have expired.
+  issued <- formToken app path
+  elsewhere <- post app "/f/instrument_01h455vb4pex5vsknk084sn0zz" (withToken issued answers)
+  expectProblem 404 "form_not_found" elsewhere
+  nonce <- getRandomBytes 16
+  now <- epochMilliseconds <$> getCurrentTime
+  let crafted issuedAt = encodeToken (TokenKeys tokenKey []) (TokenPayload instrument 1 issuedAt nonce)
+  forM_ [now - 7201000, now + 60000] $ \issuedAt -> do
+    aged <- post app path (withToken (crafted issuedAt) answers)
+    expectProblem 409 "form_expired" aged
+  -- The window's edges, to the millisecond: before the minimum fill time
+  -- is a drop, a token up to five seconds in the future is tolerated, and
+  -- the maximum age is inclusive.
+  current <- readPublicForm config instrument >>= either (fail . show) pure
+  let base = 1800000000000
+      at' offset = posixSecondsToUTCTime (fromIntegral (base + offset) / 1000)
+      presentedAt revision = Presented {encoding = JsonBody, revision, token = Just (crafted base), decoy = Nothing, work = Nothing, origin = Nothing, explicitKey = Nothing}
+      verdict offset = checkSubmission (automationWith 2 [] tokenKey) (at' offset) current (presentedAt 1)
+      passes = \case
+        Pass _ -> True
+        _ -> False
+  unless (verdict 1999 == Drop DropTooFast && passes (verdict 2000)) (fail "The minimum fill time was not exact.")
+  unless (verdict (-5000) == Drop DropTooFast && verdict (-5001) == Refuse FormExpired) (fail "A future token was not bounded.")
+  unless (passes (verdict 7200000) && verdict 7200001 == Refuse FormExpired) (fail "The maximum age was not exact.")
+  unless (checkSubmission (automationWith 2 [] tokenKey) (at' 3000) current (presentedAt 2) == Refuse FormChanged) (fail "A revision unlike the token's was not form_changed.")
+  otherForm <- openInstrument config owner caller "Second public form"
+  let otherPath = "/f/" <> Text.encodeUtf8 (instrumentIdText otherForm)
+  crossToken <- formToken app otherPath
+  crossed <- post app path (withToken crossToken answers)
+  expectProblem 409 "form_expired" crossed
+  -- After a key rotation, a token signed with the previous key still works.
+  rotated <- mkPublicAppWith unlimited config public {automation = automationWith 0 [tokenKey] "public-endpoint-rotated-form-token-key-32"} healthy healthy
+  beforeRotation <- formToken app path
+  rotatedAnswer <- post rotated path (withToken beforeRotation answers)
+  expectReceived rotatedAnswer
+  afterRotation <- visitors
+  unless (afterRotation == fmap (+ 1) before) (fail ("A token from before the rotation was not accepted: " <> show (before, afterRotation)))
+  -- Proof of work: the form names it; without a counter, a submission is dropped.
+  setAccess owner otherForm "public-access-work-0001" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "proofOfWork" .= True])
+  workDocument <- send app methodGet otherPath [] Nothing
+  case decode workDocument.simpleBody of
+    Just (Object fields) | KeyMap.lookup "work" fields == Just (object ["algorithm" .= ("sha256-leading-zero-bits" :: Text), "bits" .= (8 :: Int)]) -> pure ()
+    _ -> fail ("The form did not ask for proof of work: " <> show workDocument.simpleBody)
+  let otherVisitors = either (const Nothing) (.visitorSubmissions) <$> instrumentProgress config caller otherForm
+  lazy <- formToken app otherPath
+  expectReceived =<< post app otherPath (withToken lazy answers)
+  wrong <- formToken app otherPath
+  expectReceived =<< post app otherPath (withWork "x" (withToken wrong answers))
+  unworked <- otherVisitors
+  unless (unworked `elem` [Nothing, Just 0]) (fail ("A submission without proof of work was stored: " <> show unworked))
+  worker <- formToken app otherPath
+  let counter = head' [candidate | index <- [0 :: Int ..], let candidate = Text.pack (show index), validWork 8 worker candidate]
+  expectReceived =<< post app otherPath (withWork counter (withToken worker answers))
+  worked <- otherVisitors
+  unless (worked == Just 1) (fail ("A submission with proof of work was not stored: " <> show worked))
+  -- Plain posts: without a token, only from an allowed origin with a key.
+  setAccess owner otherForm "public-access-plain-0001" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed], "plainPost" .= True])
+  let plain headers = send app methodPost otherPath (headers <> json) (Just (encode answers))
+  noOrigin <- plain [("Idempotency-Key", "public-plain-0001")]
+  expectProblem 400 "form_token_required" noOrigin
+  noKey <- plain [("Origin", allowed)]
+  expectProblem 400 "invalid_request" noKey
+  keyed <- plain [("Origin", allowed), ("Idempotency-Key", "public-plain-0001")]
+  expectReceived keyed
+  plainCount <- otherVisitors
+  unless (plainCount == Just 2) (fail ("A plain post was not stored: " <> show plainCount))
+  where
+    expectReceived response = do
+      expectStatus 200 response
+      unless (decode response.simpleBody == Just (object ["status" .= ("received" :: Text)])) (fail ("Not answered as received: " <> show response.simpleBody))
+    withDecoy = \case
+      Object fields -> Object (KeyMap.insert "website" (String "https://spam.example") fields)
+      other' -> other'
+    withWork counter = \case
+      Object fields -> Object (KeyMap.insert "work" (String counter) fields)
+      other' -> other'
+    head' = \case
+      found : _ -> found
+      [] -> error "No counter found."
+
 -- Rate limits -----------------------------------------------------------------
 
 defaultRates :: RateSettings
@@ -279,7 +409,7 @@ verifyRateLimits clock limited path = do
   missing <- traverse (const (post (peer 1) unknown)) [1 .. 7 :: Int]
   present <- traverse (const (post (peer 2) path)) [1 .. 7 :: Int]
   forM_ (take 6 missing) (expectProblem 404 "form_not_found")
-  forM_ (take 6 present) (expectProblem 422 "answer_invalid")
+  forM_ (take 6 present) (expectProblem 400 "form_token_required")
   case (drop 6 missing, drop 6 present) of
     ([one], [existing]) -> do
       expectProblem 429 "rate_limited" one
@@ -396,6 +526,26 @@ setAccess :: Application -> InstrumentId -> ByteString -> Value -> IO ()
 setAccess owner instrument key body = do
   response <- sendJson owner methodPut ("/instruments/" <> Text.encodeUtf8 (instrumentIdText instrument) <> "/public-access") (Just key) (Just body)
   unless (response.simpleStatus == status200) (fail ("Setting public access failed: " <> show response.simpleBody))
+
+-- | Read the form and return its token.
+formToken :: Application -> ByteString -> IO Text
+formToken app path = do
+  response <- send app methodGet path [] Nothing
+  case decode response.simpleBody of
+    Just (Object document) | Just (String token) <- KeyMap.lookup "token" document -> pure token
+    _ -> fail ("The form read carried no token: " <> show response.simpleBody)
+
+withToken :: Text -> Value -> Value
+withToken token = \case
+  Object fields -> Object (KeyMap.insert "token" (String token) fields)
+  other' -> other'
+
+tokenKey :: ByteString
+tokenKey = "public-endpoint-form-token-key-of-32-bytes"
+
+automationWith :: Int -> [ByteString] -> ByteString -> AutomationSettings
+automationWith minimumSeconds previous current =
+  AutomationSettings {keys = TokenKeys current previous, minimumSeconds, maximumSeconds = 7200, workBits = 8}
 
 submissionBody :: Int -> [(QuestionId, Value)] -> Value
 submissionBody revision answers =

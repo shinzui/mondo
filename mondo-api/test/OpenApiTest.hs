@@ -68,14 +68,23 @@ main =
           statuses post @?= ["200", "400", "403", "404", "409", "413", "422", "429", "500", "503"]
           assertBool "429 names Retry-After" (at "Retry-After" (at "headers" (at "429" (at "responses" post))) /= Null)
           at "operationId" post @?= String "submitPublicForm"
-          assertBool "required idempotency key" $
+          -- A token's nonce is the key, so the header is needed only without one.
+          assertBool "optional idempotency key" $
             case at "parameters" post of
-              Array parameters -> any (\value -> at "name" value == String "Idempotency-Key" && at "required" value == Bool True) parameters
+              Array parameters -> any (\value -> at "name" value == String "Idempotency-Key" && at "required" value /= Bool True) parameters
               _ -> False
+          let schemas = at "schemas" (at "components" public)
+              properties name = case at "properties" (at name schemas) of Object fields -> fields; _ -> mempty
+              requiredOf name = case at "required" (at name schemas) of Array names -> foldr (:) [] names; _ -> []
           assertBool "the form document names no title, owner or deadline" $
-            case at "properties" (at "PublicFormDocument" (at "schemas" (at "components" public))) of
-              Object fields -> not (any (`KM.member` fields) ["title", "owner", "deadline"]) && KM.member "questions" fields
-              _ -> False
+            not (any (`KM.member` properties "PublicFormDocument") ["title", "owner", "deadline"]) && KM.member "questions" (properties "PublicFormDocument")
+          assertBool "the form document carries its token" $
+            all (`elem` requiredOf "PublicFormDocument") ["token", "minimumFillSeconds", "expiresAt", "decoyField"]
+              && KM.member "work" (properties "PublicFormDocument")
+              && notElem (String "work") (requiredOf "PublicFormDocument")
+          assertBool "a submission may carry a token, a decoy and work" $
+            all (`KM.member` properties "PublicSubmission") ["token", "website", "work"]
+              && all (`notElem` requiredOf "PublicSubmission") ["token", "website", "work"]
       ]
   where
     doc = toJSON openApi

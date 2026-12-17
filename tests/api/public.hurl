@@ -52,11 +52,14 @@ Content-Type: application/json
 {"enabled":true,"allowedOrigins":["https://www.example.com"]}
 HTTP 200
 
-# The form read names an allowed origin, and only that.
+# The form read names an allowed origin, and only that. Each read issues a
+# new form token; the page sends it back with the answers.
 GET {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.1
 Origin: https://www.example.com
 HTTP 200
+[Captures]
+token_first: jsonpath "$.token"
 [Asserts]
 header "Content-Type" contains "application/json"
 header "Access-Control-Allow-Origin" == "https://www.example.com"
@@ -75,6 +78,11 @@ jsonpath "$.attribution" exists
 jsonpath "$.questions" count == 3
 jsonpath "$.questions[0].id" == "{{visited}}"
 jsonpath "$.questions[1].domain.kind" == "formattedText"
+jsonpath "$.token" matches /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+jsonpath "$.minimumFillSeconds" == 1
+jsonpath "$.expiresAt" isIsoDate
+jsonpath "$.decoyField" == "website"
+jsonpath "$.work" not exists
 jsonpath "$.title" not exists
 jsonpath "$.owner" not exists
 body not contains "Public landing title 9b4e"
@@ -83,14 +91,37 @@ GET {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.2
 Origin: https://elsewhere.example.net
 HTTP 200
+[Captures]
+token_invalid: jsonpath "$.token"
 [Asserts]
 header "Access-Control-Allow-Origin" not exists
+jsonpath "$.token" != "{{token_first}}"
 
 GET {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.3
 HTTP 200
+[Captures]
+token_stale: jsonpath "$.token"
 [Asserts]
 header "Access-Control-Allow-Origin" not exists
+
+GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.101
+HTTP 200
+[Captures]
+token_blank: jsonpath "$.token"
+
+GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.102
+HTTP 200
+[Captures]
+token_decoy: jsonpath "$.token"
+
+GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.103
+HTTP 200
+[Captures]
+token_server: jsonpath "$.token"
 
 OPTIONS {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.4
@@ -117,9 +148,8 @@ header "Access-Control-Allow-Methods" not exists
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.6
 Origin: https://elsewhere.example.net
-Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
+{"revision":1,"token":"{{token_first}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
 HTTP 403
 [Asserts]
 jsonpath "$.code" == "origin_not_allowed"
@@ -131,12 +161,15 @@ HTTP 200
 [Asserts]
 jsonpath "$.visitorSubmissions" == 0
 
+# A token is accepted once the minimum fill time has passed. Its nonce is the
+# submission's key.
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.7
 Origin: https://www.example.com
-Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}},{"question":"{{remark}}","answer":{"kind":"text","value":"public-suite-answer-6d2b19"}}]}
+[Options]
+delay: 1100
+{"revision":1,"token":"{{token_first}}","website":"","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}},{"question":"{{remark}}","answer":{"kind":"text","value":"public-suite-answer-6d2b19"}}]}
 HTTP 200
 [Asserts]
 header "Access-Control-Allow-Origin" == "https://www.example.com"
@@ -148,13 +181,14 @@ HTTP 200
 [Asserts]
 jsonpath "$.visitorSubmissions" == 1
 
-# The same submission again answers the same and creates nothing.
+# The same token and answers again answer the same and create nothing; a
+# supplied key does not replace the token's.
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.8
 Origin: https://www.example.com
 Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}},{"question":"{{remark}}","answer":{"kind":"text","value":"public-suite-answer-6d2b19"}}]}
+{"revision":1,"token":"{{token_first}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}},{"question":"{{remark}}","answer":{"kind":"text","value":"public-suite-answer-6d2b19"}}]}
 HTTP 200
 [Asserts]
 body == "{\"status\":\"received\"}"
@@ -162,9 +196,8 @@ body == "{\"status\":\"received\"}"
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.9
 Origin: https://www.example.com
-Idempotency-Key: hurl-public-visitor-0001
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":false}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
+{"revision":1,"token":"{{token_first}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":false}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
 HTTP 409
 [Asserts]
 jsonpath "$.code" == "request_key_conflict"
@@ -179,9 +212,8 @@ jsonpath "$.visitorSubmissions" == 1
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.10
 Origin: https://www.example.com
-Idempotency-Key: hurl-public-visitor-0002
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{email}}","answer":{"kind":"text","value":"public-suite-answer-6d2b19"}}]}
+{"revision":1,"token":"{{token_invalid}}","answers":[{"question":"{{email}}","answer":{"kind":"text","value":"public-suite-answer-6d2b19"}}]}
 HTTP 422
 [Asserts]
 header "Access-Control-Allow-Origin" == "https://www.example.com"
@@ -193,37 +225,75 @@ body not contains "public-suite-answer-6d2b19"
 
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.11
-Idempotency-Key: hurl-public-visitor-0003
 Content-Type: application/json
-{"revision":2,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
+{"revision":2,"token":"{{token_stale}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
 HTTP 409
 [Asserts]
 jsonpath "$.code" == "form_changed"
 jsonpath "$.retryable" == true
 
+# Without a token, and with one this process did not sign.
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.12
+Idempotency-Key: hurl-public-visitor-0003
 Content-Type: application/json
 {"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
 HTTP 400
 [Asserts]
-jsonpath "$.code" == "invalid_request"
+jsonpath "$.code" == "form_token_required"
+
+POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.104
+Content-Type: application/json
+{"revision":1,"token":"bm90LWEtdG9rZW4.c2lnbmF0dXJl","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
+HTTP 409
+[Asserts]
+jsonpath "$.code" == "form_expired"
+jsonpath "$.retryable" == true
 
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.13
-Idempotency-Key: hurl-public-visitor-0004
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{remark}}","blank":true}]}
+{"revision":1,"token":"{{token_blank}}","answers":[{"question":"{{remark}}","blank":true}]}
 HTTP 400
 [Asserts]
 jsonpath "$.code" == "invalid_request"
 
+# A filled decoy field and a token sent at once are discarded, and answered
+# exactly like an acceptance.
+POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.105
+Content-Type: application/json
+{"revision":1,"token":"{{token_decoy}}","website":"https://spam.example","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
+HTTP 200
+[Asserts]
+body == "{\"status\":\"received\"}"
+
+GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.106
+HTTP 200
+[Captures]
+token_fast: jsonpath "$.token"
+
+POST {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.100.106
+Content-Type: application/json
+{"revision":1,"token":"{{token_fast}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":true}},{"question":"{{email}}","answer":{"kind":"text","value":"visitor-6d2b19@example.com"}}]}
+HTTP 200
+[Asserts]
+body == "{\"status\":\"received\"}"
+
+GET {{base_url}}/instruments/{{instrument}}/progress
+Authorization: Bearer {{owner_token}}
+HTTP 200
+[Asserts]
+jsonpath "$.visitorSubmissions" == 1
+
 # A caller with no origin may submit.
 POST {{public_url}}/f/{{instrument}}
 X-Forwarded-For: 198.51.100.14
-Idempotency-Key: hurl-public-visitor-0005
 Content-Type: application/json
-{"revision":1,"answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":false}},{"question":"{{email}}","answer":{"kind":"text","value":"server-6d2b19@example.com"}}]}
+{"revision":1,"token":"{{token_server}}","answers":[{"question":"{{visited}}","answer":{"kind":"boolean","value":false}},{"question":"{{email}}","answer":{"kind":"text","value":"server-6d2b19@example.com"}}]}
 HTTP 200
 [Asserts]
 header "Access-Control-Allow-Origin" not exists

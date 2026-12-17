@@ -78,11 +78,23 @@ removes what gets through.
       200,000 distinct keys holding at most 100,000 buckets with a shared overflow bucket
       pass, as does the process-wide limit of 20. `tests/api/public-acceptance.py` shows
       the same `429` black-box.)
-- [ ] M2: The form document carries a signed token. Unless plain posts are enabled
+- [x] M2: The form document carries a signed token. Unless plain posts are enabled
       for the requesting origin, a submission is accepted only with a
       token that is authentic, current and old enough, an empty decoy field, and correct
       proof of work when the instrument requires it. Each failure has the outcome listed
       under Validation and Acceptance.
+      (2026-12-17: `mondo-server-public` shows no token `400 form_token_required`, a
+      forged, aged, future or other-form token `409 form_expired`, a token of revision 1
+      with revision 2 `409 form_changed`; a token sent too soon, a filled decoy and
+      missing or wrong proof of work answer `{"status":"received"}` and store nothing; a
+      found counter is stored; a token signed with the previous key is accepted after a
+      rotation; the window edges hold to the millisecond (1,999 ms dropped, 2,000 ms
+      accepted, 5,000 ms in the future tolerated, 5,001 ms expired, 7,200,000 ms
+      accepted, 7,200,001 ms expired); with plain posts on, an allowed origin with a key
+      is stored and the same post without an origin or a key is refused. The `public`
+      Hurl suite fetches and ages tokens, reuses one for the replay and the conflict,
+      and shows a drop leaves the owner's count unchanged. `docs/openapi-public.json`
+      is regenerated.)
 - [ ] M3: Accepted visitor responses for one instrument in one UTC day never exceed its cap
       under concurrency, and the submission that fills the cap publishes one
       `instrument.intake_limit_reached` fact.
@@ -104,6 +116,32 @@ key through expiry. The existing API result union also lacks a 429 alternative.
 
 
 ## Decision Log
+
+- Decision: The token holds its time of issue in milliseconds, not seconds, and a token
+  dated up to five seconds ahead of the verifying process's clock is accepted (and,
+  being younger than the minimum, dropped if sent at once).
+  Rationale: In whole seconds a one-second minimum admitted a token posted a few
+  milliseconds after a read that straddled a second boundary, which made the minimum
+  meaningless at small values and the Hurl case flaky. Replicas behind one hostname
+  have slightly different clocks; refusing a token a replica issued a moment "in the
+  future" would send real visitors back to reread the form.
+  Date: 2026-12-17
+
+- Decision: With a valid token, `Idempotency-Key` is ignored and the nonce is the key.
+  A decoy value that is not a string counts as filled. A JSON body that passes the
+  tokenless rule without a key is `400 invalid_request`; only the HTML post of
+  `docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md` may
+  derive its key after validation (`DeriveAfterValidation`).
+  Rationale: The plan's step 4 and step 7; a script that fills the decoy with a number
+  is still a script.
+  Date: 2026-12-17
+
+- Decision: The conformance runner starts `mondo-public` with a one-second minimum fill
+  time and a maximum token age of 3,600 seconds.
+  Rationale: The runner's receipt window is two hours, and the validator refuses a
+  maximum age that is not shorter, so the default of 7,200 would stop the process; a
+  one-second minimum keeps the suites quick while still exercising the drop.
+  Date: 2026-12-17
 
 - Decision: The sweep of refilled buckets runs inside the request that finds 30 seconds
   have passed, not on a timer thread. Overflow is one bucket per class. A submission is

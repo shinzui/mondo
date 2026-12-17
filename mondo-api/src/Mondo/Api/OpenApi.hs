@@ -2,7 +2,7 @@
 
 module Mondo.Api.OpenApi (openApi, publicOpenApi) where
 
-import Control.Lens (at, ix, (%~), (&), (.~), (?~), (^.))
+import Control.Lens (at, ix, (%~), (&), (.~), (?~))
 import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.OpenApi
 import Data.OpenApi qualified as OpenApi
@@ -93,7 +93,7 @@ publicOpenApi =
     & paths . ix "/f/{instrumentId}" . post . traverse . operationId ?~ "submitPublicForm"
     & paths . ix "/f/{instrumentId}" . options . traverse . operationId ?~ "preflightPublicForm"
     & paths . ix "/f/{instrumentId}" . post . traverse . description
-      ?~ "Submit a visitor's answers. Refusals come in this order: 413 for a body over the limit, 400 for too many answer entries, 404 when the form is unavailable, 403 for an origin the form does not allow, 400 for a malformed body or a missing key, then 409 or 422 from the submission itself. A replay with the same key and answers answers 200 again and creates nothing."
+      ?~ "Submit a visitor's answers. Refusals come in this order: 429 for a client over its rate, 413 for a body over the limit, 400 for too many answer entries, 404 when the form is unavailable, 403 for an origin the form does not allow, 400 for a malformed envelope, then the form token: 400 form_token_required without one, 409 form_expired for a token that is not authentic, names another form, or is past its age, and 409 form_changed for a token of another revision. A submission that fails the automation check (sent too soon after the read, the decoy field filled, missing or wrong proof of work) is discarded and answered exactly like an acceptance. Then 409 or 422 from the submission itself. The token's nonce is the submission's key, so a retry with the same token and answers answers 200 again and creates nothing. Without a token, Idempotency-Key is required."
     -- The form read and the preflight refuse only an unavailable form or
     -- store; the lenient Origin header never fails to parse.
     & paths . ix "/f/{instrumentId}" . get . traverse . responses . responses %~ withoutStatuses [400, 403, 409, 422]
@@ -107,8 +107,6 @@ publicOpenApi =
     & paths . ix "/f/{instrumentId}" . get . traverse . responses . responses . at 429 ?~ rateLimitedResponse
     & paths . ix "/f/{instrumentId}" . post . traverse . responses . responses . at 429 ?~ rateLimitedResponse
     & paths . ix "/f/{instrumentId}" . options . traverse . responses . responses . at 429 ?~ rateLimitedResponse
-    & paths . ix "/f/{instrumentId}" . post . traverse . parameters . traverse . _Inline
-      %~ (\parameter -> if parameter ^. name == "Idempotency-Key" then parameter & required ?~ True else parameter)
     & nullableProbeTimestamp
 
 -- | The limiter's refusal, given before any lookup and the same for every

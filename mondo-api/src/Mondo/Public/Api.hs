@@ -6,6 +6,7 @@ module Mondo.Public.Api
   ( PublicApi (..),
     PublicFormApi (..),
     PublicFormDocument (..),
+    PublicWork (..),
     PublicSubmission (..),
     PublicAnswerEntry (..),
     SubmissionBody (..),
@@ -16,11 +17,12 @@ module Mondo.Public.Api
   )
 where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), Value)
+import Data.Aeson (FromJSON (..), Options (..), ToJSON (..), Value, defaultOptions, genericToEncoding, genericToJSON)
 import Data.OpenApi (ToSchema (..))
 import Data.Proxy (Proxy (..))
 import Data.SOP (I (..), NS (..))
 import Data.Text (Text)
+import Data.Time (UTCTime)
 import GHC.Generics (Generic)
 import Mondo.Api.Problem (Problem, ProblemJSON, ProblemResponsesWith, Result)
 import Mondo.Instrument.AuthoringApi (JsonObject)
@@ -45,7 +47,7 @@ data PublicFormApi mode = PublicFormApi
   { readForm :: mode :- MultiVerb 'GET '[JSON] (ProblemResponsesWith 200 "The public form" "Form unavailable" PublicFormDocument) (Result PublicFormDocument),
     submitForm ::
       mode
-        :- Header' '[Optional, Lenient, Description "A key the page chooses for this submission and repeats on a retry"] "Idempotency-Key" Text
+        :- Header' '[Optional, Lenient, Description "A key for a submission without a form token, repeated on a retry. Ignored when the body carries a valid token, whose nonce is the key."] "Idempotency-Key" Text
           :> ReqBody' '[Required, Lenient] '[JSON] SubmissionBody
           :> MultiVerb 'POST '[JSON] (ProblemResponsesWith 200 "Submission received" "Form unavailable" Received) (Result Received),
     preflight :: mode :- MultiVerb 'OPTIONS '[JSON] PreflightResponses PreflightResult
@@ -61,7 +63,31 @@ data PublicFormDocument = PublicFormDocument
     attribution :: !Text,
     retentionDays :: !Natural,
     -- | Each question exactly as a revision's definition encodes it.
-    questions :: ![JsonObject]
+    questions :: ![JsonObject],
+    -- | The signed form token to send back with the answers. Each read
+    -- issues a new one, and one token admits one response.
+    token :: !Text,
+    -- | Seconds after issue before the token is accepted.
+    minimumFillSeconds :: !Natural,
+    -- | When the token stops being accepted.
+    expiresAt :: !UTCTime,
+    -- | The name of a field the page hides from people and sends empty.
+    decoyField :: !Text,
+    -- | Present when the owner requires proof of work.
+    work :: !(Maybe PublicWork)
+  }
+  deriving stock (Eq, Generic, Show)
+  deriving anyclass (FromJSON, ToSchema)
+
+instance ToJSON PublicFormDocument where
+  toJSON = genericToJSON defaultOptions {omitNothingFields = True}
+  toEncoding = genericToEncoding defaultOptions {omitNothingFields = True}
+
+-- | Find a decimal counter such that the SHA-256 digest of the token, a colon
+-- and the counter begins with @bits@ zero bits; send it as @work@.
+data PublicWork = PublicWork
+  { algorithm :: !Text,
+    bits :: !Natural
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
@@ -73,7 +99,14 @@ attributionStatement =
 
 data PublicSubmission = PublicSubmission
   { revision :: !Natural,
-    answers :: ![PublicAnswerEntry]
+    answers :: ![PublicAnswerEntry],
+    -- | The token of the form this answers. Required unless the owner allows
+    -- plain posts and the request comes from an allowed origin.
+    token :: !(Maybe Text),
+    -- | The decoy field; a person leaves it empty.
+    website :: !(Maybe Text),
+    -- | The proof-of-work counter, when the form asks for one.
+    work :: !(Maybe Text)
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (ToJSON, ToSchema)

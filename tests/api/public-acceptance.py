@@ -131,11 +131,21 @@ def main():
     status, _, _ = public("GET", f"/f/{form}", headers={"traceparent": "00-5234567890abcdef1234567890abcdef-1234567890abcdef-01"})
     assert status == 200, status
 
-    # Credentials change nothing, and no response sets a cookie.
+    # Credentials change nothing, and no response sets a cookie. Each form
+    # read issues a new token, so only the stable fields are compared.
+    def stable(answer):
+        status, response_headers, data = answer
+        if status == 200 and data.startswith(b"{"):
+            document = json.loads(data)
+            if "token" in document:
+                assert document.pop("token") and document.pop("expiresAt"), document
+                data = json.dumps(document, sort_keys=True).encode()
+        return status, response_headers, data
+
     for path in (f"/f/{form}", f"/f/{UNKNOWN}", "/instruments", "/health/ready"):
         plain = public("GET", path)
         credentialed = public("GET", path, headers={"Cookie": "session=1", "Authorization": "Bearer " + os.environ[OWNER]})
-        assert plain == credentialed, (path, plain, credentialed)
+        assert stable(plain) == stable(credentialed), (path, plain, credentialed)
         assert all(name.lower() != "set-cookie" for name, _ in plain[1]), plain
     status, _, data = public("GET", "/instruments", headers={"Authorization": "Bearer " + os.environ[OWNER]})
     assert (status, json.loads(data)["code"]) == (404, "route_not_found"), (status, data)

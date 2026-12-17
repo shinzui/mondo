@@ -124,6 +124,8 @@ data ProblemCode
   | FormChanged
   | OriginNotAllowed
   | RateLimited
+  | FormExpired
+  | FormTokenRequired
   | ViewPending
   | DependencyUnavailable
   | InternalError
@@ -181,6 +183,8 @@ problemFor value =
       FormNotFound -> ("form_not_found", 404, "Form unavailable", "No public form is available at this address.", False)
       FormChanged -> ("form_changed", 409, "Form changed", "Read the form again and answer its current revision.", True)
       OriginNotAllowed -> ("origin_not_allowed", 403, "Origin not allowed", "This form does not accept submissions from this page.", False)
+      FormExpired -> ("form_expired", 409, "Form expired", "Read the form again and resubmit with its new token.", True)
+      FormTokenRequired -> ("form_token_required", 400, "Form token required", "Read the form and send its token with the answers.", False)
       RateLimited -> ("rate_limited", 429, "Too many requests", "Wait the number of seconds in Retry-After before trying again.", True)
       ViewPending -> ("view_pending", 503, "Instrument view pending", "Retry the request using the same idempotency key.", True)
       DependencyUnavailable -> ("dependency_unavailable", 503, "Dependency unavailable", "The operation is temporarily unavailable.", True)
