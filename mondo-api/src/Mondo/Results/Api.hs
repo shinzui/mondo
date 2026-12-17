@@ -5,6 +5,8 @@ module Mondo.Results.Api
     ReadResponseResult,
     ResultsPage (..),
     ProgressResult (..),
+    IntakeReport (..),
+    IntakeHour (..),
     InvitationResult (..),
     InstrumentResults (..),
     QuestionResult (..),
@@ -38,6 +40,39 @@ import Relay.Pagination.Servant (RelayPage, RelayPageError)
 import Relay.Pagination.Servant.OpenApi ()
 import Servant.API
 import Servant.API.MultiVerb (AsUnion (..), MultiVerb, RespondAs)
+
+-- | Requests to a public instrument by UTC hour and outcome. Accepted totals
+-- follow the instrument's disclosure policy: a suppressed count is null and
+-- no breakdown reveals it.
+data IntakeReport = IntakeReport
+  { instrumentId :: !Text,
+    from :: !UTCTime,
+    to :: !UTCTime,
+    -- | Accepted visitor responses in the range, when disclosable.
+    accepted :: !(Maybe Natural),
+    hours :: ![IntakeHour]
+  }
+  deriving stock (Eq, Generic, Show)
+  deriving anyclass (FromJSON, ToSchema)
+
+instance ToJSON IntakeReport where
+  toJSON = genericToJSON defaultOptions {omitNothingFields = True}
+
+data IntakeHour = IntakeHour
+  { hour :: !UTCTime,
+    -- | Accepted in this hour, when every hour's count is disclosable.
+    accepted :: !(Maybe Natural),
+    -- | Requests by outcome other than accepted: replayed, invalid_answers,
+    -- dropped_decoy, dropped_too_fast, dropped_work, refused_token,
+    -- refused_origin, refused_rate, refused_cap, invalid_request,
+    -- unavailable and read. Replays are left out while accepted is.
+    outcomes :: !(Map Text Natural)
+  }
+  deriving stock (Eq, Generic, Show)
+  deriving anyclass (FromJSON, ToSchema)
+
+instance ToJSON IntakeHour where
+  toJSON = genericToJSON defaultOptions {omitNothingFields = True}
 
 data ProgressResult = ProgressResult
   { asked :: !(Maybe Natural),
@@ -205,6 +240,12 @@ type ReadResponseResult = "responses" :> Authenticated :> Capture "responseId" T
 
 data InstrumentResultsApi mode = InstrumentResultsApi
   { instrumentProgress :: mode :- "progress" :> GetResult ProgressResult,
+    instrumentIntake ::
+      mode
+        :- "intake"
+          :> QueryParam' '[Required, Strict, Description "First UTC hour of the range, inclusive"] "from" UTCTime
+          :> QueryParam' '[Required, Strict, Description "End of the range, exclusive; at most 31 days after from"] "to" UTCTime
+          :> GetResult IntakeReport,
     instrumentInvitations :: mode :- "invitations" :> GetPage (Connection InvitationResult),
     instrumentResults :: mode :- "results" :> QueryParam "revision" Natural :> GetPage InstrumentResults,
     openAnswers :: mode :- "results" :> "questions" :> Capture "questionId" Text :> "answers" :> QueryParam "revision" Natural :> GetPage OpenAnswerPage,

@@ -49,6 +49,7 @@ import Mondo.Response.Authoring qualified as Response
 import Mondo.Response.Command (responseStreamFor)
 import Mondo.Response.Identity (CollectionMode (..), ResponseId, responseIdText)
 import Mondo.Response.Identity qualified as Response
+import Mondo.Response.Intake (pruneIntakeCounts)
 import Mondo.Response.Opening qualified as Response
 import Mondo.Response.Path (AnswerEdit (..), AnswerPatch (..), PatchEntry (..))
 import Mondo.Response.Visitor
@@ -152,6 +153,7 @@ main =
 
       verifyStaleForms config app caller keys instrument
       verifyDailyCap config app caller keys
+      verifyIntakePruning config
 
 -- The daily cap ------------------------------------------------------------
 
@@ -243,6 +245,23 @@ verifyDailyCap config app caller keys = do
     head' = \case
       found : _ -> found
       [] -> error "No admitted key."
+
+-- | Pruning removes only whole UTC days older than the window, at most a
+-- thousand rows a call.
+verifyIntakePruning :: AppConfig -> IO ()
+verifyIntakePruning config = do
+  -- Day arithmetic in UTC, as the worker does it, so a daylight-saving
+  -- change in the session's zone cannot move the edge.
+  let utc offset = "((date_trunc('day', now() AT TIME ZONE 'UTC') - interval '" <> offset <> "') AT TIME ZONE 'UTC')"
+      prune = runStore config.store (runTransaction (pruneIntakeCounts 90)) >>= either (fail . show) pure
+      remaining = countFor config "SELECT count(*) FROM mondo.public_intake_counts WHERE instrument_id LIKE 'instrument_prune%'" ""
+  execute config ("INSERT INTO mondo.public_intake_counts SELECT 'instrument_prune' || index, " <> utc "91 days" <> ", 'read', 1 FROM generate_series(1, 1500) AS index")
+  execute config ("INSERT INTO mondo.public_intake_counts VALUES ('instrument_prune_edge', " <> utc "90 days" <> ", 'read', 1), ('instrument_prune_late', " <> utc "90 days 1 hour" <> ", 'read', 1), ('instrument_prune_today', " <> utc "0 days" <> ", 'read', 1)")
+  removed <- traverse (const prune) [1 .. 3 :: Int]
+  unless (removed == [1000, 501, 0]) (fail ("Pruning was not bounded to old days: " <> show removed))
+  left <- remaining
+  unless (left == 2) (fail ("Pruning removed counts within the window: " <> show left))
+  execute config "DELETE FROM mondo.public_intake_counts WHERE instrument_id LIKE 'instrument_prune%'"
 
 execute :: AppConfig -> Text -> IO ()
 execute config sql =

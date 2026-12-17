@@ -173,6 +173,7 @@ library public-endpoint
     Mondo.Public.Boot
     Mondo.Public.ClientKey
     Mondo.Public.Config
+    Mondo.Public.Counters
     Mondo.Public.FormToken
     Mondo.Public.Handler
     Mondo.Public.Headers
@@ -180,10 +181,12 @@ library public-endpoint
 
   build-depends:
     aeson >=2.2 && <2.4,
+    async >=2.2 && <2.3,
     base >=4.21 && <4.22,
     bytestring >=0.12 && <0.13,
     containers >=0.7 && <0.8,
     crypton >=1.0 && <1.2,
+    hs-opentelemetry-api,
     http-types >=0.12 && <0.13,
     iproute >=1.7 && <1.8,
     mondo-api ==0.1.0.0,
@@ -199,6 +202,7 @@ library public-endpoint
     stm >=2.5 && <2.6,
     text >=2.1 && <2.2,
     time >=1.14 && <1.15,
+    unordered-containers >=0.2 && <0.3,
     vault >=0.3 && <0.4,
     vector >=0.13 && <0.14,
     wai >=3.2 && <3.3,

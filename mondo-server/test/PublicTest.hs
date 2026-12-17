@@ -15,12 +15,14 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.CaseInsensitive (CI)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
-import Data.Time (getCurrentTime)
+import Data.Time (UTCTime (..), addUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Format.ISO8601 (iso8601Show)
 import Mondo.Api.Problem (ProblemCode (FormChanged, FormExpired))
 import Mondo.App.Config (AppConfig (..), withAppConfig)
 import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
@@ -33,14 +35,18 @@ import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
 import Mondo.Public.App (mkPublicAppWith)
+import Mondo.Public.App qualified as Public
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, validWork)
 import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey)
 import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
 import Mondo.Public.RateLimit (Limiter, RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
 import Mondo.Response.Visitor (readPublicForm)
-import Mondo.Results.Policy (ProgressTotals (..))
+import Mondo.Results.Intake (IntakeHour (..), IntakeReport (..), discloseIntake, instrumentIntake)
+import Mondo.Results.Policy (ProgressTotals (..), disclosurePolicy)
 import Mondo.Results.Progress (instrumentProgress)
+import Mondo.Results.Reader (ResultsError (MissingInstrument))
 import Mondo.Subject (Caller (..), SubjectKind (..), parseSubjectRef)
 import Network.HTTP.Types (Method, methodGet, methodOptions, methodPost, methodPut, status200, statusCode)
 import Network.HTTP.Types.Header (HeaderName, hContentType)
@@ -82,10 +88,11 @@ main =
       -- The functional checks send many requests from one peer; the rate
       -- checks below use their own limiter and clock.
       unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
-      app <- mkPublicAppWith unlimited config public healthy healthy
+      counters <- newCounters config.meter
+      app <- mkPublicAppWith unlimited counters config public healthy healthy
       clock <- newIORef 1000
       limiter <- newLimiter defaultRates (readIORef clock)
-      limited <- mkPublicAppWith limiter config public healthy healthy
+      limited <- mkPublicAppWith limiter counters config public healthy healthy
       ownerRef <- maybe (fail "Invalid fixture owner.") pure (parseSubjectRef fixtureSubject)
       let caller = Caller ownerRef Person Nothing False
 
@@ -100,6 +107,9 @@ main =
       verifyRateLimits clock limited path
       verifyAutomation config owner caller public unlimited instrument path
       verifyCap url config owner caller app
+      verifyCounters url config owner caller counters app limited
+      verifyCounterBounds config
+      verifyDisclosure
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
       verifyDisconnected url app limited path
@@ -291,11 +301,13 @@ verifyDisconnected url app limited path = do
 
 verifyAutomation :: AppConfig -> Application -> Caller -> PublicSettings -> Limiter -> InstrumentId -> ByteString -> IO ()
 verifyAutomation config owner caller public unlimited instrument path = do
+  counters <- newCounters config.meter
   let healthy = boolCheck "all" (pure True)
+      withCounters limiter = Public.mkPublicAppWith limiter counters
       answers = submissionBody 1 [(q1, boolean True), (q2, text "carol@example.com")]
       post app target value = send app methodPost target json (Just (encode value))
       visitors = either (const Nothing) (.visitorSubmissions) <$> instrumentProgress config caller instrument
-  app <- mkPublicAppWith unlimited config public healthy healthy
+  app <- withCounters unlimited config public healthy healthy
   before <- visitors
   -- The form document carries the token, its window and the decoy name.
   document <- send app methodGet path [] Nothing
@@ -309,7 +321,7 @@ verifyAutomation config owner caller public unlimited instrument path = do
           pure ()
     _ -> fail ("The form document lacks its token fields: " <> show document.simpleBody)
   -- Too soon after the read: answered as received, and nothing is created.
-  patient <- mkPublicAppWith unlimited config public {automation = automationWith 60 [] tokenKey} healthy healthy
+  patient <- withCounters unlimited config public {automation = automationWith 60 [] tokenKey} healthy healthy
   early <- formToken patient path
   tooFast <- post patient path (withToken early answers)
   expectReceived tooFast
@@ -351,7 +363,7 @@ verifyAutomation config owner caller public unlimited instrument path = do
   crossed <- post app path (withToken crossToken answers)
   expectProblem 409 "form_expired" crossed
   -- After a key rotation, a token signed with the previous key still works.
-  rotated <- mkPublicAppWith unlimited config public {automation = automationWith 0 [tokenKey] "public-endpoint-rotated-form-token-key-32"} healthy healthy
+  rotated <- withCounters unlimited config public {automation = automationWith 0 [tokenKey] "public-endpoint-rotated-form-token-key-32"} healthy healthy
   beforeRotation <- formToken app path
   rotatedAnswer <- post rotated path (withToken beforeRotation answers)
   expectReceived rotatedAnswer
@@ -444,6 +456,111 @@ verifyCap url config owner caller app = do
     head' = \case
       found : _ -> found
       [] -> error "No response."
+
+-- Counts and the owner's report ------------------------------------------------
+
+-- | Each request is counted once by instrument, hour and outcome, a first
+-- acceptance by the guard, and an unknown identifier stores nothing. The
+-- owner reads the counts; another person cannot.
+verifyCounters :: Text -> AppConfig -> Application -> Caller -> Counters -> Application -> Application -> IO ()
+verifyCounters url config owner caller counters app limited = do
+  flushCounters config counters
+  instrument <- openInstrument config owner caller "Counted public form"
+  let identifier = instrumentIdText instrument
+      path = "/f/" <> Text.encodeUtf8 identifier
+      answers = submissionBody 1 [(q1, boolean True), (q2, text "erin@example.com")]
+      post headers value = send app methodPost path (headers <> json) (Just (encode value))
+      counted = psqlScalar url ("SELECT string_agg(outcome || '=' || total, ',' ORDER BY outcome) FROM (SELECT outcome, sum(count) AS total FROM mondo.public_intake_counts WHERE instrument_id='" <> Text.unpack identifier <> "' GROUP BY outcome) totals")
+  send app methodGet path [] Nothing >>= expectStatus 200
+  send app methodOptions path [("Origin", allowed)] Nothing >>= expectStatus 204
+  token <- formToken app path
+  post [] (withToken token answers) >>= expectStatus 200
+  post [] (withToken token answers) >>= expectStatus 200
+  decoyToken <- formToken app path
+  post [] (Object (KeyMap.insert "website" (String "filled") (case withToken decoyToken answers of Object fields -> fields; _ -> mempty))) >>= expectStatus 200
+  post [] answers >>= expectProblem 400 "form_token_required"
+  post [("Origin", other)] answers >>= expectProblem 403 "origin_not_allowed"
+  invalidToken <- formToken app path
+  post [] (withToken invalidToken (submissionBody 1 [(q2, text "erin@example.com")])) >>= expectProblem 422 "answer_invalid"
+  limitedAnswers <- traverse (const (sendFrom (peer 77) limited methodPost path json (Just (encode answers)))) [1 .. 7 :: Int]
+  forM_ (take 6 limitedAnswers) (expectProblem 400 "form_token_required")
+  forM_ (drop 6 limitedAnswers) (expectProblem 429 "rate_limited")
+  send app methodPost wellFormedUnknown json (Just (encode answers)) >>= expectProblem 404 "form_not_found"
+  flushCounters config counters
+  first <- counted
+  let expected = "accepted=1,dropped_decoy=1,invalid_answers=1,read=5,refused_origin=1,refused_rate=1,refused_token=7,replayed=1"
+  unless (first == expected) (fail ("The counts were not one per request: " <> first))
+  -- More requests add to the same rows.
+  forM_ [1 .. 3 :: Int] (const (send app methodGet path [] Nothing >>= expectStatus 200))
+  flushCounters config counters
+  again <- counted
+  unless (again == "accepted=1,dropped_decoy=1,invalid_answers=1,read=8,refused_origin=1,refused_rate=1,refused_token=7,replayed=1") (fail ("Later counts were not merged: " <> again))
+  rows <- psqlScalar url ("SELECT count(*) - count(DISTINCT (hour, outcome)) FROM mondo.public_intake_counts WHERE instrument_id='" <> Text.unpack identifier <> "'")
+  unless (rows == "0") (fail "An hour and outcome has more than one row.")
+  unknown <- psqlScalar url "SELECT count(*) FROM mondo.public_intake_counts WHERE instrument_id='instrument_01h455vb4pex5vsknk084sn0zz'"
+  unless (unknown == "0") (fail "An unknown identifier was stored.")
+  -- The owner's report, over the authenticated API.
+  now <- getCurrentTime
+  let hourStart = now {utctDayTime = fromIntegral (floor (utctDayTime now / 3600) * 3600 :: Integer)}
+      from = addUTCTime (-3600) hourStart
+      to = addUTCTime 7200 hourStart
+      stamp = Text.encodeUtf8 . Text.pack . iso8601Show
+      reportPath start end = "/instruments/" <> Text.encodeUtf8 identifier <> "/intake?from=" <> stamp start <> "&to=" <> stamp end
+  report <- sendJson owner methodGet (reportPath from to) Nothing Nothing
+  expectStatus 200 report
+  case decode report.simpleBody of
+    Just (Object fields)
+      | KeyMap.lookup "accepted" fields == Just (Number 1),
+        Just (Array hours) <- KeyMap.lookup "hours" fields,
+        sum [count | Object hour <- foldr (:) [] hours, Just (Object outcomes) <- [KeyMap.lookup "outcomes" hour], Just (Number count) <- [KeyMap.lookup "read" outcomes]] == 8,
+        all (\case Object hour -> maybe False (\case Object outcomes -> not (KeyMap.member "accepted" outcomes); _ -> False) (KeyMap.lookup "outcomes" hour); _ -> False) hours ->
+          pure ()
+    _ -> fail ("The owner's report is not as counted: " <> show report.simpleBody)
+  forM_ [reportPath from (addUTCTime (32 * 86400) from), reportPath to from] $ \badRange -> do
+    refusedRange <- sendJson owner methodGet badRange Nothing Nothing
+    unless
+      (statusCode refusedRange.simpleStatus == 400 && "invalid_request" `Bytes.isInfixOf` Lazy.toStrict refusedRange.simpleBody)
+      (fail ("A range over 31 days or ending before it starts was not refused: " <> show refusedRange.simpleBody))
+  stranger <- maybe (fail "Invalid stranger.") pure (parseSubjectRef "person:public-intake-stranger")
+  refused <- instrumentIntake config (Caller stranger Person Nothing False) instrument from to
+  unless (refused == Left MissingInstrument) (fail ("Another person read the intake report: " <> show refused))
+
+-- | One interval holds at most a thousand instruments.
+verifyCounterBounds :: AppConfig -> IO ()
+verifyCounterBounds config = do
+  counters <- newCounters config.meter
+  key <- newOutcomeKey
+  let stub _ reply = reply (responseLBS status200 [] "")
+      counting = countRequests counters key stub
+      identifier index = "instrument_01h455vb4pex5vsknk08" <> Text.justifyRight 6 '0' (Text.pack (show (index :: Int)))
+  forM_ [1 .. 1001] $ \index -> send counting methodGet ("/f/" <> Text.encodeUtf8 (identifier index)) [] Nothing
+  held <- bufferedInstruments counters
+  unless (held == 1000) (fail ("The counters held " <> show held <> " instruments."))
+
+-- | Accepted totals follow the disclosure policy, and no breakdown reveals a
+-- suppressed count.
+verifyDisclosure :: IO ()
+verifyDisclosure = do
+  disclosure <- maybe (fail "No disclosure.") pure (disclosurePolicy Attributed 5)
+  let first = read "2026-12-17 01:00:00 UTC"
+      second = read "2026-12-17 02:00:00 UTC"
+      report = discloseIntake disclosure [(first, "accepted", 2), (first, "replayed", 1), (first, "dropped_decoy", 4), (second, "accepted", 6)]
+  case report of
+    IntakeReport (Just 8) [IntakeHour _ Nothing early, IntakeHour _ Nothing _]
+      | early == Map.fromList [("dropped_decoy", 4)] -> pure ()
+    _ -> fail ("A small hourly count was disclosed: " <> show report)
+  case discloseIntake disclosure [(first, "accepted", 2), (first, "read", 9)] of
+    IntakeReport Nothing [IntakeHour _ Nothing outcomes] | outcomes == Map.fromList [("read", 9)] -> pure ()
+    unexpected -> fail ("A small total was disclosed: " <> show unexpected)
+  case discloseIntake disclosure [(first, "accepted", 5), (second, "accepted", 0), (second, "replayed", 2)] of
+    IntakeReport (Just 5) [IntakeHour _ (Just 5) _, IntakeHour _ (Just 0) later] | later == Map.fromList [("replayed", 2)] -> pure ()
+    unexpected -> fail ("A disclosable breakdown was hidden: " <> show unexpected)
+
+psqlScalar :: Text -> String -> IO String
+psqlScalar url sql = do
+  (code, out, errors) <- readProcessWithExitCode "psql" ["-X", "-q", "-A", "-t", "-d", Text.unpack url, "-c", sql] ""
+  unless (code == ExitSuccess) (fail ("Reading the test database failed: " <> errors))
+  pure (filter (/= '\n') out)
 
 -- Rate limits -----------------------------------------------------------------
 

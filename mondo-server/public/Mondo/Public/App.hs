@@ -1,6 +1,6 @@
 -- | The public WAI application. Its middleware runs, outermost first: the
--- request log, the response headers, rejection formatting, the body limit,
--- the rate limiter, then the routes.
+-- request log, the response headers, the outcome counter, rejection
+-- formatting, the body limit, the rate limiter, then the routes.
 module Mondo.Public.App (mkPublicApp, mkPublicAppWith, publicRoute) where
 
 import Data.Text (Text)
@@ -9,6 +9,7 @@ import Mondo.App.Settings (Settings (..), revealSecret)
 import Mondo.Http.Problem (bodyLimit, errorFormatters, formatRejections)
 import Mondo.Http.RequestLog (TraceContext (..), observeRequests)
 import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Public.Counters (Counters, countRequests, newOutcomeKey)
 import Mondo.Public.Handler (PublicRuntime (..), publicServer)
 import Mondo.Public.Headers (newGrantKey, publicHeaders)
 import Mondo.Public.RateLimit (Limiter, monotonicSeconds, newLimiter, rateLimit)
@@ -18,15 +19,16 @@ import Servant.Health (ProbeCheck)
 import Servant.Server (Context (..))
 import Servant.Server.Generic (genericServeTWithContext)
 
-mkPublicApp :: AppConfig -> PublicSettings -> ProbeCheck -> ProbeCheck -> IO Application
-mkPublicApp config settings liveCheck readyCheck = do
+mkPublicApp :: Counters -> AppConfig -> PublicSettings -> ProbeCheck -> ProbeCheck -> IO Application
+mkPublicApp counters config settings liveCheck readyCheck = do
   limiter <- newLimiter settings.rate monotonicSeconds
-  mkPublicAppWith limiter config settings liveCheck readyCheck
+  mkPublicAppWith limiter counters config settings liveCheck readyCheck
 
 -- | The application with a given limiter, so a test can control its clock.
-mkPublicAppWith :: Limiter -> AppConfig -> PublicSettings -> ProbeCheck -> ProbeCheck -> IO Application
-mkPublicAppWith limiter config settings liveCheck readyCheck = do
+mkPublicAppWith :: Limiter -> Counters -> AppConfig -> PublicSettings -> ProbeCheck -> ProbeCheck -> IO Application
+mkPublicAppWith limiter counters config settings liveCheck readyCheck = do
   grants <- newGrantKey
+  outcomes <- newOutcomeKey
   let shared = config.settings
       runtime =
         PublicRuntime
@@ -34,11 +36,13 @@ mkPublicAppWith limiter config settings liveCheck readyCheck = do
             settings,
             keys = makeReceiptKeyring (revealSecret shared.receiptKey) (map revealSecret shared.previousReceiptKeys),
             window = fromIntegral shared.receiptHours * 3600,
-            grants
+            grants,
+            outcomes
           }
   pure
     ( observeRequests IgnoreCallerTrace publicRoute config.tracer
         . publicHeaders grants
+        . countRequests counters outcomes
         . formatRejections
         . bodyLimit settings.requestBytes
         . rateLimit settings.trustedProxies limiter

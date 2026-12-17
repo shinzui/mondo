@@ -85,6 +85,7 @@ library
     Mondo.Response.Retention
     Mondo.Response.Visitor
     Mondo.Response.Withdrawal
+    Mondo.Results.Intake
     Mondo.Results.Policy
     Mondo.Results.Progress
     Mondo.Results.Query

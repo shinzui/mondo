@@ -111,8 +111,21 @@ removes what gets through.
       role cannot delete, truncate or re-key a count. `just keiro-diff` classifies the
       contract event as additive and replay-neutral; `keiro-conformance`, migrations,
       removal and conformance pass.)
-- [ ] M4: Hourly counts by outcome are flushed at a bounded rate and read by the owner at
+- [x] M4: Hourly counts by outcome are flushed at a bounded rate and read by the owner at
       `GET /instruments/{instrumentId}/intake`.
+      (2026-12-17: `mondo-server-public` sends a read, a preflight, three token reads, an
+      acceptance, a replay, a decoy drop, a tokenless post, a foreign origin, invalid
+      answers, six token refusals and one rate refusal from a drained client, and a
+      post to an unknown identifier; one flush stores exactly
+      `accepted=1,dropped_decoy=1,invalid_answers=1,read=5,refused_origin=1,refused_rate=1,refused_token=7,replayed=1`
+      with the acceptance from the guard, nothing for the unknown identifier, and later
+      reads merged into the same rows. The owner reads the counts over HTTP; a range over
+      31 days or ending before it starts is `400`; another person gets
+      `MissingInstrument`; the typed client's agent read runs in conformance. A
+      thousand-and-first instrument is not buffered. `discloseIntake` with a minimum
+      group of five hides a small total, hourly accepted counts and replays while any
+      hour is small, and keeps other outcomes. `mondo-server-visitor` prunes 1,500 old
+      rows as 1,000 then 501 and keeps the edge day and today.)
 - [ ] M5: The four-thousand-submission drill passes inside `scripts/http-conformance`, the
       `intake` Hurl suite passes, and the ADRs and README are written.
 
@@ -138,6 +151,25 @@ key through expiry. The existing API result union also lacks a 429 alternative.
 
 
 ## Decision Log
+
+- Decision: The outcome of a request is reported by the handler into a per-request vault
+  cell and recorded by a middleware between the response headers and rejection
+  formatting, which falls back to the status for answers given before the handler (the
+  limiter's `429`, the body limit's `413`, a missing form's `404`). A `404` and a `503`
+  are `unavailable`; a `413`, a malformed envelope and a missing structure are
+  `invalid_request`; `form_changed` and `request_key_conflict` are `refused_token` as
+  the plan's table says.
+  Rationale: A drop is answered like an acceptance, so only the handler knows the
+  outcome, while refusals in middleware never reach it.
+  Date: 2026-12-17
+
+- Decision: The report's hourly accepted counts and replays appear only when every
+  hour's accepted count is zero or at least the minimum group size; the range total is
+  disclosed on its own; other outcomes are always shown.
+  Rationale: A disclosed total and all but one disclosed hour would reveal the last;
+  a replay shows that an hour had a response. Drops and refusals say nothing about
+  responses.
+  Date: 2026-12-17
 
 - Decision: A full cap is thrown from the handler as a complete `429` problem with
   `Retry-After`, rather than added to the route's `Result` union. Under the intake lock

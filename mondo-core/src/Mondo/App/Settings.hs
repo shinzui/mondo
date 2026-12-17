@@ -54,6 +54,8 @@ data Settings = Settings
     webhookWaitMillis :: !Int,
     linkDefaultDays :: !Int,
     linkMaximumDays :: !Int,
+    -- | Days of public intake counts the worker keeps after a day ends.
+    intakeCountDays :: !Int,
     limits :: !Limits
   }
 
@@ -77,6 +79,7 @@ settingsConfig =
     <*> defaultSetting "webhook.wait-ms" "Maximum time for one webhook attempt" boundedIntegralDecoder 3000
     <*> defaultSetting "links.default-days" "Link lifetime without an invitation deadline" boundedIntegralDecoder 30
     <*> defaultSetting "links.maximum-days" "Maximum link lifetime" boundedIntegralDecoder 180
+    <*> defaultSetting "public.intake-count-days" "Days of public intake counts kept after each UTC day ends" boundedIntegralDecoder 90
     <*> ( Limits
             <$> defaultSetting "limits.questions" "Questions in a revision" boundedIntegralDecoder 200
             <*> defaultSetting "limits.options" "Options in one closed question" boundedIntegralDecoder 100
@@ -90,6 +93,11 @@ settingsConfig =
 settingsValidators :: (a -> Settings) -> [Validator a]
 settingsValidators project =
   [ check
+      (InvariantRule "intake-count-days")
+      [keyOf "public.intake-count-days"]
+      "Keep public intake counts for at least one day."
+      ((>= 1) . (.intakeCountDays) . project),
+    check
       (InvariantRule "database-credentials")
       [keyOf "database.url"]
       "Provide an explicit, non-empty PostgreSQL connection string."
@@ -191,6 +199,7 @@ environmentKeys =
     ("MONDO_WEBHOOK_WAIT_MS", "webhook.wait-ms"),
     ("MONDO_LINK_DEFAULT_DAYS", "links.default-days"),
     ("MONDO_LINK_MAXIMUM_DAYS", "links.maximum-days"),
+    ("MONDO_PUBLIC_INTAKE_COUNT_DAYS", "public.intake-count-days"),
     ("MONDO_LIMIT_QUESTIONS", "limits.questions"),
     ("MONDO_LIMIT_OPTIONS", "limits.options"),
     ("MONDO_LIMIT_TEXT_CHARACTERS", "limits.text-characters"),

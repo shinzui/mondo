@@ -22,7 +22,7 @@ import Mondo.Generated.ProjectionCatalog (registerProjectionCatalog, responseVie
 import Mondo.Instrument.Event (InstrumentEventStream, instrumentEventStream)
 import Mondo.Postgres.Runner (requireMigrations, runStore, withStore)
 import Mondo.ResponseView.ReadModelHoles (responseViewNeedsReplay)
-import OpenTelemetry.Metric.Core (getMeter)
+import OpenTelemetry.Metric.Core (Meter, getMeter)
 import OpenTelemetry.SDK (OTelSignals (..), withOpenTelemetry)
 import OpenTelemetry.Trace.Core (Tracer, makeTracer, tracerOptions)
 import System.Environment (setEnv)
@@ -33,7 +33,9 @@ data AppConfig = AppConfig
     catalog :: !ValidatedProjectionCatalog,
     instrumentStream :: !InstrumentEventStream,
     tracer :: !Tracer,
-    metrics :: !KeiroMetrics
+    metrics :: !KeiroMetrics,
+    -- | The meter Keiro's metrics come from, for Mondo's own instruments.
+    meter :: !Meter
   }
 
 -- | Start a process that owns the projection catalog: it registers the
@@ -93,10 +95,11 @@ bootstrap plan settings check action = do
   forM_ settings.telemetryEndpoint $ setEnv "OTEL_EXPORTER_OTLP_ENDPOINT" . Text.unpack
   withOpenTelemetry $ \signals -> do
     let tracer = makeTracer signals.otelTracerProvider "mondo" tracerOptions
-    metrics <- getMeter signals.otelMeterProvider "mondo" >>= newKeiroMetrics
+    meter <- getMeter signals.otelMeterProvider "mondo"
+    metrics <- newKeiroMetrics meter
     withStore connection settings.schema settings.poolSize metrics $ \store -> do
       check store
-      action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics}
+      action AppConfig {settings, store, catalog = checkedCatalog, instrumentStream = checkedStream, tracer, metrics, meter}
 
 adoptProjections :: MigrationPlan -> Text -> IO ()
 adoptProjections plan connection = do

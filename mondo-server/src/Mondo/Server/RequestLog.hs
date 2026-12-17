@@ -27,6 +27,7 @@ authenticatedRoute request = case pathInfo request of
   ["instruments", _, "invitations"] -> Just "/instruments/{instrumentId}/invitations"
   ["instruments", _, "link-invitations"] -> Just "/instruments/{instrumentId}/link-invitations"
   ["instruments", _, "progress"] -> Just "/instruments/{instrumentId}/progress"
+  ["instruments", _, "intake"] -> Just "/instruments/{instrumentId}/intake"
   ["instruments", _, "results"] -> Just "/instruments/{instrumentId}/results"
   ["instruments", _, "results", "questions", _, "answers"] -> Just "/instruments/{instrumentId}/results/questions/{questionId}/answers"
   ["instruments", _, "responses"] -> Just "/instruments/{instrumentId}/responses"

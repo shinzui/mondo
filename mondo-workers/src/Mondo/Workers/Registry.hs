@@ -5,11 +5,13 @@ import Control.Concurrent.Async (withAsync)
 import Control.Monad (forever)
 import Kiroku.Store.Transaction (runTransaction)
 import Mondo.App.Config (AppConfig (..))
+import Mondo.App.Settings (Settings (..))
 import Mondo.Integration.Worker (withFactPublisher)
 import Mondo.Invitation.Worker (withInvitationTimers)
 import Mondo.Postgres.Runner (runStore)
 import Mondo.Receipt (expireReceipts)
 import Mondo.Removal.Worker (withRemovalWorker)
+import Mondo.Response.Intake (pruneIntakeCounts)
 import Mondo.Workers.Subscription (runSubscription)
 import System.IO (hPutStrLn, stderr)
 
@@ -25,4 +27,16 @@ runWorkers config waitForShutdown =
       case result of
         Left _ -> hPutStrLn stderr "Mondo could not remove expired command receipts."
         Right () -> pure ()
+      pruneIntake (10 :: Int)
       threadDelay 60000000
+
+    -- Old intake counts go in batches of a thousand, at most ten a sweep.
+    pruneIntake remaining
+      | remaining <= 0 = pure ()
+      | otherwise = do
+          pruned <- runStore config.store (runTransaction (pruneIntakeCounts config.settings.intakeCountDays))
+          case pruned of
+            Left _ -> hPutStrLn stderr "Mondo could not remove old public intake counts."
+            Right removed
+              | removed >= 1000 -> pruneIntake (remaining - 1)
+              | otherwise -> pure ()

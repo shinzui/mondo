@@ -60,3 +60,4 @@ test-suite mondo-client-instrument
     relay-pagination-servant ^>=0.2.0.0,
     servant-client,
     text,
+    time,

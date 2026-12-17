@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, getCurrentTime)
 import Data.Vault.Lazy (Vault)
 import Data.Vector qualified as Vector
-import Mondo.Api.Problem (ProblemCode (..), ProblemItem (..), Result (..), problemFor, resultFor, resultWithProblems)
+import Mondo.Api.Problem (Problem (..), ProblemCode (..), ProblemItem (..), Result (..), problemFor, resultFor, resultWithProblems)
 import Mondo.App.Config (AppConfig)
 import Mondo.Http.Problem (problemError)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
@@ -24,8 +24,10 @@ import Mondo.Instrument.Definition (Definition (..), QuestionId, questionIdText,
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
 import Mondo.Instrument.PublicAccess (PublicAccess (..), parseOrigin)
 import Mondo.Public.Api
-import Mondo.Public.Automation (AutomationSettings (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, decoyFieldName, workAlgorithm)
+import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, decoyFieldName, workAlgorithm)
 import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Public.Counters (Outcome, OutcomeKey, reportOutcome)
+import Mondo.Public.Counters qualified as Outcome
 import Mondo.Public.FormToken (issueToken)
 import Mondo.Public.Headers (CorsGrant (..), GrantKey, grantOrigin)
 import Mondo.Receipt (ReceiptKeyring)
@@ -45,7 +47,8 @@ data PublicRuntime = PublicRuntime
     settings :: !PublicSettings,
     keys :: !ReceiptKeyring,
     window :: !NominalDiffTime,
-    grants :: !GrantKey
+    grants :: !GrantKey,
+    outcomes :: !OutcomeKey
   }
 
 publicServer :: ProbeCheck -> ProbeCheck -> PublicRuntime -> PublicApi (AsServerT Handler)
@@ -102,14 +105,27 @@ formHandlers runtime rawInstrument cells origin =
                       case checkSubmission automation now current presented of
                         Refuse code -> answer (resultFor code)
                         -- A discarded submission is answered like an acceptance.
-                        Drop _ -> answer (Success received)
+                        Drop reason -> do
+                          report $ case reason of
+                            DropTooFast -> Outcome.DroppedTooFast
+                            DropDecoy -> Outcome.DroppedDecoy
+                            DropWork -> Outcome.DroppedWork
+                          pure (Right (Success received))
                         -- Only an HTML post may derive its key from its answers.
                         DeriveAfterValidation -> answer (resultFor InvalidRequest)
                         Pass visitor -> case submission value of
                           Just (_, answers) -> accept instrument current revision answers visitor
                           Nothing -> answer (resultFor InvalidRequest)
 
-    answer = pure . Right
+    -- A refusal's outcome follows from its problem.
+    answer result = do
+      case result of
+        Success _ -> pure ()
+        _ -> report (outcomeOf result)
+      pure (Right result)
+
+    report :: Outcome -> IO ()
+    report = reportOutcome runtime.outcomes cells
 
     accept instrument current revision answers visitor = do
       outcome <-
@@ -122,15 +138,19 @@ formHandlers runtime rawInstrument cells origin =
               collectionMode = ViaForm,
               access = current.access
             }
-      pure $ case outcome of
-        Right _ -> Right (Success received)
-        Left VisitorFormUnavailable -> Right (resultFor FormNotFound)
-        Left VisitorFormChanged -> Right (resultFor FormChanged)
+      case outcome of
+        Right accepted -> do
+          report (if accepted.replayed then Outcome.Replayed else Outcome.Accepted)
+          pure (Right (Success received))
+        Left VisitorFormUnavailable -> answer (resultFor FormNotFound)
+        Left VisitorFormChanged -> answer (resultFor FormChanged)
         Left (VisitorAnswersInvalid problems) ->
-          Right (resultWithProblems AnswerInvalid (Just (answerItems (NonEmpty.toList problems))))
-        Left VisitorKeyConflict -> Right (resultFor RequestKeyConflict)
-        Left (VisitorCapReached seconds) -> Left (capReached seconds)
-        Left VisitorDependencyUnavailable -> Right (resultFor DependencyUnavailable)
+          answer (resultWithProblems AnswerInvalid (Just (answerItems (NonEmpty.toList problems))))
+        Left VisitorKeyConflict -> answer (resultFor RequestKeyConflict)
+        Left (VisitorCapReached seconds) -> do
+          report Outcome.RefusedCap
+          pure (Left (capReached seconds))
+        Left VisitorDependencyUnavailable -> answer (resultFor DependencyUnavailable)
 
     answerPreflight =
       withForm refusal $ \_ current -> do
@@ -229,6 +249,31 @@ instance FromJSON AutomationInputs where
         Null -> Nothing
         String text -> Just text
         _ -> Just "filled"
+
+-- | The outcome counted for a refused submission.
+outcomeOf :: Result a -> Outcome
+outcomeOf result = case problemOf result of
+  Just problem -> case problem.code of
+    "origin_not_allowed" -> Outcome.RefusedOrigin
+    "form_token_required" -> Outcome.RefusedToken
+    "form_expired" -> Outcome.RefusedToken
+    "form_changed" -> Outcome.RefusedToken
+    "request_key_conflict" -> Outcome.RefusedToken
+    "answer_invalid" -> Outcome.InvalidAnswers
+    "form_not_found" -> Outcome.Unavailable
+    "dependency_unavailable" -> Outcome.Unavailable
+    _ -> Outcome.InvalidRequest
+  Nothing -> Outcome.InvalidRequest
+  where
+    problemOf = \case
+      Success _ -> Nothing
+      Invalid problem -> Just problem
+      Refused problem -> Just problem
+      Missing problem -> Just problem
+      Conflict problem -> Just problem
+      Unprocessable problem -> Just problem
+      Unavailable problem -> Just problem
+      Failed problem -> Just problem
 
 -- | The day's cap is full: the limiter's refusal, with the seconds until
 -- the next UTC midnight.

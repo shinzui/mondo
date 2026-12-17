@@ -3,6 +3,7 @@ module Mondo.Results.Handler (instrumentResultsHandlers, responseResultHandler, 
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (toJSON)
 import Data.Text (Text)
+import Data.Time (UTCTime, diffUTCTime, nominalDay)
 import Mondo.Api.Problem qualified as Problem
 import Mondo.App.Config (AppConfig)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
@@ -14,6 +15,7 @@ import Mondo.Response.Identity (parseResponseId, responseIdText)
 import Mondo.Response.Participation (participationText)
 import Mondo.Response.Path qualified as Path
 import Mondo.Results.Api qualified as Api
+import Mondo.Results.Intake qualified as Intake
 import Mondo.Results.Policy (ProgressTotals (..))
 import Mondo.Results.Progress qualified as Progress
 import Mondo.Results.Query qualified as Results
@@ -33,6 +35,10 @@ instrumentResultsHandlers config caller raw =
     Right instrument ->
       Api.InstrumentResultsApi
         { instrumentProgress = liftIO (result renderProgress <$> Progress.instrumentProgress config caller instrument),
+          instrumentIntake = \from to ->
+            if to <= from || diffUTCTime to from > 31 * nominalDay
+              then pure (Problem.resultFor Problem.InvalidRequest)
+              else liftIO (result (renderIntake raw from to) <$> Intake.instrumentIntake config caller instrument from to),
           instrumentInvitations = \request -> liftIO (page (fmap renderInvitation) request <$> Progress.instrumentInvitations config caller instrument request),
           instrumentResults = \revision request -> liftIO (page (renderResults raw) request <$> Results.instrumentResults config caller instrument revision request),
           openAnswers = \question revision request ->
@@ -47,6 +53,7 @@ refusedResults :: Problem.ProblemCode -> Api.InstrumentResultsApi (AsServerT Han
 refusedResults reason =
   Api.InstrumentResultsApi
     { instrumentProgress = pure (Problem.resultFor reason),
+      instrumentIntake = \_ _ -> pure (Problem.resultFor reason),
       instrumentInvitations = \_ -> refusePage,
       instrumentResults = \_ _ -> refusePage,
       openAnswers = \_ _ _ -> refusePage,
@@ -91,6 +98,16 @@ resultsProblem = \case
 
 renderProgress :: ProgressTotals -> Api.ProgressResult
 renderProgress totals = Api.ProgressResult totals.asked totals.started totals.submitted totals.notSubmitted totals.visitorSubmissions
+
+renderIntake :: Text -> UTCTime -> UTCTime -> Intake.IntakeReport -> Api.IntakeReport
+renderIntake instrument from to report =
+  Api.IntakeReport
+    { instrumentId = instrument,
+      from,
+      to,
+      accepted = report.accepted,
+      hours = [Api.IntakeHour row.hour row.accepted row.outcomes | row <- report.hours]
+    }
 
 renderInvitation :: Progress.InvitationProgress -> Api.InvitationResult
 renderInvitation row =

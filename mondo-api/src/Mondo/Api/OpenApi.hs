@@ -70,6 +70,7 @@ openApi =
     & paths . ix "/link/response/submit" . post . traverse . operationId ?~ "submitLinkResponse"
     & paths . ix "/link/response/withdraw" . post . traverse . operationId ?~ "withdrawLinkResponse"
     & paths . ix "/instruments/{instrumentId}/progress" . get . traverse . operationId ?~ "getInstrumentProgress"
+    & paths . ix "/instruments/{instrumentId}/intake" . get . traverse . operationId ?~ "getInstrumentIntake"
     & paths . ix "/instruments/{instrumentId}/invitations" . get . traverse . operationId ?~ "listInstrumentInvitations"
     & paths . ix "/instruments/{instrumentId}/results" . get . traverse . operationId ?~ "getInstrumentResults"
     & paths . ix "/instruments/{instrumentId}/results/questions/{questionId}/answers" . get . traverse . operationId ?~ "listOpenAnswers"

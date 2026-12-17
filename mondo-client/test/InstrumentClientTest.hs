@@ -1,6 +1,7 @@
 module Main (main) where
 
 import Data.Text qualified as Text
+import Data.Time (addUTCTime, getCurrentTime)
 import Mondo.Api (ServiceApi (..))
 import Mondo.Api.Problem (Problem (..), Result (..))
 import Mondo.Client (bearerToken, instrumentClient)
@@ -8,7 +9,7 @@ import Mondo.Client qualified as Service
 import Mondo.Instrument.Api (CreateInstrumentRequest (..), InstrumentApi (..), InstrumentResponse (..))
 import Mondo.Instrument.AuthoringApi (AuthoringApi (..), RevisionPage (..), RevisionResponse (..))
 import Mondo.Invitation.Api (InvitationResponse (..), MyInvitation (..), MyInvitationPage (..))
-import Mondo.Results.Api (InstrumentResultsApi (..), OwnerResponse (..), ProgramResponsePage (..), ResultsPage (..))
+import Mondo.Results.Api (InstrumentResultsApi (..), IntakeReport (..), OwnerResponse (..), ProgramResponsePage (..), ResultsPage (..))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Relay.Pagination (Direction (..), Edge (..), PageRequest (..))
 import Relay.Pagination.Conformance (Walk (..), walkBackward, walkForward)
@@ -79,6 +80,12 @@ main = do
                     _ -> fail "The results walk skipped, duplicated or reordered a response."
               walkForward fetch 1 >>= verifyWalk
               walkBackward fetch 1 >>= verifyWalk
+              -- An agent acting for the owner reads the intake report.
+              now <- getCurrentTime
+              runClientM (routes.instrumentIntake (addUTCTime (-86400) now) now) environment >>= \case
+                Right (Success report) | report.instrumentId == instrument -> pure ()
+                Right refusal -> fail ("The typed client's intake report was refused: " <> show (fmap (const ()) refusal))
+                Left failure -> fail ("The typed client could not read the intake report: " <> show failure)
             [] -> fail "The results fixture has no instrument."
       invitationsFixture <- lookupEnv "MONDO_INVITATION_FIXTURE"
       case invitationsFixture of
