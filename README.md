@@ -79,8 +79,12 @@ Respondents acknowledge the pinned revision, save typed answers along
 conditional paths and submit once.
 Owners can read individual submissions, aggregate results and progress.
 Respondents can withdraw, operators can erase, and workers apply retention and
-deliver signed webhook facts. The public endpoint, confidential and anonymous
-policies, model-driven paths and Kikan binding remain planned. See the
+deliver signed webhook facts. A separate process, `mondo-public`, serves public
+instruments as JSON and as an embeddable HTML form. It applies rate and size
+limits, form tokens, a built-in automation check and a daily cap, and owners can
+discard visitor responses that get through. It has not passed its boundary review
+and is not ready to expose. Confidential and anonymous policies, model-driven
+paths and the Kikan binding remain planned. See the
 [initial specification](docs/initial-spec.md) for the broader service contract.
 
 ## Run locally

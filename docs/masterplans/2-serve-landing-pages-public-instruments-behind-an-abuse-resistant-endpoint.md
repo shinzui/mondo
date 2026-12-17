@@ -564,9 +564,19 @@ Four gates span the initiative.
       abuse cases in Decomposition Strategy against the running processes, and
       `/security-review` runs over the public endpoint's changes. Findings are fixed or
       recorded as accepted risks in an ADR. `mondo-public` is deployed nowhere before this.
+      (2026-12-17: Open. The author cannot be the reviewer, so this needs a person or
+      session that did not write the endpoint. The evidence is ready for them:
+      - The browser check reruns with `MONDO_BROWSER`.
+      - The drill evidence is in `.artifacts/http-conformance/run.*`.
+      - The README's Status says the process is not ready to expose.)
 - [ ] The specification is reconciled: sections 1.2, 10, 11, 12, 13, 16 and 17 of
       `docs/initial-spec.md` and `README.md` state what was built, and each provisional
       answer below is either ratified in section 16 or replaced.
+      (2026-12-17: The text is reconciled. Sections 1.2, 10, 11, 12, 13, 16, 17.2 and 17.4
+      of the specification and the README's Status, "Public forms" and "Discarding spam
+      from a public form" state what was built. Section 16 lists every provisional answer,
+      and open decision 5, as built and awaiting approval. Ratifying them is the owner's
+      decision, so the gate stays open until the owner approves or replaces each one.)
 
 
 ## Surprises & Discoveries

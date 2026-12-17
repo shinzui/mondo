@@ -69,7 +69,8 @@ The intended first release covers:
 - responses that are saved in part and submitted once;
 - conditions over closed answers, and decision programs over free text;
 - three identity policies;
-- a public endpoint for instruments marked public;
+- a public endpoint for instruments marked public, with which the owner can discard
+  visitor responses that got through;
 - facts published without answers, and results read through an authorized query;
 - a core that builds and runs with no Kikan service, and a Kikan binding.
 
@@ -379,6 +380,11 @@ and never echoed. An accepted form goes to the owner's success page, which no re
 choose, or to a confirmation
 ([ADR-25](adr/25-render-the-public-form-as-html-and-let-only-allowed-origins-frame-it.md)).
 
+What gets through can be taken back. The owner, as a person, discards one visitor response
+or a previewed window of them, and the removal leaves results at once
+([ADR-26](adr/26-let-the-owner-discard-visitor-responses-as-a-removal-cause.md), section
+13). A discard does not reopen room under the day's cap.
+
 ## 11. Logical commands and queries
 
 Wire shapes, routes, and storage are implementation decisions. The first implementation must
@@ -390,7 +396,10 @@ Authoring:
 - attach a decision program to a draft and store its evaluation;
 - publish a revision;
 - open and close an instrument, and set its deadline;
-- mark an instrument public and set the origins allowed to embed it.
+- mark an instrument public and set the origins allowed to embed it, its daily cap, its
+  success page and whether a static page may post without a token;
+- discard one visitor response, or every visitor response submitted in a window, stating
+  the count a preview returned.
 
 Asking:
 
@@ -415,7 +424,12 @@ Queries:
   attributed path count only retained, visible records. An expired response still
   counts as started. Withdrawal or removal excludes the response from started and
   submitted. A surviving invitation still counts as asked. Apply the identity, voluntary
-  and minimum group rules before disclosing counts or names.
+  and minimum group rules before disclosing counts or names. Visitor submissions are a
+  fourth, separate total: a visitor was not asked, so the three totals stay nested.
+- **Intake**: for a public instrument, the hourly counts of reads, acceptances and every
+  refusal, for at most 31 days.
+- **Discard status**: the state and count of a discard of the instrument's visitor
+  responses.
 - **Results**: counts for each closed question and the answers to each open one, for one
   revision or across revisions, under the identity policy and the minimum group size.
 - **One response**: its answers, its path, and the evidence behind each model decision.
@@ -434,6 +448,8 @@ instrument reaches its daily cap, and a model budget is spent.
   section 11 under its own authority.
 - A fact about a response names its respondent only under the attributed policy.
 - A retried command publishes no second fact.
+- A removal publishes no fact, except the answer-free notice of a withdrawal. A discard
+  also withholds a submission fact not yet delivered for a discarded response.
 - Alone, Mondo delivers facts to a webhook or a topic the operator configures. The Kikan
   binding publishes them as a first-class integration event under Kikan's contracts C2 and C11
   (`mori://shinzui/kikan/docs/cross-cutting-contracts`), with Mondo as the publisher.
@@ -553,7 +569,27 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    keeps no record of who read a form. The rate limits, token ages, proof of work and daily
    cap are configurable, and their defaults are provisional until the first public
    instrument runs. Whether a visitor's submission may ever cause a model call remains
-   open.
+   open. The answers below were built under
+   `docs/masterplans/2-serve-landing-pages-public-instruments-behind-an-abuse-resistant-endpoint.md`
+   as provisional and await the owner's approval:
+   - Marking an instrument public needs the publish permission, which an agent never
+     holds. Public access can change while the instrument is open.
+   - A visitor's form is checked in one step, and an answer to a question the path skips
+     is dropped (ADR-21).
+   - A submission that fails a behavioral check is answered as accepted. A token problem
+     is refused so the page can read the form again (ADR-23).
+   - Defaults: 64 KiB for a public body; six submissions and sixty reads a minute for
+     one client; twenty submissions a second for the process; a token valid from two
+     seconds to two hours; 1,000 acceptances an instrument in a UTC day (ADR-23,
+     ADR-24).
+   - A plain post without a token is accepted only when the owner turns it on, never
+     with proof of work. Without a key of its own it is recorded once for identical
+     answers in one hour (ADR-25).
+   - The public endpoint never shows an instrument's title.
+   - Progress reports visitor submissions as a fourth, separate total.
+   - Discarding needs the owner as a person or the operator. It applies only to visitor
+     responses, states the previewed count, publishes no fact, and leaves the day's
+     intake count unchanged (ADR-26).
 3. **Erasure and withdrawal.** The standalone operator route, retention clocks and
    bounded withdrawal delivery in section 13 were approved on 2026-12-16. The binding
    that carries an erasure request from Kikan remains open. Kikan's request is
@@ -561,7 +597,9 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
 4. **References.** The canonical reference to an instrument, a revision, and a response. Mondo
    introduces no private scheme. A scheme in Kikan's shared vocabulary needs Kikan's approval.
 5. **One service or two.** Whether the public endpoint is a second deployable of one service
-   or a separate service. The proposal is one service with an isolated endpoint.
+   or a separate service. Built provisionally as one service with two deployables: the
+   executable `mondo-public`, from an internal library of the server package under its own
+   database role (section 17.5, ADR-22). It awaits the owner's approval.
 6. **Evaluation.** Who supplies labelled example answers, and what result is enough to
    publish.
 7. **Authentication alone.** The invited standalone service uses operator-configured bearer
@@ -643,11 +681,14 @@ and verified that afterwards no row of a Kiroku or Keiro table held the erased t
 follows it.
 
 In the invited service a partial save is an event removed with the response. Removal
-is the common procedure for retention, withdrawal and person erasure. It uses an
+is the common procedure for retention, withdrawal, person erasure and an owner's discard of
+visitor responses. It uses an
 application audit record and temporary worklist. A removal identifier lets the operator
 check completion. A dedicated worker database role holds hard-delete privileges. The
 [removal decision](adr/17-suppress-and-hard-delete-responses-from-a-worklist.md) records the
-privilege, replay and delivery boundaries. When an invitation
+privilege, replay and delivery boundaries. Suppression is immediate for any number of
+targets. The physical cleanup then runs at most 100 targets a step, so a large discard
+deletes in bounded transactions. When an invitation
 survives, keep its key as evidence that it cannot be used again.
 That reveals prior use. No response reference, answers, outcome, dates or reason for
 removal remain in the reservation. Erasing the invitation also
@@ -681,9 +722,12 @@ response stream.
 `mondo-public` runs as its own database role, which can append a visitor's response but cannot
 read any answer, and starts only against a catalog that `mondo-server` has already registered
 ([ADR-22](adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)). It
-refuses, in order: a body over its size limit, more answer entries than its field limit, a
-form it will not serve, an origin the form does not allow, a malformed body or key, and then
-whatever the command itself refuses.
+refuses, in order: a client over its rate, a body over its size limit, more answer entries
+than its field limit, a form it will not serve, an origin the form does not allow, a
+malformed body, and a missing, foreign, expired or stale form token. A submission that then
+fails the automation check is answered as accepted and stores nothing. After that come
+whatever the command itself refuses and, last, a full daily cap. The same rules hold for a
+post of the HTML form, which answers with a page.
 
 ### 17.5 Packages
 
