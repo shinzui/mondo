@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mondo Architecture</title>
-<meta name="claude:search" content="An illustrated architecture overview of Mondo, a service that asks typed questions of many respondents and keeps what they answer. Readers scroll through system diagrams, the three aggregates, the command cycle, invitation and response flows, the isolated public form endpoint, removal, ports for the Kikan binding and a status catalog. Styled like a woodblock print-shop proof sheet with blue diagrams on a cool grey ground.">
-<meta name="description" content="Architecture of Mondo (問答): instruments, invitations and responses on the Keiro runtime, the isolated public form endpoint, facts, removal and the Kikan binding.">
+<meta name="claude:search" content="An illustrated architecture overview of Mondo, a service that asks typed questions of many respondents and keeps what they answer. Readers scroll through system diagrams, the three aggregates, the command cycle, invitation and response flows, the isolated public form endpoint, removal, the abuse cases and what the first boundary review found, ports for the Kikan binding and a status catalog. Styled like a woodblock print-shop proof sheet with blue diagrams on a cool grey ground.">
+<meta name="description" content="Architecture of Mondo (問答): instruments, invitations and responses on the Keiro runtime, the isolated public form endpoint, facts, removal, abuse and security, and the Kikan binding.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -86,6 +86,7 @@ p code, li code, td code { background: var(--panel); border: 1px solid var(--lin
 .sw { width: 28px; height: 14px; border-radius: 3px; display: inline-block; }
 .sw.ship { background: var(--ai-soft); border: 1.5px solid var(--ai); }
 .sw.pend { background: var(--ochre-soft); border: 1.5px dashed var(--ochre); }
+.sw.risk { background: var(--panel); border: 1.5px dashed var(--beni); }
 
 .nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; padding-block: 1rem; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
 .nav a { color: var(--muted); text-decoration: none; }
@@ -121,6 +122,7 @@ svg.dg { color: var(--ink); font-family: var(--sans); }
 .dg .grp-n { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
 .dg .pend { fill: var(--ochre-soft); stroke: var(--ochre); stroke-width: 1.4; stroke-dasharray: 6 4; }
 .dg .dead { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.25; stroke-dasharray: 3 3; }
+.dg .risk { fill: var(--panel); stroke: var(--beni); stroke-width: 1.4; stroke-dasharray: 5 3; }
 .dg .band { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.25; }
 .dg .t { fill: var(--ink); font-size: 13.5px; font-weight: 600; }
 .dg .tl { fill: var(--ink); font-size: 15px; font-weight: 600; }
@@ -172,6 +174,12 @@ td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; vertical-align: 0.1em; }
 .pill.ship { color: var(--ai); background: var(--ai-soft); border: 1px solid var(--ai); }
 .pill.pend { color: var(--ochre); background: var(--ochre-soft); border: 1px dashed var(--ochre); }
+.pill.fail { color: var(--beni); background: var(--panel); border: 1px solid var(--beni); }
+.pill.low { color: var(--muted); background: var(--paper); border: 1px solid var(--line-strong); }
+.card.risk { border: 1.5px dashed var(--beni); }
+.card .sev { display: inline-block; margin-bottom: 0.45rem; }
+.cols.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+td .why { display: block; color: var(--muted); font-size: 0.84rem; margin-top: 0.2rem; }
 
 pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem 1rem; overflow-x: auto; font-family: var(--mono); font-size: 0.82rem; line-height: 1.55; margin: 1rem 0; }
 pre .c { color: var(--muted); }
@@ -232,6 +240,7 @@ html { scroll-behavior: smooth; }
     <div class="legend" aria-label="Diagram legend">
       <span><i class="sw ship"></i>Built in the standalone service</span>
       <span><i class="sw pend"></i>Specified, not built yet</span>
+      <span><i class="sw risk"></i>Found by the boundary review, to fix or accept</span>
     </div>
   </div>
   <div class="seal" aria-hidden="true">問答</div>
@@ -248,6 +257,7 @@ html { scroll-behavior: smooth; }
   <a href="#public">Public forms</a>
   <a href="#facts">Facts</a>
   <a href="#removal">Removal</a>
+  <a href="#security">Abuse and security</a>
   <a href="#modes">Standalone and Kikan</a>
   <a href="#runtime">Keiro</a>
   <a href="#deploy">Operations</a>
@@ -379,7 +389,7 @@ html { scroll-behavior: smooth; }
         <text class="lbl" x="863" y="480">migrations</text>
       </svg>
     </div>
-    <figcaption><b>The standalone deployment.</b> Nothing but PostgreSQL has to be running. Events live in Kiroku's store, Keiro keeps the outbox, timers and subscriptions, and the <code>mondo</code> schema holds everything the application derives. <code>mondo-public</code> is built and passes conformance locally. It is deployed nowhere until its boundary review passes (see <a href="#status">Status</a>).</figcaption>
+    <figcaption><b>The standalone deployment.</b> Nothing but PostgreSQL has to be running. Events live in Kiroku's store, Keiro keeps the outbox, timers and subscriptions, and the <code>mondo</code> schema holds everything the application derives. <code>mondo-public</code> is built and passes conformance locally. Its first boundary review asked for changes, and it is deployed nowhere until a review passes (see <a href="#security">Abuse and security</a>).</figcaption>
   </figure>
 
   <div class="tablewrap">
@@ -390,7 +400,7 @@ html { scroll-behavior: smooth; }
         <tr><td><code>mondo-api</code></td><td>Servant contracts for the authenticated and the public API. Generates <code>docs/openapi.json</code> and <code>docs/openapi-public.json</code>.</td></tr>
         <tr><td><code>mondo-server</code></td><td>The <code>mondo-server</code> and <code>mondo-public</code> executables. The public process is built from the internal library <code>public-endpoint</code> and shares only <code>http-edge</code> (listener, request log, problems, body limit) with the authenticated server.</td></tr>
         <tr><td><code>mondo-workers</code></td><td><code>mondo-worker</code>: view subscriptions, invitation and retention timers, the fact publisher, the removal worker, and sweeps of expired receipts and old intake counts.</td></tr>
-        <tr><td><code>mondo-migrations</code></td><td><code>mondo-migrate</code> and one composed plan for Kiroku, Keiro and 20 application migrations, with grant scripts for the runtime, public and removal roles.</td></tr>
+        <tr><td><code>mondo-migrations</code></td><td><code>mondo-migrate</code> and one composed plan for Kiroku, Keiro and 21 application migrations, with grant scripts for the runtime, public and removal roles.</td></tr>
         <tr><td><code>mondo-client</code></td><td>A typed Haskell client derived from the authenticated contract.</td></tr>
       </tbody>
     </table>
@@ -850,7 +860,7 @@ PUT /instruments/{instrumentId}/draft
         <text class="s" x="716" y="381">stay on the other hostname</text>
       </svg>
     </div>
-    <figcaption><b>Isolation is in the build, the process and the database.</b> A dependency check fails if the public library reaches the main server library, the workers or the client. Row-level security lets the public role see no row of <code>kiroku.events</code>, only visitor rows of the receipt, response-state and timer tables, and lock but never change <code>instrument_state</code>. It never writes the projection catalog and refuses to start while migrations are pending, the registered catalog differs from its own, or the response views need replay.</figcaption>
+    <figcaption><b>Isolation is in the build, the process and the database.</b> A dependency check fails if the public library reaches the main server library, the workers or the client. Row-level security lets the public role see no row of <code>kiroku.events</code>, only visitor rows of the receipt, response-state and timer tables, and lock but never change <code>instrument_state</code>. The boundary review found its write grants on Kiroku's streams and Keiro's timers and outbox wider than that (<a href="#security">F3</a>). It never writes the projection catalog and refuses to start while migrations are pending, the registered catalog differs from its own, or the response views need replay.</figcaption>
   </figure>
 
   <h3>The order of checks</h3>
@@ -903,7 +913,7 @@ PUT /instruments/{instrumentId}/draft
         <line class="ln-a" x1="702" y1="226" x2="725" y2="226" marker-end="url(#ah-a)"/>
       </svg>
     </div>
-    <figcaption><b>A failed behavior check looks exactly like an acceptance.</b> It is answered <code>200 {"status":"received"}</code> and stores no response, receipt or fact, because a different refusal would tell the sender which check to defeat. A filled decoy therefore wins over invalid answers, and a foreign origin wins over a filled decoy. A caller over a rate limit gets the same refusal whether or not the instrument exists.</figcaption>
+    <figcaption><b>A failed behavior check looks exactly like an acceptance.</b> It is answered <code>200 {"status":"received"}</code> and stores no response, receipt or fact, because a different refusal would tell the sender which check to defeat. The boundary review found that a retry of a dropped token, or the drop's shorter latency, still tells the two apart (<a href="#security">F1</a>). A filled decoy therefore wins over invalid answers, and a foreign origin wins over a filled decoy. A caller over a rate limit gets the same refusal whether or not the instrument exists.</figcaption>
   </figure>
 
   <div class="tablewrap">
@@ -1060,9 +1070,118 @@ POST /f/{instrumentId}
   <div class="cols">
     <div class="card"><h4>A spent reservation</h4><p>When only the response is removed, its invitation keeps its key as evidence that it cannot be used again. The reservation holds no response identifier, outcome, time or reason. Erasing the invitation removes that key too. Erasure preserves the instruments a person owned or drafted.</p></div>
     <div class="card"><h4>A spent visitor key</h4><p>A visitor has no reservation, so suppression turns the recoverable receipt into a spent key in the same transaction. It keeps the instrument scope, a keyed lookup digest and the original expiry, and nothing else. A retry with a discarded token conflicts and creates nothing.</p></div>
-    <div class="card"><h4>Discarding spam</h4><p>The owner previews a window of submission times, then states the count the preview returned. A different count is <code>409 discard_count_changed</code>. An agent is refused, an invited response cannot be discarded, and a discard does not free room under the day's cap.</p></div>
+    <div class="card"><h4>Discarding spam</h4><p>The owner previews a window of submission times, then states the count the preview returned. A different count is <code>409 discard_count_changed</code>. An agent acting for the owner may discard too, and the audit records it as <code>owner-agent</code>. An invited response cannot be discarded, and a discard does not free room under the day's cap.</p></div>
   </div>
   <div class="prose"><p>Kiroku refuses a hard delete while a history-retention lease is active, for example during a projection replay. The job then reports <code>waiting_on_lease</code> and finishes later. An operator polls a removal by its identifier until it reports <code>complete</code>. Removal covers the active database. Backups, write-ahead logs and data already delivered follow the operator's and the receiver's retention.</p></div>
+</section>
+
+<!-- ====================================================== SECURITY -->
+<section id="security" aria-labelledby="sec-h">
+  <div class="eyebrow"><span class="k">守</span>Abuse and security</div>
+  <h2 id="sec-h">Fourteen abuse cases, eight layers, one review before exposure</h2>
+  <div class="prose">
+    <p>The authenticated API trusts a caller only after it has shown an operator-provisioned token or an invitation link. The public endpoint accepts writes from anyone, so it carries most of the abuse controls. Each layer answers named abuse cases from MasterPlan 2. No single check is expected to hold alone. The daily cap holds across replicas and restarts, the database role bounds a compromised process, and discard cleans up whatever gets through.</p>
+  </div>
+  <figure>
+    <div class="plate">
+      <svg class="dg" viewBox="0 0 960 500" role="img" aria-label="Eight layers a visitor's request meets, from outside in: the process, the edge, the rate limiter, the form, the append transaction, the database role, removal after the fact, and finally the consumers who read answers. Each layer lists the abuse-table rows it answers. Four findings from the boundary review are attached: F2 and F4 at the rate limiter, F1 at the form, F3 at the database role, and missing README statements at the consumers. An informational note says the public process binds every interface.">
+        <line class="ln-a" x1="30" y1="44" x2="30" y2="472" marker-end="url(#ah-a)"/>
+        <text class="lbl-a" x="22" y="258" text-anchor="middle" transform="rotate(-90 22 258)">a visitor's request, outside in</text>
+
+        <rect class="box" x="60" y="40" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="59">Process</text><text class="s" x="76" y="76">own executable, hostname and role · no cookie, no bearer token read</text>
+        <text class="m" x="628" y="59" text-anchor="end">rows 7 · 8</text>
+        <rect class="box" x="60" y="96" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="115">Edge</text><text class="s" x="76" y="132">64 KiB body · 200 fields · 15 s idle and slow-sender timeout</text>
+        <text class="m" x="628" y="115" text-anchor="end">row 5</text>
+        <rect class="box" x="60" y="152" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="171">Rate limiter</text><text class="s" x="76" y="188">6 posts, 60 reads a minute per client · 20 posts a second per process</text>
+        <text class="m" x="628" y="171" text-anchor="end">rows 1 · 2 · 6</text>
+        <rect class="box" x="60" y="208" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="227">Form</text><text class="s" x="76" y="244">allowed origin · signed single-use token · decoy · fill time · work</text>
+        <text class="m" x="628" y="227" text-anchor="end">rows 3 · 4 · 7</text>
+        <rect class="ai" x="60" y="264" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="283">Append transaction</text><text class="s" x="76" y="300">instrument lock · receipt per token · daily cap · retention timer</text>
+        <text class="m" x="628" y="283" text-anchor="end">rows 2 · 4 · 13</text>
+        <rect class="ai" x="60" y="320" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="339">Database role</text><text class="s" x="76" y="356">no read of answers or identities · row-level security on shared rows</text>
+        <text class="m" x="628" y="339" text-anchor="end">rows 8 · 14</text>
+        <rect class="box" x="60" y="376" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="395">After the fact</text><text class="s" x="76" y="412">discard by previewed count · verified hard delete · audit without data</text>
+        <text class="m" x="628" y="395" text-anchor="end">rows 12 · 13</text>
+        <rect class="dead" x="60" y="432" width="580" height="46" rx="6"/>
+        <text class="t" x="76" y="451">Consumers</text><text class="s" x="76" y="468">an answer is data · an entered address is the consumer's to confirm</text>
+        <text class="m" x="628" y="451" text-anchor="end">rows 9 · 10</text>
+
+        <rect class="fill" x="672" y="40" width="268" height="46" rx="6"/>
+        <text class="t" x="686" y="59">I4 · binds every interface</text><text class="s" x="686" y="76">a client that reaches the port skips the proxy</text>
+        <line class="ln-r" x1="640" y1="63" x2="670" y2="63"/>
+        <rect class="risk" x="672" y="152" width="268" height="46" rx="6"/>
+        <text class="t tb" x="686" y="171">F2 · F4 · a shared bucket</text><text class="s" x="686" y="188">one IPv6 /56 drains the process budget</text>
+        <line class="ln-b" x1="640" y1="175" x2="670" y2="175"/>
+        <rect class="risk" x="672" y="208" width="268" height="46" rx="6"/>
+        <text class="t tb" x="686" y="227">F1 · a dropped token stays usable</text><text class="s" x="686" y="244">a retry or its latency tells drop from accept</text>
+        <line class="ln-b" x1="640" y1="231" x2="670" y2="231"/>
+        <rect class="risk" x="672" y="320" width="268" height="46" rx="6"/>
+        <text class="t tb" x="686" y="339">F3 · writes beyond one submission</text><text class="s" x="686" y="356">other streams, every timer, the outbox</text>
+        <line class="ln-b" x1="640" y1="343" x2="670" y2="343"/>
+        <rect class="risk" x="672" y="432" width="268" height="46" rx="6"/>
+        <text class="t tb" x="686" y="451">Rows 9 and 10 · README</text><text class="s" x="686" y="468">neither statement is written yet</text>
+        <line class="ln-b" x1="640" y1="455" x2="670" y2="455"/>
+      </svg>
+    </div>
+    <figcaption><b>The blue layers are enforced in PostgreSQL, so they hold across replicas and restarts.</b> Rate limits live in each process's memory and are keyed by an IPv4 address or the first 64 bits of an IPv6 address, which appears in no table, log or span. A client address is believed from <code>X-Forwarded-For</code> only when the peer is a configured proxy. Red dashed boxes are what the first boundary review found; each is to be fixed or accepted in ADR-28 before exposure.</figcaption>
+  </figure>
+
+  <h3>The abuse table, as the first review found it</h3>
+  <div class="prose">
+    <p>Each row is an abuse or failure the MasterPlan named before any child was built, with the outcome it requires. The reviewer, a session that had not written the code, attacked each row against <code>mondo-server</code>, <code>mondo-worker</code> and <code>mondo-public</code> running under their own roles, on a PostgreSQL that logged every statement and bound parameter.</p>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>#</th><th>Abuse or failure</th><th>What answers it</th><th>Review</th></tr></thead>
+      <tbody>
+        <tr><td class="n">1</td><td>One address posts a form in a loop</td><td>A per-client bucket before any lookup: <code>429</code>, byte-identical for a form that exists and one that does not. No database statement is run, and the limiter works with the database down.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">2</td><td>Many addresses post one form</td><td>The daily cap in the append transaction. 30 concurrent posts against a cap of 5 gave 5 acceptances, 5 facts and one <code>intake_limit_reached</code>.</td><td><span class="pill ship">passes</span><span class="why">see F2</span></td></tr>
+        <tr><td class="n">3</td><td>A script fails a behavioral check</td><td>The decoy, the minimum fill time and optional proof of work. A drop is answered exactly like an acceptance and stores nothing.</td><td><span class="pill fail">fails</span><span class="why">F1</span></td></tr>
+        <tr><td class="n">4</td><td>A captured submission is replayed</td><td>The token's nonce is the receipt key. The same answers record once, different answers are <code>409</code>, and after a discard only a spent key remains.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">5</td><td>An oversized body, too many fields, or a stalled sender</td><td><code>413</code> and entry caps before the lookup, a refusal of oversized headers, aeson's exponent guard, and Warp's 15-second idle and slow-sender timeouts.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">6</td><td>A caller probes for instruments</td><td>One <code>404 form_not_found</code> for unknown, private, draft, closed and public-off forms, on every route and method.</td><td><span class="pill ship">passes</span><span class="why">see F6</span></td></tr>
+        <tr><td class="n">7</td><td>A foreign site posts for the visitor or frames the form</td><td>Allowed origins on CORS and on posts, <code>frame-ancestors</code>, <code>form-action 'self'</code>, hash-only scripts, and no cookie to ride on.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">8</td><td>The public process is used to reach private data</td><td>No private route is mounted. The role is refused on every answer, identity and removal table, and finds no row of <code>kiroku.events</code>.</td><td><span class="pill ship">passes</span><span class="why">reads; writes see F3</span></td></tr>
+        <tr><td class="n">9</td><td>Markup or instructions are submitted as answers</td><td>Every echo is entity-escaped under a policy that runs no other script. The README must tell consumers to treat answers the same way.</td><td><span class="pill fail">fails</span><span class="why">README only</span></td></tr>
+        <tr><td class="n">10</td><td>The address of someone else is submitted</td><td>Mondo sends nothing. The README must state that the consumer owns confirmation.</td><td><span class="pill fail">fails</span><span class="why">README only</span></td></tr>
+        <tr><td class="n">11</td><td>A redirect after submission is abused</td><td>Only the owner sets the success URL, under an allowed origin. Nothing in a request chooses it; 18 crafted URLs were refused or kept on the allowed host.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">12</td><td>Spam passes every check</td><td>Discard by the owner, the owner's agent or the operator, with a previewed count, scoped to the owner's instrument and to visitor responses.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">13</td><td>Stored submissions grow without bound</td><td>Every visitor response gets its retention due time and timer in the transaction that creates it.</td><td><span class="pill ship">passes</span></td></tr>
+        <tr><td class="n">14</td><td>The checks themselves cost the visitor privacy</td><td>No cookie, fingerprint or third party. No test address or answer appeared in a data dump, a log, a span or any SQL statement PostgreSQL received.</td><td><span class="pill ship">passes</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Findings to fix or accept</h3>
+  <div class="cols">
+    <div class="card risk"><span class="pill fail sev">medium</span><h4>F1 · A drop can be told from an acceptance</h4><p>A drop returns before the nonce is spent, so a retry of the same token is accepted where an accepted token gets <code>409</code>. A drop also answers in about 1 ms against 4 to 15 ms. Remember dropped nonces in memory for the token's age and pad the reply, or accept it.</p></div>
+    <div class="card risk"><span class="pill fail sev">medium</span><h4>F2 · One /56 empties the process budget</h4><p>The 20-a-second submission bucket is spent before routing, for any instrument. 256 /64s of one IPv6 /56, or about 200 IPv4 addresses, posting to an unknown form refused every visitor of another owner's form. Key IPv6 by /48 or /56 as well, or give each form its own share.</p></div>
+    <div class="card risk"><span class="pill fail sev">medium</span><h4>F3 · The public role writes too widely</h4><p>Row-level security confines its reads but not its writes to Kiroku's streams and events or Keiro's timers and outbox. A compromised process could forge history, postpone every retention timer or suppress every webhook. Add restrictive policies, or move the visitor append into one definer function, and test the denials.</p></div>
+    <div class="card"><span class="pill low sev">low</span><h4>F4 · One bad forwarded hop</h4><p>An unparsable hop anywhere in <code>X-Forwarded-For</code> drops the whole header, so the client shares the proxy's bucket. Walk from the right and stop at the first untrusted hop.</p></div>
+    <div class="card"><span class="pill low sev">low</span><h4>F5 · Invented identifiers wipe intake counts</h4><p>The counter buffer takes any identifier that parses, and a flood of made-up ones pushed out every real read in its interval. Acceptances are unaffected, since they are counted with the response.</p></div>
+    <div class="card"><span class="pill low sev">low</span><h4>F6 · An unknown form answers 10 µs faster</h4><p>A missing authority row skips the lock. One sample classifies 61% correctly, identifiers are 128-bit, and reads are limited to 60 a minute. To accept as a risk.</p></div>
+  </div>
+  <div class="prose">
+    <p>Also noted, not blocking: a chunked body over the limit answers <code>400</code> rather than <code>413</code>; a success URL with an upper-case host or an explicit <code>:443</code> is stored but never used; a <code>mondo_key</code> written into a static page is shared by every visitor; and an agent token marked operator can discard on any instrument, as it can already erase. An independent code review of the same range found F3 on its own and nothing a visitor can exploit directly over HTTP.</p>
+  </div>
+
+  <h3>Beyond the public endpoint</h3>
+  <div class="cols two">
+    <div class="card"><h4>Credentials kept as digests</h4><p>API tokens and invitation links are stored as SHA-256 digests. A link is 32 random bytes, shown once under <code>no-store</code>, and every failed link check gets one answer. Another owner's instrument and a missing one get the same <code>404</code>.</p></div>
+    <div class="card"><h4>What needs a person</h4><p>Only a person who owns an instrument publishes a revision or marks it public. An agent acting for the owner may do everything else the owner does, discarding visitor responses included. An operator token erases, and can discard anywhere.</p></div>
+    <div class="card"><h4>Signed with separate keys</h4><p>Receipts are fingerprinted with HMAC-SHA256 under a rotating key, form tokens under another, and webhook bodies under a third, as committed. Each process holds only the keys it needs; the public one has no API token, removal login or webhook secret.</p></div>
+    <div class="card"><h4>Answers stay inside</h4><p>No fact, error, log line or span carries an answer. A refusal names the question with the value redacted. Removal is a verified hard delete, and its audit keeps no removed data.</p></div>
+  </div>
+  <div class="prose">
+    <p>Out of scope for Mondo: TLS, network-level floods and limits per network prefix belong to the operator's reverse proxy. The review's attack scripts are kept in <code>tests/security/boundary-review</code> so that a second pass can rerun them against the fixes.</p>
+  </div>
 </section>
 
 <!-- ====================================================== MODES -->
@@ -1230,9 +1349,9 @@ POST /f/{instrumentId}
     </table>
   </div>
   <div class="cols">
-    <div class="card"><h4>A pinned cohort</h4><p>GHC 9.12.4 against one Hackage snapshot, with exact versions in <code>cabal.project</code>: Keiro and its DSL 0.28.0.0, <code>kiroku-store</code> 0.13.0.2, Keiki 0.9.1.0, Effectful 2.7, <code>pg-migrate</code> 1.2.0.0 and <code>shibuya-core</code> 0.13.0.1. Every runtime dependency is a published release, so a fresh clone resolves. Changing the cohort needs a superseding decision record.</p></div>
+    <div class="card"><h4>A pinned cohort</h4><p>GHC 9.12.4 against one Hackage snapshot, with exact versions in <code>cabal.project</code>: Keiro and its DSL 0.28.0.0, <code>kiroku-store</code> 0.13.0.2, Keiki 0.9.1.0, Effectful 2.7, <code>pg-migrate</code> 1.3.0.0 and <code>shibuya-core</code> 0.13.0.1. Keiro's and Kiroku's migration packages still cap <code>pg-migrate</code> at 1.2 and build against 1.3 through <code>allow-newer</code> (ADR-27). Every runtime dependency is a published release, so a fresh clone resolves. Changing the cohort needs a superseding decision record.</p></div>
     <div class="card"><h4>Evidence</h4><p><code>just check</code> runs the workspace tests and the HTTP acceptance suites in Hurl on an isolated PostgreSQL cluster. Suites cover authoring, invitations, responses, results, removal, public access, intake and the form. A browser check drives Chrome for Testing through embedding, blocked framing, proof of work and static posts.</p></div>
-    <div class="card"><h4>Friction, recorded</h4><p>Ten places where the runtime or its tooling resisted are kept as a friction log beside the plans, each with its workaround, from <code>mori://shinzui/mondo/okf/friction-log/concepts/FRIC-1</code> onward.</p></div>
+    <div class="card"><h4>Friction, recorded</h4><p>Ten places where the runtime or its tooling resisted are kept as a friction log beside the plans, each with its workaround, from <code>mori://shinzui/mondo/okf/friction-log/concepts/FRIC-1</code> onward. FRIC-7, an unnamed migration file that broke the CLI, became <code>mori://shinzui/pg-migrate/okf/improvement-requests/concepts/IR-1</code> and is resolved by <code>pg-migrate</code> 1.3.0.0.</p></div>
   </div>
 </section>
 
@@ -1257,7 +1376,7 @@ POST /f/{instrumentId}
   <div class="cols">
     <div class="card"><h4>Upgrading</h4><p>Stop the server and the worker, apply the migrations, then run <code>mondo-server adopt-projections</code> with the migration role. Adoption reconciles the projection catalog and rebuilds derived views when required. Reapply the grant scripts and start the server before the public process, which only verifies the catalog.</p></div>
     <div class="card"><h4>Rotating secrets</h4><p>Previous receipt fingerprint keys and previous form token keys stay configured until their windows pass. The visitor lookup key stays unchanged through the receipt window. A form token's maximum age must be shorter than the receipt window, or the public process will not start. API tokens rotate by restarting the server with an updated directory.</p></div>
-    <div class="card"><h4>Behind a proxy</h4><p>Set <code>MONDO_PUBLIC_TRUSTED_PROXIES</code>. With it empty, the proxy is the only client the public process sees and every visitor shares one rate budget. TLS termination and protection against a network-level flood belong to the operator's reverse proxy.</p></div>
+    <div class="card"><h4>Behind a proxy</h4><p>Set <code>MONDO_PUBLIC_TRUSTED_PROXIES</code>. With it empty, the proxy is the only client the public process sees and every visitor shares one rate budget. TLS termination and protection against a network-level flood belong to the operator's reverse proxy. <code>mondo-public</code> binds every interface, so keep its port reachable only from the proxy.</p></div>
   </div>
   <div class="prose"><p>Responses hold personal data, so errors and logs never contain an answer. Traces export over OTLP when an endpoint is set. The public process ignores incoming trace context and stores no client address.</p></div>
   <h3>Defaults an operator can change</h3>
@@ -1292,8 +1411,8 @@ nix develop -c just http-conformance</pre>
 <!-- ====================================================== STATUS -->
 <section id="status" aria-labelledby="st-h">
   <div class="eyebrow"><span class="k">目録</span>Status</div>
-  <h2 id="st-h">Two initiatives built, one review before exposure</h2>
-  <div class="prose"><p>The repository began on 2026-12-15. Its lifecycle is experimental. Both MasterPlans have every child plan complete: the invited spine, and public instruments behind an abuse-resistant endpoint. The public endpoint stays local until a reviewer who did not write it walks the abuse cases against the running processes.</p></div>
+  <h2 id="st-h">Two initiatives built; the boundary review asked for changes</h2>
+  <div class="prose"><p>The repository began on 2026-12-15. Its lifecycle is experimental. Both MasterPlans have every child plan complete: the invited spine, and public instruments behind an abuse-resistant endpoint. On 2026-12-17 the owner approved the public boundary's provisional answers, and its defaults as starting values to revisit after the first public instrument. The same day a reviewer who did not write the endpoint walked the abuse cases against the running processes and asked for changes, so the endpoint stays local.</p></div>
 
   <h3>The invited spine</h3>
   <div class="caps">
@@ -1312,13 +1431,15 @@ nix develop -c just http-conformance</pre>
     <div class="cap"><div class="id"><span>plan 10</span><span class="pill ship">complete</span></div><h4>Bounded intake with limits and a built-in automation check</h4></div>
     <div class="cap"><div class="id"><span>plan 11</span><span class="pill ship">complete</span></div><h4>The embeddable HTML form and plain form posts</h4></div>
     <div class="cap"><div class="id"><span>plan 12</span><span class="pill ship">complete</span></div><h4>Discard visitor responses singly and in bulk</h4></div>
+    <div class="cap"><div class="id"><span>plan 13</span><span class="pill ship">complete</span></div><h4>Let an agent acting for the owner discard visitor responses</h4></div>
   </div>
 
   <h3>Before the public endpoint is exposed</h3>
   <ul class="waits">
-    <li><b>Boundary review</b><span>A walk of the abuse cases against the running processes by someone who did not write the endpoint, and a security review of its changes. Findings are fixed or recorded as accepted risks. <code>mondo-public</code> is deployed nowhere before this.</span></li>
-    <li><b>Provisional answers</b><span>The public boundary's rules were built as provisional and await the owner's approval: only a person marks an instrument public, an answer to a skipped question is dropped, a failed behavior check is answered as accepted, and one service ships as two deployables.</span></li>
-    <li><b>Provisional defaults</b><span>Rate limits, token ages, proof of work and the daily cap are configurable, and their defaults stand until the first public instrument runs.</span></li>
+    <li><b>Row 3: the drop oracle (F1)</b><span>Spend or remember a dropped token's nonce and pad a drop's latency, or accept the risk in ADR-28 against the MasterPlan's stated outcome.</span></li>
+    <li><b>Rows 9 and 10: the README</b><span>Tell consumers to treat answers as data, and that a consumer who writes to an address a visitor entered owns its confirmation.</span></li>
+    <li><b>F2 and F3, fixed or accepted in ADR-28</b><span>The process-wide submission bucket that one IPv6 /56 can drain, and the public role's write reach into other streams, every timer and the outbox.</span></li>
+    <li><b>A second review pass</b><span>Rerun the kept attack scripts against the fixes. <code>mondo-public</code> is deployed nowhere before a review passes.</span></li>
   </ul>
 
   <h3>Acceptance scenarios</h3>
@@ -1376,7 +1497,7 @@ nix develop -c just http-conformance</pre>
 </section>
 
 <footer>
-  Source: <code>mori://shinzui/mondo/docs/initial-spec</code>, <code>mori://shinzui/mondo/docs/readme</code>, decision records <code>mori://shinzui/mondo/okf/adrs/concepts/ADR-1</code> to <code>ADR-26</code>, MasterPlans 1 and 2 and ExecPlans 1 to 12 under <code>mori://shinzui/mondo/masterplans</code> and <code>mori://shinzui/mondo/plans</code>, and the two OpenAPI documents, as of 2026-12-16. Hosts and identifiers in the diagrams are illustrative.
+  Source: <code>mori://shinzui/mondo/docs/initial-spec</code>, <code>mori://shinzui/mondo/docs/readme</code>, decision records <code>mori://shinzui/mondo/okf/adrs/concepts/ADR-1</code> to <code>ADR-27</code>, MasterPlans 1 and 2 and ExecPlans 1 to 13 under <code>mori://shinzui/mondo/masterplans</code> and <code>mori://shinzui/mondo/plans</code>, the boundary review <code>mori://shinzui/mondo/okf/reviews/concepts/REV-1</code>, and the two OpenAPI documents, as of 2026-12-17. Hosts and identifiers in the diagrams are illustrative.
 </footer>
 
 </div>
