@@ -42,6 +42,11 @@ provenance:
       at: 2026-12-17T00:05:24Z
       verdict: "approved"
       note: "The five work streams have clear owners and an acyclic order. The combined drill preserves independent cleanup acceptance."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-17T15:48:02Z
+      verdict: "changes-requested"
+      note: "Boundary review of c0bf9f6..5574157 against running processes (conformance run.8jnfHi): rows 3, 9, 10 fail (drop oracle; README statements); F2 global-bucket DoS and F3 public-role write reach to fix or accept in ADR-28; see .artifacts/boundary-review/report.md"
 ---
 
 # Serve landing pages: public instruments behind an abuse-resistant endpoint
