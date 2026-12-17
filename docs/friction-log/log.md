@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+* **Update**: FRIC-7 resolved: pg-migrate 1.3.0.0 delivered IR-1 and Mondo adopted it under ADR-27.
+
+
 * **Update**: FRIC-7 promoted to mori://shinzui/pg-migrate/okf/improvement-requests/concepts/IR-1; Mondo works around it by deriving `--name` in `just new-migration` and parsing before resolving its own migrations.
 
 
