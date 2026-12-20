@@ -65,6 +65,7 @@ library
     Mondo.Postgres.Pool
     Mondo.Postgres.Runner
     Mondo.Prelude
+    Mondo.Public.RateUsage
     Mondo.Receipt
     Mondo.Removal
     Mondo.Removal.Fence

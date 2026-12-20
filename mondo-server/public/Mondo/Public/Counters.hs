@@ -16,6 +16,7 @@ module Mondo.Public.Counters
     outcomeText,
     Counters,
     newCounters,
+    newRateExchangeRecorder,
     OutcomeKey,
     newOutcomeKey,
     reportOutcome,
@@ -102,6 +103,11 @@ newCounters meter =
     <*> newTVarIO Set.empty
     <*> meterCreateCounterInt64 meter "mondo.public.requests" (Just "{request}") (Just "Public form requests by operation and outcome") defaultAdvisoryParameters
     <*> meterCreateCounterInt64 meter "mondo.public.intake_counts.lost" (Just "{request}") (Just "Request outcomes dropped before they were stored") defaultAdvisoryParameters
+
+newRateExchangeRecorder :: Meter -> IO (Bool -> IO ())
+newRateExchangeRecorder meter = do
+  counter <- meterCreateCounterInt64 meter "mondo.public.rate_exchanges" (Just "{round}") (Just "Public rate exchange rounds by outcome") defaultAdvisoryParameters
+  pure (\ok -> counterAdd counter 1 (attributes [("outcome", toAttribute (if ok then "ok" else "failed" :: Text))]))
 
 -- | What the handler reports about one request: its outcome, and whether it
 -- found the form the request named.

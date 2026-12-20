@@ -74,9 +74,10 @@ With sharing off, B allows both through.
       write failure, lost reply, retry expiry and metric checks. The ten-minute controls
       admitted 195 client and 36000 global submissions with independent limiters. Sharing
       every two seconds admitted 66 and 12000. The 30-second global run admitted 25920.
-- [ ] Milestone 3: the `postgres` interpreter, its migration, the public role's confinement
-      and the worker's cleanup exist. Two interpreters on the test database trade usage, retries
-      leave one publication, and the role tests prove what the public role may do.
+- [x] Milestone 3 (2026-12-19). Both public suites passed against migrated PostgreSQL,
+      including duplicate retry, bounded reads, fixed hourly digest bytes, outage recovery
+      and cleanup under restricted roles. The migration plan reports 22 Mondo migrations
+      and the package boundary check passed.
 - [ ] Milestone 4: two public processes share limits over HTTP in `scripts/http-conformance`,
       `just check` passes, and the README, the specification and a new decision record state
       what was built.
@@ -94,6 +95,11 @@ With sharing off, B allows both through.
 - Review, 2026-12-19. `just migration-plan` reports component counts. Before this work its
   Mondo line was `3. mondo depends=[keiro] migrations=21`. Check the manifest for filenames.
 
+
+- Implementation, 2026-12-19. The OKF 0.2 ADR profile requires `generated.by`
+  and `generated.at` for new records. The checked-in authoring guide still described
+  the legacy `timestamp` field. Updated the guide and used the strict profile's fields
+  for the ADR changes. See FRIC-11 in `docs/friction-log/`.
 
 ## Decision Log
 

@@ -47,6 +47,11 @@ GRANT INSERT ON mondo.fact_deliveries TO :"public_role";
 -- The daily cap reads today's admissions and increments the hour's count.
 GRANT SELECT, INSERT ON mondo.public_intake_counts TO :"public_role";
 GRANT UPDATE (count) ON mondo.public_intake_counts TO :"public_role";
+-- Usage exchange reads batches, publishes without supplying a timestamp
+-- and removes only old rows under the policy below.
+GRANT SELECT, DELETE ON mondo.public_rate_usage TO :"public_role";
+GRANT INSERT (batch_id, replica, process_spent, scopes, classes, digests, spent)
+    ON mondo.public_rate_usage TO :"public_role";
 -- The retention timer and the outbox row are inserted with ON CONFLICT DO
 -- NOTHING, so neither is ever updated.
 REVOKE UPDATE ON keiro.keiro_timers, keiro.keiro_outbox FROM :"public_role";
@@ -166,3 +171,11 @@ CREATE POLICY mondo_unrestricted ON keiro.keiro_projection_rebuild_groups USING 
 DROP POLICY IF EXISTS mondo_public_lock_only ON keiro.keiro_projection_rebuild_groups;
 CREATE POLICY mondo_public_lock_only ON keiro.keiro_projection_rebuild_groups AS RESTRICTIVE FOR UPDATE TO :"public_role"
     USING (true) WITH CHECK (false);
+
+-- Rate usage becomes eligible for deletion after two minutes.
+ALTER TABLE mondo.public_rate_usage ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mondo_unrestricted ON mondo.public_rate_usage;
+CREATE POLICY mondo_unrestricted ON mondo.public_rate_usage USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS mondo_public_expired_only ON mondo.public_rate_usage;
+CREATE POLICY mondo_public_expired_only ON mondo.public_rate_usage AS RESTRICTIVE FOR DELETE TO :"public_role"
+    USING (published_at <= statement_timestamp() - interval '2 minutes');

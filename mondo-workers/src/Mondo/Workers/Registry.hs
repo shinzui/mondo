@@ -9,6 +9,7 @@ import Mondo.App.Settings (Settings (..))
 import Mondo.Integration.Worker (withFactPublisher)
 import Mondo.Invitation.Worker (withInvitationTimers)
 import Mondo.Postgres.Runner (runStore)
+import Mondo.Public.RateUsage (pruneRateUsage)
 import Mondo.Receipt (expireReceipts)
 import Mondo.Removal.Worker (withRemovalWorker)
 import Mondo.Response.Intake (pruneIntakeCounts)
@@ -28,6 +29,10 @@ runWorkers config waitForShutdown =
         Left _ -> hPutStrLn stderr "Mondo could not remove expired command receipts."
         Right () -> pure ()
       pruneIntake (10 :: Int)
+      rateUsage <- runStore config.store (runTransaction pruneRateUsage)
+      case rateUsage of
+        Left _ -> hPutStrLn stderr "Mondo could not remove old public rate usage."
+        Right _ -> pure ()
       threadDelay 60000000
 
     -- Old intake counts go in batches of a thousand, at most ten a sweep.

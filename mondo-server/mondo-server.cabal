@@ -185,6 +185,7 @@ library public-endpoint
     Mondo.Public.Html
     Mondo.Public.Pages
     Mondo.Public.RateExchange
+    Mondo.Public.RateExchange.Postgres
     Mondo.Public.RateLimit
     Mondo.Public.Wording
 

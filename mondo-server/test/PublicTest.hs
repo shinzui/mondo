@@ -5,8 +5,8 @@
 -- the response headers, and the routes the process does not have.
 module Main (main) where
 
-import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (throwIO, try)
+import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Exception (bracket_, finally, throwIO, try)
 import Control.Monad (forM, forM_, replicateM, unless, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Crypto.Random (getRandomBytes)
@@ -50,8 +50,10 @@ import Mondo.Public.Config (PublicSettings (..), loadPublicSettings)
 import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey, reportFound)
 import Mondo.Public.FormBody (renderFormPairs)
 import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
-import Mondo.Public.RateExchange (ExchangeBackend (..), ExchangeHub, ExchangeSettings (..), Exchanger, MemoryFailure (..), ReplicaId (..), exchangeOnce, failNextRound, newExchangeHub, newExchanger, runRateExchangeLocal, runRateExchangeMemory)
+import Mondo.Public.RateExchange (ExchangeBackend (..), ExchangeHub, ExchangeSettings (..), ExchangeUnavailable, Exchanger, MemoryFailure (..), Publication (..), ReplicaId (..), exchangeOnce, exchangeUsage, failNextRound, newExchangeHub, newExchanger, runRateExchangeLocal, runRateExchangeMemory)
+import Mondo.Public.RateExchange.Postgres (runRateExchangePostgres)
 import Mondo.Public.RateLimit (BucketKey (..), Limiter, RateSettings (..), RequestClass (..), Scope (..), Usage (..), applyUsage, drainUsage, monotonicSeconds, newLimiter, newSharingLimiter, rateLimit, takeRequest, trackedBuckets)
+import Mondo.Public.RateUsage (RateUsageRow (..), tryTradeRateUsage)
 import Mondo.Response.Visitor (readPublicForm)
 import Mondo.Results.Intake (IntakeHour (..), IntakeReport (..), discloseIntake, instrumentIntake)
 import Mondo.Results.Policy (ProgressTotals (..), disclosurePolicy)
@@ -138,9 +140,10 @@ main =
       verifyExchangeApps config public counters
       verifyExchangeRecovery
       verifyFleetRates
+      verifyPostgresExchange url config
       localized <- Public.mkPublicAppWith unlimited counters config public {locale = japaneseSettings.locale} healthy healthy
       (jaPath, enPath) <- verifyLocalizedPages config owner caller public app localized
-      verifyDisconnected url app limited path [(English, app, jaPath), (Japanese, localized, enPath)]
+      verifyDisconnected url config app limited path [(English, app, jaPath), (Japanese, localized, enPath)]
 
 -- The form read --------------------------------------------------------------
 
@@ -305,8 +308,8 @@ verifyAccessOff owner app instrument path = do
 
 -- | With the database refusing connections, a lookup is unavailable, while
 -- the bounds still answer: they perform no lookup.
-verifyDisconnected :: Text -> Application -> Application -> ByteString -> [(Locale, Application, ByteString)] -> IO ()
-verifyDisconnected url app limited path localized = do
+verifyDisconnected :: Text -> AppConfig -> Application -> Application -> ByteString -> [(Locale, Application, ByteString)] -> IO ()
+verifyDisconnected url config app limited path localized = do
   database <- case [Text.drop 7 part | part <- Text.words url, "dbname=" `Text.isPrefixOf` part] of
     name : _ -> pure name
     [] -> fail "The test database URL names no database."
@@ -314,18 +317,51 @@ verifyDisconnected url app limited path localized = do
       admin statement = do
         (code, _, errors) <- readProcessWithExitCode "psql" ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", Text.unpack maintenance, "-c", statement] ""
         unless (code == ExitSuccess) (fail ("Administering the test database failed: " <> errors))
-  admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS false")
-  admin ("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" <> Text.unpack database <> "' AND pid <> pg_backend_pid()")
-  lookup' <- send app methodGet path [] Nothing
-  html <- forM localized $ \(locale, targetApp, target) -> do
-    found <- send targetApp methodGet target [] Nothing
-    missing <- send targetApp methodGet (wellFormedUnknown <> "/form") [] Nothing
-    pure (locale, found, missing)
-  large <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0004") : json) (Just (oversized 65537))
-  many <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0005") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
-  -- The limiter needs no database: a drained client is refused during the outage.
-  drained <- traverse (const (sendFrom (peer 9) limited methodPost wellFormedUnknown (("Idempotency-Key", "public-outage-0001") : json) (Just (encode (submissionBody 1 []))))) [1 .. 7 :: Int]
-  admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS true")
+  let settings = ExchangeSettings ExchangePostgres 2 20000
+      sharing = newSharingLimiter defaultRates (pure 0) (pure (posixSecondsToUTCTime 0)) tokenKey
+      client = ClientV4 0xc0000209
+  sender <- sharing
+  receiver <- sharing
+  metrics <- newIORef []
+  outbound <- newExchanger sender settings (pure 0) (\ok -> modifyIORef' metrics (ok :))
+  inbound <- newExchanger receiver settings (pure 0) (const (pure ()))
+  expectAdmissions "Outage fixture spends a batch" 6 (replicateM 6 (takeRequest sender client SubmitRequest))
+  started <- monotonicSeconds
+  (lookup', html, large, many, drained) <- withPostgresRound config (ReplicaId "outage-sender!!!") outbound $ \roundA -> do
+    results <- bracket_
+      (admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS false"))
+      (admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS true"))
+      $ do
+        admin ("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" <> Text.unpack database <> "' AND pid <> pg_backend_pid()")
+        lookup' <- send app methodGet path [] Nothing
+        html <- forM localized $ \(locale, targetApp, target) -> do
+          found <- send targetApp methodGet target [] Nothing
+          missing <- send targetApp methodGet (wellFormedUnknown <> "/form") [] Nothing
+          pure (locale, found, missing)
+        large <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0004") : json) (Just (oversized 65537))
+        many <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0005") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
+        -- The limiter needs no database: a drained client is refused during the outage.
+        drained <- traverse (const (sendFrom (peer 9) limited methodPost wellFormedUnknown (("Idempotency-Key", "public-outage-0001") : json) (Just (encode (submissionBody 1 []))))) [1 .. 7 :: Int]
+        assertRounds False [roundA]
+        verifyAdmission "Outage exchange leaves local spending intact" (Left 10) (takeRequest sender client SubmitRequest)
+        pure (lookup', html, large, many, drained)
+    let reconnect remaining = do
+          ok <- roundA
+          unless ok $
+            if remaining <= (0 :: Int)
+              then fail "The pending rate exchange did not recover after reopening the database."
+              else threadDelay 100000 >> reconnect (remaining - 1)
+    reconnect 10
+    pure results
+  ended <- monotonicSeconds
+  unless (ended - started < 60) (fail "The test database did not reopen within the publication's lifetime.")
+  withPostgresRound config (ReplicaId "outage-receiver!") inbound $ \roundB -> do
+    assertRounds True [roundB, roundB]
+    verifyAdmission "Recovery delivered the pending batch once" (Left 10) (takeRequest receiver client SubmitRequest)
+  outcomes <- readIORef metrics
+  case outcomes of
+    True : False : previous | all not previous -> pure ()
+    _ -> fail "The real outage rounds did not record failure and recovery."
   forM_ (take 6 drained) (expectProblem 503 "dependency_unavailable")
   forM_ (drop 6 drained) (expectProblem 429 "rate_limited")
   forM_ html $ \(locale, found, missing) -> do
@@ -1517,6 +1553,83 @@ verifyFleetRates = do
                   decision <- takeRequest limiter client SubmitRequest
                   when (decision == Right ()) (modifyIORef' admitted (+ 1))
       readIORef admitted
+
+withPostgresRound :: AppConfig -> ReplicaId -> Exchanger -> (IO Bool -> IO a) -> IO a
+withPostgresRound config replica exchanger action =
+  runEff $ runRateExchangePostgres config replica $ withEffToIO SeqUnlift $ \run ->
+    action (run (exchangeOnce exchanger))
+
+withPostgresExchange :: AppConfig -> ReplicaId -> ((Maybe Publication -> IO (Either ExchangeUnavailable [Usage])) -> IO a) -> IO a
+withPostgresExchange config replica action =
+  runEff $ runRateExchangePostgres config replica $ withEffToIO SeqUnlift $ \run ->
+    action (run . exchangeUsage)
+
+verifyPostgresExchange :: Text -> AppConfig -> IO ()
+verifyPostgresExchange url config = flip finally (psqlScalar url "DELETE FROM mondo.public_rate_usage" >> pure ()) $ do
+  let clock = pure 0
+      settings = ExchangeSettings ExchangePostgres 2 20000
+      sender = ReplicaId "sending-replica!"
+      receiver = ReplicaId "receiving-peer!!"
+      senderBytes = "sending-replica!"
+      client = ClientV4 0xc0000201
+      scalar = psqlScalar url
+      submit limiter = takeRequest limiter client SubmitRequest
+      checkReply expected = \case
+        Right usage | usage == expected -> pure ()
+        _ -> fail "Unexpected PostgreSQL rate usage reply."
+  utc <- newIORef (posixSecondsToUTCTime 0)
+  a <- newSharingLimiter defaultRates clock (readIORef utc) tokenKey
+  b <- newSharingLimiter defaultRates clock (readIORef utc) tokenKey
+  xB <- newExchanger b settings clock (const (pure ()))
+  expectAdmissions "Real exchange publication" 6 (replicateM 6 (submit a))
+  (_, usage) <- requireUsage a 100
+  withPostgresExchange config sender $ \publish ->
+    withPostgresRound config receiver xB $ \roundB -> do
+      let batch = Publication "postgres-batch!!" usage
+      _ <- publish (Just batch) -- Absence of a usable reply must leave the same batch ID on retry.
+      original <- scalar "SELECT published_at::text FROM mondo.public_rate_usage"
+      assertRounds True [roundB]
+      publish (Just batch) >>= checkReply []
+      assertRounds True [roundB, roundB]
+      afterRetry <- scalar "SELECT published_at::text FROM mondo.public_rate_usage"
+      count <- scalar "SELECT count(*) FROM mondo.public_rate_usage WHERE process_spent = 6"
+      unless (count == "1" && original == afterRetry && not (null original)) (fail "Retry changed or duplicated the publication.")
+      verifyAdmission "PostgreSQL peer debit applied once" (Left 10) (submit b)
+      stored <- scalar "SELECT encode(digests[1], 'hex') FROM mondo.public_rate_usage"
+      unless (stored == "54ce07ca67972f416171984c37480f89") (fail "The fixed-hour digest encoding changed.")
+      writeIORef utc (posixSecondsToUTCTime 3600)
+      verifyAdmission "A tracked client in its next hour" (Right ()) (submit a)
+      (_, nextUsage) <- requireUsage a 100
+      publish (Just (Publication "next-hour-batch!" nextUsage)) >>= checkReply []
+      rotated <- scalar "SELECT encode(digests[1], 'hex') FROM mondo.public_rate_usage WHERE process_spent = 1"
+      unless (rotated == "ee936c27512634b38d1c2c183655e0c3") (fail "The next-hour digest encoding changed.")
+  _ <- scalar "DELETE FROM mondo.public_rate_usage"
+  -- Expired rows cannot be collected. Only the older one is eligible for deletion.
+  _ <-
+    scalar $
+      "INSERT INTO mondo.public_rate_usage (batch_id, replica, published_at, process_spent, scopes, classes, digests, spent)"
+        <> " SELECT decode(lpad(to_hex(age),32,'0'),'hex'), decode(repeat('ff',16),'hex'),"
+        <> " statement_timestamp() - make_interval(secs=>age), 7, '{}', '{}', '{}', '{}' FROM (VALUES (90),(130)) AS ages(age)"
+  withPostgresExchange config receiver $ \poll -> poll Nothing >>= checkReply []
+  ages <- scalar "SELECT encode(batch_id, 'hex') FROM mondo.public_rate_usage"
+  unless (ages == "0000000000000000000000000000005a") (fail "The exchange pruned the wrong age of publication.")
+
+  let globalOnly = Usage Map.empty 3
+      overflow = Usage (Map.singleton (BucketKey NetworkOverflow "", ReadRequest) 2) 0
+      publishRow batch = do
+        sent <- tryTradeRateUsage config senderBytes (Just (RateUsageRow batch 3 [])) []
+        unless (sent == Just []) (fail "A valid global-only row was not published.")
+  forM_ [1 .. 16] (\index -> publishRow (Bytes.replicate 16 index))
+  withPostgresExchange config sender $ \publish ->
+    publish (Just (Publication "overflow-batch!!" overflow)) >>= checkReply []
+  withPostgresExchange config receiver $ \poll -> do
+    poll Nothing >>= checkReply (replicate 16 globalOnly)
+    poll Nothing >>= checkReply [overflow]
+    poll Nothing >>= checkReply []
+  let fullSeen = [Char8.pack (show index) | index <- [1 .. 2048 :: Int]]
+  bounded <- tryTradeRateUsage config "receiving-peer!!" (Just (RateUsageRow "seen-set-full!!!" 2 [])) fullSeen
+  keptPublishing <- scalar "SELECT count(*) FROM mondo.public_rate_usage WHERE process_spent = 2"
+  unless (bounded == Just [] && keptPublishing == "1") (fail "A full seen set did not preserve publication or stop collection.")
 
 -- | An identifier that parses and names no instrument, so a request for it
 -- reaches the store.

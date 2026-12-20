@@ -24,6 +24,8 @@ import Mondo.Instrument.Title (parseInstrumentTitle)
 import Mondo.Invitation.Command
 import Mondo.Invitation.Types (invitationDeadline)
 import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase)
+import Mondo.Postgres.Runner (withStore)
+import Mondo.Public.RateUsage (RateUsageRow (..), tryTradeRateUsage)
 import Mondo.Receipt (VisitorKey (..), VisitorKeySource (..), makeReceiptKeyring)
 import Mondo.Response.Admission qualified as Response
 import Mondo.Response.Answer (Answer (..))
@@ -38,8 +40,9 @@ import System.Environment (setEnv)
 import System.Exit (ExitCode (..))
 import System.Process (readProcessWithExitCode)
 
-publicRole :: Text
+publicRole, runtimeRole :: Text
 publicRole = "mondo_public_test"
+runtimeRole = "mondo_rate_runtime_test"
 
 grantsFile :: FilePath
 grantsFile = "../mondo-migrations/public-grants.sql"
@@ -87,6 +90,10 @@ main =
     _ <- sql url ("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='" <> publicRole <> "') THEN CREATE ROLE " <> publicRole <> " LOGIN; END IF; END $$") >>= expectSuccess "Creating the public role failed."
     applyGrants url
     applyGrants url -- The script is idempotent.
+    _ <- sql url ("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='" <> runtimeRole <> "') THEN CREATE ROLE " <> runtimeRole <> " LOGIN; END IF; END $$") >>= expectSuccess "Creating the runtime role failed."
+    _ <-
+      readProcessWithExitCode "psql" ["-X", "-q", "-d", Text.unpack url, "-v", "runtime_role=" <> Text.unpack runtimeRole, "-f", "../mondo-migrations/runtime-grants.sql"] ""
+        >>= expectSuccess "Applying runtime-grants.sql failed."
 
     -- Nothing is registered yet, so the public process refuses to start.
     unregistered <- startsWith plan publicSettings
@@ -99,6 +106,7 @@ main =
       registrationBefore <- registrationSnapshot url
 
       withVerifiedAppConfig plan publicSettings $ \public -> do
+        verifyRateRoundTrip url publicUrl public
         current <- readPublicForm public instrument
         unless (current == Right form) (fail ("The public role could not read the form: " <> show current))
         let keys = makeReceiptKeyring fingerprintSecret []
@@ -118,6 +126,12 @@ main =
                 visitor <- scalarAs url ("SELECT count(*) FROM mondo.response_state WHERE visitor AND response_id='" <> responseIdText accepted.responseId <> "'")
                 unless (visitor == "1") (fail "The visitor response is missing from the authority rows.")
           _ -> fail ("The public role could not submit: " <> show (first, replay))
+
+      withStore (withUser runtimeRole url) "mondo" 1 config.metrics $ \store -> do
+        _ <- scalarAs url (seedOld "8" 130)
+        pruned <- tryTradeRateUsage config {store} "sending-replica!" Nothing []
+        left <- scalarAs url "SELECT count(*) FROM mondo.public_rate_usage"
+        unless (pruned == Just [] && left == "2") (fail "Runtime cleanup did not delete the old row.")
 
       registrationAfter <- registrationSnapshot url
       unless (registrationBefore == registrationAfter) (fail "Starting the public process changed the registered catalog.")
@@ -198,6 +212,57 @@ seedInvitedResponse config instrument = do
   unless (saved == Right 1) (fail "The invited fixture could not save.")
   submitted <- Response.submitRespondentResponse config direct 1 claim
   unless (submitted == Right ()) (fail "The invited fixture could not submit.")
+
+verifyRateRoundTrip :: Text -> Text -> AppConfig -> IO ()
+verifyRateRoundTrip owner role public = do
+  let sender = "sending-replica!"
+      receiver = "receiving-peer!!"
+      row = RateUsageRow "public-batch-id!" 3 [(0, 1, "sixteen-byte-key", 3), (3, 0, "", 4)]
+      scalar = scalarAs owner
+      insertPrefix = "INSERT INTO mondo.public_rate_usage (batch_id, replica, process_spent, scopes, classes, digests, spent"
+      valid = ") VALUES (decode(repeat('3a',16),'hex'), convert_to('sending-replica!','UTF8'), "
+      empty = "0, '{}', '{}', '{}', '{}'"
+  sent <- tryTradeRateUsage public sender (Just row) []
+  stamp <- scalar "SELECT published_at::text FROM mondo.public_rate_usage"
+  duplicate <- tryTradeRateUsage public sender (Just row {processSpent = 99}) []
+  sameStamp <- scalar "SELECT published_at::text FROM mondo.public_rate_usage"
+  seen <- tryTradeRateUsage public receiver Nothing []
+  unless (sent == Just [] && duplicate == Just [] && seen == Just [row] && stamp == sameStamp) $
+    fail "The public role could not exchange or safely retry a nonempty usage batch."
+  _ <- scalar (seedOld "6" 90)
+  _ <- scalar (seedOld "7" 130)
+  let delete = "WITH removed AS (DELETE FROM mondo.public_rate_usage WHERE "
+  fresh <- scalarAs role (delete <> "published_at > statement_timestamp() - interval '2 minutes' RETURNING 1) SELECT count(*) FROM removed")
+  old <- scalarAs role (delete <> "published_at <= statement_timestamp() - interval '2 minutes' RETURNING 1) SELECT count(*) FROM removed")
+  surviving <- scalar "SELECT count(*) FROM mondo.public_rate_usage"
+  unless (fresh == "0" && old == "1" && surviving == "2") (fail "The public role's DELETE age restriction failed.")
+  forM_
+    [ ("permission denied", insertPrefix <> ", published_at" <> valid <> empty <> ", now() - interval '2 minutes')"),
+      ("permission denied", "UPDATE mondo.public_rate_usage SET process_spent = 0"),
+      ("permission denied", "TRUNCATE mondo.public_rate_usage"),
+      ("check constraint", insertPrefix <> valid <> "-1, '{}', '{}', '{}', '{}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '{0}', '{}', '{}', '{}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '{0}', '{1}', ARRAY[decode('1234','hex')], '{1}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '{2}', '{NULL}', ARRAY[decode('','hex')], '{1}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '[0:0]={2}', '{0}', ARRAY[decode('','hex')], '{1}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '{{2,2}}', '{0,0}', ARRAY[decode('','hex'),decode('','hex')], '{1,1}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '{4}', '{0}', ARRAY[decode('','hex')], '{1}')"),
+      ("check constraint", insertPrefix <> valid <> "0, '{2}', '{0}', ARRAY[decode('','hex')], '{0}')")
+    ]
+    $ \(expected, statement) -> do
+      (code, _, errors) <- sql role statement
+      unless (code /= ExitSuccess && expected `isInfixOf` errors) $
+        fail ("Unexpected rate usage write result: " <> Text.unpack statement <> " " <> errors)
+
+seedOld :: Text -> Int -> Text
+seedOld nibble age =
+  "INSERT INTO mondo.public_rate_usage (batch_id, replica, published_at, process_spent, scopes, classes, digests, spent)"
+    <> " VALUES (decode(repeat('"
+    <> nibble
+    <> "',32),'hex'), decode(repeat('ff',16),'hex'),"
+    <> " statement_timestamp() - make_interval(secs => "
+    <> Text.pack (show age)
+    <> "), 7, '{}', '{}', '{}', '{}')"
 
 -- Denials -----------------------------------------------------------------
 
