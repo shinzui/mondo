@@ -85,7 +85,8 @@ limits, form tokens, a built-in automation check and a daily cap, and owners can
 discard visitor responses that get through. It has not passed its boundary review
 and is not ready to expose. Confidential and anonymous policies, model-driven
 paths and the Kikan binding remain planned. See the
-[initial specification](docs/initial-spec.md) for the broader service contract.
+[initial specification](docs/initial-spec.md) for the broader service contract
+and the [roadmap](docs/roadmap.md) for what is left to build.
 
 ## Run locally
 
