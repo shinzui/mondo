@@ -78,9 +78,12 @@ With sharing off, B allows both through.
       including duplicate retry, bounded reads, fixed hourly digest bytes, outage recovery
       and cleanup under restricted roles. The migration plan reports 22 Mondo migrations
       and the package boundary check passed.
-- [ ] Milestone 4: two public processes share limits over HTTP in `scripts/http-conformance`,
-      `just check` passes, and the README, the specification and a new decision record state
-      what was built.
+- [x] Milestone 4 (2026-12-19). The standalone HTTP runner and `nix develop -c just check`
+      passed. The final run started from a clean working tree. Replica B returned 404 for
+      both clients in local mode and returned 429 for the exhausted client and 404 for the
+      control in PostgreSQL mode. The telemetry scan passed and the README, specification
+      and [ADR-32](../adr/32-exchange-limiter-usage-between-public-replicas.md) describe the
+      behavior and its limits.
 
 
 ## Surprises & Discoveries
@@ -100,6 +103,10 @@ With sharing off, B allows both through.
   and `generated.at` for new records. The checked-in authoring guide still described
   the legacy `timestamp` field. Updated the guide and used the strict profile's fields
   for the ADR changes. See FRIC-11 in `docs/friction-log/`.
+- Implementation, 2026-12-19. The full gate checks the exact application table list
+  and requires each table in the removal registry. Registered rate usage as an
+  exemption because the table has no response or respondent identifier and its
+  age-based cleanup owns deletion.
 
 ## Decision Log
 
@@ -173,7 +180,20 @@ an unlogged table, the default of `none`, and the fleet-wide meaning of the glob
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+PostgreSQL sharing is opt-in and admission stays in memory. Both public suites
+passed, including an outage with a failed exchange followed by delivery of the same
+pending publication after recovery. The clean-tree gate also passed migration and
+removal inventory checks, strict OKF validation and the existing intake drill.
+
+The final HTTP evidence is in `.artifacts/http-conformance/run.G5ghct/replicas-check.json`.
+It records six 404 responses and then a 429 on A in each mode. B distinguished the modes
+on its first POST after the exchange. The PostgreSQL run confirmed 16-byte digests and
+the scan of logs, spans and metrics found none of the fixture addresses, secrets or
+sampled digests. [ADR-32](../adr/32-exchange-limiter-usage-between-public-replicas.md)
+records the measured convergence limits and the publisher risk for the pre-exposure review.
+
+FRIC-11 in `docs/friction-log/` was resolved by updating the ADR guide to match the
+repository's OKF 0.2 profile.
 
 
 ## Context and Orientation
