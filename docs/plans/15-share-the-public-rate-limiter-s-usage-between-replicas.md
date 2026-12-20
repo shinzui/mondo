@@ -10,6 +10,12 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-19T23:49:13Z
+  revisions:
+    - model: "claude-fable-5-2"
+      harness: "claude-code"
+      at: 2026-12-20T00:13:15Z
+      mode: "discuss"
+      note: "Owner confirmed the provisional decisions; no milestone waits on one"
 ---
 
 # Share the public rate limiter's usage between replicas
@@ -80,7 +86,7 @@ first, wait three seconds and send one to the second. The seventh and the last a
   the limiter independent of where usage travels.
   Date: 2026-12-19
 
-- Decision (provisional): The request path does not change. Replicas exchange what they
+- Decision (confirmed by the owner on 2026-12-19): The request path does not change. Replicas exchange what they
   spent every two seconds from a background thread, and a limiter subtracts what the others
   spent from its own buckets. Limits across replicas are therefore approximate for one
   exchange interval and exact over time.
@@ -90,7 +96,7 @@ first, wait three seconds and send one to the second. The seventh and the last a
   would break both and would put the database in front of a flood.
   Date: 2026-12-19
 
-- Decision (provisional): A shared row names a client only by a keyed digest. The digest key
+- Decision (confirmed by the owner on 2026-12-19): A shared row names a client only by a keyed digest. The digest key
   is derived from the form token key and the current UTC hour, the table is unlogged, and a
   row is deleted two minutes after it was written.
   Rationale: `mondo-server/public/Mondo/Public/ClientKey.hs` says the client key is never
@@ -100,15 +106,16 @@ first, wait three seconds and send one to the second. The seventh and the last a
   keyed digest cannot be turned back into an address without the public process's secret,
   the hourly key stops a reader of the table from following one client for longer than an
   hour, and an unlogged table keeps the rows out of the write-ahead log, of standby servers
-  and of base backups. The owner should confirm this reversal before Milestone 3 starts.
+  and of base backups. The owner accepted this reversal of "never stored"; Milestone 4
+  amends the decision record and the module comment that say otherwise.
   Date: 2026-12-19
 
-- Decision (provisional): The default is `none`.
+- Decision (confirmed by the owner on 2026-12-19): The default is `none`.
   Rationale: A single process gains nothing from an exchange, and the default must not
   change what a deployed process writes.
   Date: 2026-12-19
 
-- Decision (provisional): With an exchange on, `public.rate.global-submissions-per-second`
+- Decision (confirmed by the owner on 2026-12-19): With an exchange on, `public.rate.global-submissions-per-second`
   bounds the fleet, not each process.
   Rationale: The README says this rate protects the database, and every replica writes to
   the same database.
@@ -121,6 +128,10 @@ first, wait three seconds and send one to the second. The seventh and the last a
   answer fingerprints. The Redis interpreter waits for a deployment that needs it; this plan
   only shapes the interface so that it fits.
   Date: 2026-12-19
+
+Revision 2026-12-19. The owner confirmed every provisional decision above: the timed
+exchange, the keyed hourly digest in an unlogged table, the default of `none`, and the
+fleet-wide meaning of the global rate. No milestone waits on a decision.
 
 
 ## Outcomes & Retrospective
