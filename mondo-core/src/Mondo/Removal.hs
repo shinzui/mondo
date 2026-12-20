@@ -515,7 +515,8 @@ removalExemptions =
     ("removal_streams", "Temporary identifiers disappear at verified completion."),
     ("removal_subjects", "The temporary erasure scope disappears at verified completion."),
     ("removal_dependencies", "Temporary prerequisites hold only removal identifiers."),
-    ("public_intake_counts", "Intake counts name an instrument and an hour and no respondent; removing a response never lowers the day's admissions.")
+    ("public_intake_counts", "Intake counts name an instrument and an hour and no respondent; removing a response never lowers the day's admissions."),
+    ("public_rate_usage", "Rate usage contains temporary network and client pseudonyms with no form, response or respondent identifier. Periodic cleanup removes old batches.")
   ]
 
 finishRemoval :: AppConfig -> KirokuStore -> RemovalId -> IO (Either RemovalFailure Bool)
