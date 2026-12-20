@@ -318,7 +318,7 @@ try {
     await evaluate(staticTab, `(() => { document.getElementById("visited-yes").checked = true;
       document.getElementById("email").value = ${JSON.stringify(email)};
       ${decoy ? `document.querySelector('input[name="website"]').value = "https://spam.example";` : ""}
-      document.querySelector('form button[type="submit"]').click(); return true; })()`);
+      document.querySelector("form button").click(); return true; })()`);
   };
   await postStatic(allowed, "static@example.com");
   await until(() => staticTab, `location.href.startsWith(${JSON.stringify(publicUrl)}) && document.body.innerText.includes("Your answers were received.")`, "the static confirmation");

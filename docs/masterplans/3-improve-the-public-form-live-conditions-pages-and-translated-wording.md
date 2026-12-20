@@ -154,7 +154,7 @@ the same finding.
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
 | 1 | Show and hide conditional questions in the served form | docs/plans/16-show-and-hide-conditional-questions-in-the-served-form.md | None | None | Complete |
-| 2 | Group questions into sections and page through them in the served form | docs/plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md | EP-1 | None | In Progress |
+| 2 | Group questions into sections and page through them in the served form | docs/plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md | EP-1 | None | Complete |
 | 3 | Serve the form's fixed wording in the owner's chosen language | docs/plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md | None | EP-1, EP-2 | Not Started |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
@@ -274,13 +274,12 @@ child where its statements stop being true.
 
 ## Progress
 
-EP-1 is complete. Chrome verified restoration across chained conditions and
-confirmed one stored response containing only asked answers. EP-2 is in progress.
+EP-1 and EP-2 are complete. Chrome verified live conditions, reachable-page
+navigation, one stored response per scenario, and no cookies. EP-3 is ready.
 
-The landing-page MasterPlan's boundary review still blocks deployment. The coordinator
-must arrange an independent review of the final script and policy after EP-2 implements
-paging. The boundary review can cover both if it examines that version. If it ran earlier,
-obtain a separate review. Recheck any subsequent changes to the reviewed script or policy.
+The landing-page MasterPlan's boundary review still blocks deployment. [REV-2](../reviews/2-review-public-form-scripts-and-content-security-policy.md)
+covers the script and policy after paging. Recheck any subsequent changes to
+the reviewed scripts or policy.
 
 Three gates span the initiative.
 
@@ -291,9 +290,10 @@ Three gates span the initiative.
       with scripts disabled and a fresh token. Every question is visible, navigation is
       hidden, and an answer to the skipped question is dropped. Verify one new response
       per run through the owner's API and no cookies.
-- [ ] After paging lands, a reviewer who did not write the code examines the final
-      scripts and content security policy and files a review under `docs/reviews/`.
-      Fix findings or record their acceptance in a decision record.
+- [x] [REV-2](../reviews/2-review-public-form-scripts-and-content-security-policy.md)
+      independently approved the scripts and content security policy at
+      `e30d2bb`. The subsequent paging gate changed only a test selector and
+      verified the same scripts and policy.
 - [ ] Before any instrument is served in Japanese to visitors: a fluent reader of
       Japanese reads every sentence of the Japanese wording in the rendered pages, the
       corrections are applied, and this line records who reviewed and when. EP-3

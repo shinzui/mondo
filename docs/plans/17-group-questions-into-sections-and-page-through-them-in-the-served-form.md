@@ -68,22 +68,20 @@ its served form. The page shows the first three questions and a Next button. Nex
 
 ## Progress
 
-- [ ] Milestone 1: a revision's definition holds sections. A draft with sections is saved,
-      published and read back with them. A blank or overlong heading produces a draft
-      diagnostic and blocks publication. The codec and retry tests and Keiro checks pass.
+- [x] Milestone 1 (2026-12-20). The definition and Keiro suites passed, and the
+      replay verdict was `replay-neutral`. HTTP run `run.9LMLeT` passed all 20
+      authoring requests, including same-key retry, heading-only conflict,
+      and publication refusals for blank or overlong titles.
 - [x] Milestone 2 (2026-12-20). The form and public endpoint suites verified
       heading escaping, ordered sections, hidden navigation without scripts,
       and script-free submission. The proof-of-work form still requires
       JavaScript to be sent.
-- [ ] Milestone 3: the served form pages through sections. The script's page rule agrees
-      with the generated cases, a real browser pages forward and back, passes over an
-      empty section and sends once, and the README, the specification and a decision
-      record state what was built. `just check` passes.
+- [x] Milestone 3 (2026-12-20). `just check` passed with Chrome. The report
+      `.artifacts/http-conformance/run.u356Ex/browser-check.json` confirms
+      forward and back navigation, skipping an empty section, required-answer
+      feedback, Enter advancing, a 422 reopening its problem page, and one
+      stored response. All 450 page sets agree with the Haskell corpus.
 
-
-The definition suite, API schema generation and the Keiro checks pass.
-The replay impact report is `replay-neutral`. The HTTP gate is running the
-authoring round trip and Chrome paging scenario.
 
 ## Surprises & Discoveries
 
@@ -139,7 +137,12 @@ without a rollback exercise. This plan owns the combined check if paging lands l
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+Sections are now part of a frozen revision. The browser uses the existing
+path event to page through them and sends every asked answer in one form
+post. [ADR-30](../adr/30-group-a-revision-s-questions-into-sections-and-page-through-them-in-the-browser.md)
+records the contract. The independent
+[script and CSP review](../reviews/2-review-public-form-scripts-and-content-security-policy.md)
+approved the paging candidate. No friction entries were logged.
 
 
 ## Context and Orientation

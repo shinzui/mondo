@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-20
+* **Record**: File REV-2, the scoped independent review of the public form scripts and content security policy at e30d2bb.
+
 ## 2026-12-17
 
 * **Update**: Link REV-1 to ADR-28, which accepts the residual risks it named.
