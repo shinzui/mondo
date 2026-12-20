@@ -6,7 +6,7 @@
 module Main (main) where
 
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (throwIO)
+import Control.Exception (throwIO, try)
 import Control.Monad (forM, forM_, replicateM, unless, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Crypto.Random (getRandomBytes)
@@ -18,7 +18,7 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.CaseInsensitive (CI)
 import Data.Char (toUpper)
-import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
@@ -27,6 +27,7 @@ import Data.Text.Encoding qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
+import Effectful (UnliftStrategy (SeqUnlift), runEff, withEffToIO)
 import Mondo.Api.Problem (ProblemCode (FormChanged, FormExpired))
 import Mondo.App.Config (AppConfig (..), withAppConfig)
 import Mondo.App.Settings (environmentKeys, loadSettings, settingsConfig, settingsValidators)
@@ -43,12 +44,14 @@ import Mondo.Migrations.TestSupport (resolveMondoPlan, withMondoMigratedDatabase
 import Mondo.Public.App (mkPublicAppWith)
 import Mondo.Public.App qualified as Public
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, validWork)
+import Mondo.Public.Boot (withRateExchange)
 import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.Config (PublicSettings (..), loadPublicSettings)
 import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey, reportFound)
 import Mondo.Public.FormBody (renderFormPairs)
 import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
-import Mondo.Public.RateLimit (Limiter, RateSettings (..), RequestClass (..), monotonicSeconds, newLimiter, rateLimit, takeRequest, trackedBuckets)
+import Mondo.Public.RateExchange (ExchangeBackend (..), ExchangeHub, ExchangeSettings (..), Exchanger, MemoryFailure (..), ReplicaId (..), exchangeOnce, failNextRound, newExchangeHub, newExchanger, runRateExchangeLocal, runRateExchangeMemory)
+import Mondo.Public.RateLimit (BucketKey (..), Limiter, RateSettings (..), RequestClass (..), Scope (..), Usage (..), applyUsage, drainUsage, monotonicSeconds, newLimiter, newSharingLimiter, rateLimit, takeRequest, trackedBuckets)
 import Mondo.Response.Visitor (readPublicForm)
 import Mondo.Results.Intake (IntakeHour (..), IntakeReport (..), discloseIntake, instrumentIntake)
 import Mondo.Results.Policy (ProgressTotals (..), disclosurePolicy)
@@ -93,13 +96,14 @@ main =
     setEnv "MONDO_PUBLIC_LOCALE" "ja"
     japaneseSettings <- loadPublicSettings >>= maybe (fail "The public locale settings were not loaded.") pure
     unsetEnv "MONDO_PUBLIC_LOCALE"
+    verifyExchangeSettings
     unless (japaneseSettings.locale == Japanese) (fail "MONDO_PUBLIC_LOCALE did not select Japanese.")
     plan <- resolveMondoPlan
     withAppConfig plan settings $ \config -> withFixtureApp config $ \owner -> do
       let healthy = boolCheck "all" (pure True)
           -- No minimum fill time, so the functional checks need not wait;
           -- the automation checks build their own applications.
-          public = PublicSettings {app = settings, port = 0, host = Nothing, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin, locale = English}
+          public = PublicSettings {app = settings, port = 0, host = Nothing, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, exchange = ExchangeSettings ExchangeNone 2 20000, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin, locale = English}
       -- The functional checks send many requests from one peer; the rate
       -- checks below use their own limiter and clock.
       unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
@@ -130,6 +134,10 @@ main =
       verifyPlainPosts url config owner caller app
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
+      verifySharingLimiter
+      verifyExchangeApps config public counters
+      verifyExchangeRecovery
+      verifyFleetRates
       localized <- Public.mkPublicAppWith unlimited counters config public {locale = japaneseSettings.locale} healthy healthy
       (jaPath, enPath) <- verifyLocalizedPages config owner caller public app localized
       verifyDisconnected url app limited path [(English, app, jaPath), (Japanese, localized, enPath)]
@@ -1248,6 +1256,267 @@ verifyLimiterUnits = do
   everyone <- newLimiter defaultRates (pure 0)
   outcomes <- traverse (\index -> takeRequest everyone (ClientV4 (fromIntegral index)) SubmitRequest) [1 .. 21 :: Int]
   unless (outcomes == replicate 20 (Right ()) <> [Left 1]) (fail ("The global limit did not hold: " <> show outcomes))
+
+verifySharingLimiter :: IO ()
+verifySharingLimiter = do
+  clockA <- newIORef 0
+  clockB <- newIORef 0
+  utc <- newIORef (posixSecondsToUTCTime 0)
+  let sharing clock rates = newSharingLimiter rates (readIORef clock) (readIORef utc) tokenKey
+      client = ClientV4 0xc0000201
+      otherClient = ClientV4 0xc0000202
+      slash64 index = ClientV6 (0x20010db800000000 + index)
+  a <- sharing clockA defaultRates
+  b <- sharing clockB defaultRates
+  expectAdmissions "A's client submissions" 6 (replicateM 7 (takeRequest a client SubmitRequest))
+  (oldest, first) <- requireUsage a 1
+  unless (oldest == 0 && first.process == 6 && Map.size first.buckets == 1) (fail "A's publication included a refusal.")
+  applyUsage b 2 first
+  verifyAdmission "Peer submission debit" (Left 10) (takeRequest b client SubmitRequest)
+  empty <- drainUsage b 100
+  unless (isNothing empty) (fail "B republished imported or refused usage.")
+  writeIORef clockB 10
+  verifyAdmission "Peer refill" (Right ()) (takeRequest b client SubmitRequest)
+  expectAdmissions "A's client reads" 60 (replicateM 61 (takeRequest a client ReadRequest))
+  (_, readsBatch) <- requireUsage a 100
+  applyUsage b 2 readsBatch
+  verifyAdmission "Peer read debit" (Left 1) (takeRequest b client ReadRequest)
+  verifyAdmission "Unrelated read" (Right ()) (takeRequest b otherClient ReadRequest)
+
+  networkA <- sharing clockA defaultRates
+  networkB <- sharing clockB defaultRates
+  expectAdmissions "A's network" 240 (traverse (\index -> takeRequest networkA (slash64 index) ReadRequest) [1 .. 241])
+  (_, networkBatch) <- requireUsage networkA 1000
+  applyUsage networkB 2 networkBatch
+  verifyAdmission "Shared /48" (Left 1) (takeRequest networkB (slash64 250) ReadRequest)
+  verifyAdmission "Different /48" (Right ()) (takeRequest networkB (slash64 0x10000) ReadRequest)
+
+  globalA <- sharing clockA defaultRates
+  globalB <- sharing clockB defaultRates
+  expectAdmissions "A's global budget" 20 (traverse (\i -> takeRequest globalA (ClientV4 i) SubmitRequest) [1 .. 20])
+  (_, globalBatch) <- requireUsage globalA 0
+  unless (globalBatch == Usage Map.empty 20) (fail "A global-only drain lost usage.")
+  applyUsage globalB 2 globalBatch
+  verifyAdmission "Shared global budget" (Left 1) (takeRequest globalB otherClient SubmitRequest)
+  (_, partial) <- requireUsage globalA 1
+  (_, rest) <- requireUsage globalA 100
+  unless (partial.process == 0 && rest.process == 0 && Map.size partial.buckets == 1 && Map.size rest.buckets == 19) $
+    fail "A limited drain lost entries or repeated the global count."
+
+  bounded <- sharing clockA defaultRates {trackedClients = 1}
+  verifyAdmission "IPv6 with one available slot" (Right ()) (takeRequest bounded (slash64 1) ReadRequest)
+  tracked <- trackedBuckets bounded
+  unless (tracked == 1) (fail "IPv6 inserted two buckets into one slot.")
+  verifyAdmission "Use both overflow scopes" (Right ()) (takeRequest bounded (slash64 2) SubmitRequest)
+  (_, overflowBatch) <- requireUsage bounded 100
+  let overflowKeys =
+        [ (scope, Bytes.length digest, kind)
+        | (BucketKey scope digest, kind) <- Map.keys overflowBatch.buckets
+        ]
+      overflowReads = Usage (Map.fromList [((BucketKey ClientOverflow "", ReadRequest), 60), ((BucketKey NetworkOverflow "", ReadRequest), 240)]) 0
+  unless (overflowKeys == [(ClientScope, 16, ReadRequest), (ClientOverflow, 0, SubmitRequest), (NetworkOverflow, 0, ReadRequest), (NetworkOverflow, 0, SubmitRequest)]) $
+    fail "The tracked or overflow scopes were encoded incorrectly."
+  applyUsage bounded 2 overflowReads
+  verifyAdmission "Explicit client overflow" (Left 1) (takeRequest bounded otherClient ReadRequest)
+  verifyAdmission "Explicit network overflow" (Left 1) (takeRequest bounded (slash64 1) ReadRequest)
+
+  expiry <- sharing clockA defaultRates {trackedClients = 1, clientReadsPerMinute = 120}
+  verifyAdmission "First pending read" (Right ()) (takeRequest expiry client ReadRequest)
+  writeIORef clockA 59
+  verifyAdmission "A newer read joins its original count" (Right ()) (takeRequest expiry client ReadRequest)
+  writeIORef clockA 91
+  verifyAdmission "Sweep frees the bucket independently of pending usage" (Right ()) (takeRequest expiry otherClient ReadRequest)
+  expired <- drainUsage expiry 100
+  unless (isNothing expired) (fail "Expired or excess named entries were drained.")
+  verifyAdmission "Renewed pending read" (Right ()) (takeRequest expiry otherClient ReadRequest)
+  (freshStamp, freshBatch) <- requireUsage expiry 100
+  unless (freshStamp == 91 && Map.elems freshBatch.buckets == [1]) (fail "A reused pending key kept expired counts.")
+
+  debt <- sharing clockB defaultRates
+  let huge = first {buckets = Map.map (const maxBound) first.buckets}
+  applyUsage debt 2 huge
+  verifyAdmission "Per-publication clamp" (Left 20) (takeRequest debt client SubmitRequest)
+  forM_ [1 .. 12 :: Int] (const (applyUsage debt 2 huge))
+  verifyAdmission "Debt floor" (Left 490) (takeRequest debt client SubmitRequest)
+  writeIORef clockB 500
+  verifyAdmission "Debt recovery" (Right ()) (takeRequest debt client SubmitRequest)
+
+  writeIORef clockA 0
+  writeIORef utc (posixSecondsToUTCTime 3599)
+  local <- newLimiter defaultRates (readIORef clockA)
+  rotating <- sharing clockA defaultRates
+  forM_ [local, rotating] $ \limiter ->
+    expectAdmissions "Exhaust a client before the hour" 6 (replicateM 6 (takeRequest limiter client SubmitRequest))
+  (_, beforeHour) <- requireUsage rotating 100
+  writeIORef utc (posixSecondsToUTCTime 3600)
+  writeIORef clockA 1
+  verifyAdmission "Local allowance survives the hour" (Left 9) (takeRequest local client SubmitRequest)
+  verifyAdmission "Sharing rotates the client identity" (Right ()) (takeRequest rotating client SubmitRequest)
+  (_, afterHour) <- requireUsage rotating 100
+  unless (Map.keys beforeHour.buckets /= Map.keys afterHour.buckets) (fail "The hourly digests matched.")
+
+verifyAdmission :: String -> Either Int () -> IO (Either Int ()) -> IO ()
+verifyAdmission label expected action = do
+  actual <- action
+  unless (actual == expected) (fail (label <> " yielded " <> show actual <> ", expected " <> show expected))
+
+expectAdmissions :: String -> Int -> IO [Either Int ()] -> IO ()
+expectAdmissions label expected action = do
+  actual <- length . filter (== Right ()) <$> action
+  unless (actual == expected) (fail (label <> " admitted " <> show actual <> ", expected " <> show expected))
+
+requireUsage :: Limiter -> Int -> IO (Double, Usage)
+requireUsage limiter limit = drainUsage limiter limit >>= maybe (fail "No fresh usage was drained.") pure
+
+verifyExchangeSettings :: IO ()
+verifyExchangeSettings = do
+  let checkSettings expected = do
+        settings <- loadPublicSettings >>= maybe (fail "No settings were loaded.") pure
+        unless (settings.exchange == expected) (fail "Incorrect exchange settings.")
+        withRateExchange settings.exchange.backend (pure ()) (fail "Local mode started an exchanger.")
+      backend = "MONDO_PUBLIC_RATE_EXCHANGE"
+      seconds = "MONDO_PUBLIC_RATE_EXCHANGE_SECONDS"
+      entries = "MONDO_PUBLIC_RATE_EXCHANGE_ENTRIES"
+      invalid name value = do
+        setEnv name value
+        result <- try @ExitCode loadPublicSettings
+        unsetEnv name
+        case result of
+          Left (ExitFailure 4) -> pure ()
+          _ -> fail ("Accepted invalid exchange setting " <> name)
+  mapM_ unsetEnv [backend, seconds, entries]
+  checkSettings (ExchangeSettings ExchangeNone 2 20000)
+  setEnv backend "none"
+  checkSettings (ExchangeSettings ExchangeNone 2 20000)
+  setEnv backend "postgres"
+  forM_ [(1, 100), (30, 100000)] $ \(period, limit) -> do
+    setEnv seconds (show period)
+    setEnv entries (show limit)
+    settings <- loadPublicSettings >>= maybe (fail "No settings were loaded.") pure
+    unless (settings.exchange == ExchangeSettings ExchangePostgres period limit) (fail "Exchange setting endpoint changed.")
+  mapM_ unsetEnv [backend, seconds, entries]
+  forM_ [(seconds, "0"), (seconds, "31"), (entries, "99"), (entries, "100001"), (backend, "redis")] (uncurry invalid)
+
+memoryRound :: ExchangeHub -> ReplicaId -> Exchanger -> (IO Bool -> IO a) -> IO a
+memoryRound hub replica exchanger action =
+  runEff $ runRateExchangeMemory hub replica $ withEffToIO SeqUnlift $ \run ->
+    action (run (exchangeOnce exchanger))
+
+verifyExchangeApps :: AppConfig -> PublicSettings -> Counters -> IO ()
+verifyExchangeApps config public counters = do
+  let clock = pure 0
+      healthy = boolCheck "all" (pure True)
+      settings = ExchangeSettings ExchangePostgres 2 20000
+      new = newSharingLimiter defaultRates clock (pure (posixSecondsToUTCTime 0)) tokenKey
+      app limiter = mkPublicAppWith limiter counters config public healthy healthy
+      post index target = sendFrom (peer index) target methodPost wellFormedUnknown json (Just (encode (submissionBody 1 [])))
+  a <- new
+  b <- new
+  appA <- app a
+  appB <- app b
+  hub <- newExchangeHub clock
+  xA <- newExchanger a settings clock (const (pure ()))
+  xB <- newExchanger b settings clock (const (pure ()))
+  withRateExchange settings.backend (fail "The sharing selection started local mode.") $
+    memoryRound hub (ReplicaId "a") xA $ \roundA ->
+      memoryRound hub (ReplicaId "b") xB $ \roundB -> do
+        replicateM 6 (post 1 appA >>= expectProblem 404 "form_not_found") >> pure ()
+        post 1 appB >>= expectProblem 404 "form_not_found"
+        assertRounds True [roundA, roundB]
+        post 1 appB >>= expectProblem 429 "rate_limited"
+        post 2 appB >>= expectProblem 404 "form_not_found"
+  localA <- newLimiter defaultRates clock
+  localB <- newLimiter defaultRates clock
+  appLocalA <- app localA
+  appLocalB <- app localB
+  _ <- replicateM 6 (post 1 appLocalA >>= expectProblem 404 "form_not_found")
+  localExchanger <- newExchanger localA settings clock (const (pure ()))
+  True <- runEff (runRateExchangeLocal (exchangeOnce localExchanger))
+  post 1 appLocalB >>= expectProblem 404 "form_not_found"
+
+assertRounds :: Bool -> [IO Bool] -> IO ()
+assertRounds expected rounds = forM_ rounds $ \roundAction -> do
+  result <- roundAction
+  unless (result == expected) (fail "Unexpected rate exchange outcome.")
+
+verifyExchangeRecovery :: IO ()
+verifyExchangeRecovery = do
+  forM_ [FailedWrite, LostReply] $ \failure -> recovery failure False
+  recovery FailedWrite True
+  where
+    recovery failure expire = do
+      clock <- newIORef 0
+      let settings = ExchangeSettings ExchangePostgres 2 20000
+          new = newSharingLimiter defaultRates (readIORef clock) (pure (posixSecondsToUTCTime 0)) tokenKey
+          submit limiter client = takeRequest limiter (ClientV4 client) SubmitRequest
+      a <- new
+      b <- new
+      hub <- newExchangeHub (readIORef clock)
+      metrics <- newIORef []
+      xA <- newExchanger a settings (readIORef clock) (\ok -> modifyIORef' metrics (ok :))
+      xB <- newExchanger b settings (readIORef clock) (const (pure ()))
+      memoryRound hub (ReplicaId "a") xA $ \roundA ->
+        memoryRound hub (ReplicaId "b") xB $ \roundB -> do
+          expectAdmissions "A spent the first batch" 6 (replicateM 6 (submit a 1))
+          failNextRound hub failure
+          assertRounds False [roundA]
+          verifyAdmission "Local enforcement after exchange failure" (Left 10) (submit a 1)
+          case failure of
+            LostReply -> assertRounds True [roundB]
+            FailedWrite -> pure ()
+          when expire (writeIORef clock 60)
+          expectAdmissions "A spent the next batch" 2 (replicateM 2 (submit a 2))
+          assertRounds True [roundA, roundB]
+          unless expire (verifyAdmission "Retry applied once" (Left 10) (submit b 1))
+          when expire (verifyAdmission "Expired retry was discarded" (Right ()) (submit b 1))
+          unless expire (expectAdmissions "New spends waited behind retry" 6 (replicateM 6 (submit b 2)))
+          assertRounds True [roundA, roundB, roundB]
+          if expire
+            then do
+              expectAdmissions "Fresh client after retry expiry" 4 (replicateM 4 (submit b 2))
+              verifyAdmission "New work was delivered" (Left 10) (submit b 2)
+            else do
+              verifyAdmission "Old batch was not replayed" (Left 10) (submit b 1)
+              verifyAdmission "New batch was separately charged" (Left 30) (submit b 2)
+          outcomes <- reverse <$> readIORef metrics
+          unless (outcomes == [False, True, True]) (fail "Exchange metric did not count every attempt.")
+
+verifyFleetRates :: IO ()
+verifyFleetRates = do
+  clientLocal <- simulate Nothing False
+  globalLocal <- simulate Nothing True
+  clientShared <- simulate (Just 2) False
+  globalShared <- simulate (Just 2) True
+  globalSlow <- simulate (Just 30) True
+  putStrLn ("Ten-minute rate admissions (client/global local, client/global shared, global at 30s): " <> show [clientLocal, globalLocal, clientShared, globalShared, globalSlow])
+  unless (clientLocal == 195 && globalLocal == 36000 && clientShared >= 60 && clientShared <= 78 && globalShared >= 12000 && globalShared <= 12100) $
+    fail "Fleet rates fell outside the controlled schedule's acceptance bounds."
+  where
+    simulate period global = do
+      clock <- newIORef 0
+      admitted <- newIORef (0 :: Int)
+      hub <- newExchangeHub (readIORef clock)
+      let new = case period of
+            Nothing -> newLimiter defaultRates (readIORef clock)
+            Just _ -> newSharingLimiter defaultRates (readIORef clock) (pure (posixSecondsToUTCTime 0)) tokenKey
+          settings = ExchangeSettings ExchangePostgres (maybe 2 id period) 20000
+          withReplica replica action = do
+            limiter <- new
+            exchanger <- newExchanger limiter settings (readIORef clock) (const (pure ()))
+            memoryRound hub replica exchanger (action limiter)
+          requests = if global then 20 else 6
+      withReplica (ReplicaId "a") $ \a roundA ->
+        withReplica (ReplicaId "b") $ \b roundB ->
+          withReplica (ReplicaId "c") $ \c roundC ->
+            forM_ [0 .. 599 :: Int] $ \second -> do
+              writeIORef clock (fromIntegral second)
+              forM_ (zip [0 ..] [(a, roundA), (b, roundB), (c, roundC)]) $ \(replica, (limiter, roundAction)) -> do
+                when (second > 0 && maybe False (\n -> second `mod` n == 0) period) (assertRounds True [roundAction])
+                forM_ [1 .. requests] $ \request -> do
+                  let client = if global then ClientV4 (fromIntegral ((second * 3 + replica) * requests + request)) else ClientV4 1
+                  decision <- takeRequest limiter client SubmitRequest
+                  when (decision == Right ()) (modifyIORef' admitted (+ 1))
+      readIORef admitted
 
 -- | An identifier that parses and names no instrument, so a request for it
 -- reaches the store.

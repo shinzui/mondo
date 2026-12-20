@@ -123,6 +123,7 @@ in  Schema.Project::{
           , released "case-insensitive" ">=1.2 && <1.3"
           , released "containers" ">=0.7 && <0.8"
           , released "kazu-yamamoto/crypton:crypton" ">=1.0 && <1.2"
+          , released "effectful/effectful:effectful-core" ">=2.7.1.1 && <2.8"
           , released "hasql/hasql:hasql-transaction" ">=1.2 && <1.3"
           , released "http-types" ">=0.12 && <0.13"
           , released "iand675/hs-opentelemetry:hs-opentelemetry-api" ">=1.0 && <1.1"

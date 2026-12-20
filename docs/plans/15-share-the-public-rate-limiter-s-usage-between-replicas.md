@@ -16,6 +16,22 @@ provenance:
       at: 2026-12-20T00:13:15Z
       mode: "discuss"
       note: "Owner confirmed the provisional decisions; no milestone waits on one"
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-20T03:18:45Z
+      mode: "update"
+      note: "Plan for first use, isolate local mode, make retry and expiry explicit, and verify client and global limits with controlled tests."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-20T04:06:20Z
+      mode: "implement"
+      note: "Implement and verify shared public rate accounting from the limiter through PostgreSQL and HTTP."
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-20T03:18:31Z
+      verdict: "changes-requested"
+      note: "The original plan overstates fleet guarantees, resets local budgets, can replay committed batches, and relies on ambiguous HTTP and cleanup checks."
 ---
 
 # Share the public rate limiter's usage between replicas
@@ -28,44 +44,39 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 
 ## Purpose / Big Picture
 
-`mondo-public` is the process that serves public forms to visitors who have no account. It
-limits how fast one client may read and submit, and how many submissions the whole process
-accepts in a second. Each running copy of the process, called a replica here, keeps those
-limits in its own memory. Behind a load balancer with three replicas, one client therefore
-gets three times its allowance, and the rate that protects the database is three times the
-configured one.
+Mondo has no users or deployments yet. A single `mondo-public` process limits how fast a
+visitor can read and submit forms. If three copies (replicas) serve the same database,
+each currently grants its own allowance. One visitor could use all three, and together
+the processes could send three times the intended submission rate to the database.
 
-After this change, replicas tell each other what they admitted. A client that used its six
-submissions a minute on one replica is refused by the others within a few seconds, and the
-configured rates hold for the fleet over time. The check on each request stays in memory: a
-refusal still costs no database work and is still given while the database is unreachable.
+With `MONDO_PUBLIC_RATE_EXCHANGE=postgres`, replicas will periodically tell each other
+what they admitted. Each still decides locally before any database lookup, even during
+an outage. The client, IPv6 network and global submission rates become shared targets.
+A burst can spend several replicas' allowances before the others learn about it.
+Only the existing daily intake cap gives a strict, durable admission limit.
 
-The sharing is an effect, in the sense of the `effectful` library: an interface the limiter
-calls without knowing what answers it. This plan builds two answers, called interpreters.
-`none` shares nothing and is the default, so a single process behaves exactly as it does
-today. `postgres` trades usage through one table in Mondo's own database. A deployment picks
-one with `MONDO_PUBLIC_RATE_EXCHANGE`. A third interpreter, for Redis or Valkey, can be
-added later without changing the limiter; this plan does not build it.
+The limiter uses an `effectful` interface called `RateExchange`. Its implementations,
+called interpreters, include a local mode (`none`, the default) and one that uses a
+PostgreSQL table. A single process needs no exchange. Redis and Valkey are future work.
 
-To see it working, start two public processes on one database with
-`MONDO_PUBLIC_RATE_EXCHANGE=postgres`, send seven submissions from one client address to the
-first, wait three seconds and send one to the second. The seventh and the last are answered
-`429 rate_limited`. With the setting left at `none`, the last one is not rate limited.
+Run the HTTP check in Milestone 4. After six quick submissions from one address on A,
+the seventh returns `429 rate_limited`. Once B has collected A's usage, B refuses the
+same address on its first attempt while allowing a different one through to the route.
+With sharing off, B allows both through.
 
 
 ## Progress
 
-- [ ] Milestone 1: the limiter counts by a keyed digest of the client, records what it
-      spent and accepts what other replicas spent. The existing `mondo-server-public` suite
-      passes unchanged in behavior, and new checks show two limiters agreeing when usage is
-      carried between them by hand.
-- [ ] Milestone 2: the `RateExchange` effect, its `none` interpreter, an in-memory
-      interpreter for tests, the exchange loop and the three settings exist. Two
-      applications in one test process share a client's allowance after one exchange, and a
-      failing exchange leaves each limiter working on its own.
+- [x] Milestone 1 (2026-12-19). The public suite passed controlled-clock checks for
+      client, network and global debits, both overflow scopes, bounded drains, expiry,
+      debt recovery and local allowance across the hour.
+- [x] Milestone 2 (2026-12-19). The public suite passed settings, two-application,
+      write failure, lost reply, retry expiry and metric checks. The ten-minute controls
+      admitted 195 client and 36000 global submissions with independent limiters. Sharing
+      every two seconds admitted 66 and 12000. The 30-second global run admitted 25920.
 - [ ] Milestone 3: the `postgres` interpreter, its migration, the public role's confinement
-      and the worker's cleanup exist. Two interpreters on the test database trade usage, no
-      row holds an address, and the role tests prove what the public role may do.
+      and the worker's cleanup exist. Two interpreters on the test database trade usage, retries
+      leave one publication, and the role tests prove what the public role may do.
 - [ ] Milestone 4: two public processes share limits over HTTP in `scripts/http-conformance`,
       `just check` passes, and the README, the specification and a new decision record state
       what was built.
@@ -73,7 +84,15 @@ first, wait three seconds and send one to the second. The seventh and the last a
 
 ## Surprises & Discoveries
 
-(None yet.)
+- Review, 2026-12-19. A consumer can poll just before its peer publishes, so even a
+  healthy exchange can take almost two intervals from admission to debit. The original
+  ten-minute test used one address at six submissions per minute and could never exercise
+  the global bucket at twenty per second. A separate saturated test is needed.
+- Review, 2026-12-19. A database commit can succeed while its reply is lost. Restoring
+  those counts into a new batch would charge peers twice. A row number allocated on insert
+  cannot identify that retry.
+- Review, 2026-12-19. `just migration-plan` reports component counts. Before this work its
+  Mondo line was `3. mondo depends=[keiro] migrations=21`. Check the manifest for filenames.
 
 
 ## Decision Log
@@ -86,37 +105,33 @@ first, wait three seconds and send one to the second. The seventh and the last a
   the limiter independent of where usage travels.
   Date: 2026-12-19
 
-- Decision (confirmed by the owner on 2026-12-19): The request path does not change. Replicas exchange what they
-  spent every two seconds from a background thread, and a limiter subtracts what the others
-  spent from its own buckets. Limits across replicas are therefore approximate for one
-  exchange interval and exact over time.
+- Decision (confirmed by the owner on 2026-12-19): Admission stays in memory. By
+  default, sharing replicas exchange spending every two seconds in a background thread
+  and subtract peer spending from their own buckets.
   Rationale: `mondo-server/public/Mondo/Public/RateLimit.hs` promises that a refusal costs
   no database work and is given while the database is unreachable, and
   `verifyDisconnected` in `mondo-server/test/PublicTest.hs` tests it. A lookup per request
   would break both and would put the database in front of a flood.
   Date: 2026-12-19
 
-- Decision (confirmed by the owner on 2026-12-19): A shared row names a client only by a keyed digest. The digest key
-  is derived from the form token key and the current UTC hour, the table is unlogged, and a
-  row is deleted two minutes after it was written.
-  Rationale: `mondo-server/public/Mondo/Public/ClientKey.hs` says the client key is never
-  logged, stored or exported, and
-  [ADR-23](../adr/23-check-public-submissions-for-automation-without-a-third-party.md) says
-  nothing is stored about who read a form. Sharing needs some stored name for a client. A
-  keyed digest cannot be turned back into an address without the public process's secret,
-  the hourly key stops a reader of the table from following one client for longer than an
-  hour, and an unlogged table keeps the rows out of the write-ahead log, of standby servers
-  and of base backups. The owner accepted this reversal of "never stored"; Milestone 4
-  amends the decision record and the module comment that say otherwise.
+- Decision (confirmed by the owner on 2026-12-19): A shared row names a client only by
+  a keyed digest. Derive its key from the form token key and the current UTC hour.
+  Use an unlogged table and make rows eligible for deletion after two minutes.
+  Rationale: `mondo-server/public/Mondo/Public/ClientKey.hs` keeps the address in memory.
+  [ADR-23](../adr/23-check-public-submissions-for-automation-without-a-third-party.md)
+  promises nothing is stored about who read a form. The owner accepted narrowing that
+  promise for sharing. A digest is a temporary pseudonym. Equal values link activity
+  within an hour, and anyone holding the secret can test candidate addresses. Rotation
+  changes the identifier. It does not guarantee anonymity or physical erasure.
   Date: 2026-12-19
 
 - Decision (confirmed by the owner on 2026-12-19): The default is `none`.
-  Rationale: A single process gains nothing from an exchange, and the default must not
-  change what a deployed process writes.
+  Rationale: A single process gains nothing from polling or writing usage. Sharing
+  introduces a privacy tradeoff, so enable it explicitly for a fleet.
   Date: 2026-12-19
 
-- Decision (confirmed by the owner on 2026-12-19): With an exchange on, `public.rate.global-submissions-per-second`
-  bounds the fleet, not each process.
+- Decision (confirmed by the owner on 2026-12-19): When sharing is enabled,
+  `public.rate.global-submissions-per-second` targets the fleet as a whole.
   Rationale: The README says this rate protects the database, and every replica writes to
   the same database.
   Date: 2026-12-19
@@ -125,13 +140,29 @@ first, wait three seconds and send one to the second. The seventh and the last a
   Rationale: The drop memory is what a replica remembers about submissions it silently
   discarded. [ADR-28](../adr/28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md)
   accepts that it lives in one process. Sharing it is a separate decision about storing
-  answer fingerprints. The Redis interpreter waits for a deployment that needs it; this plan
-  only shapes the interface so that it fits.
+  answer fingerprints. A future Redis interpreter can use the same interface.
   Date: 2026-12-19
 
-Revision 2026-12-19. The owner confirmed every provisional decision above: the timed
-exchange, the keyed hourly digest in an unlogged table, the default of `none`, and the
-fleet-wide meaning of the global rate. No milestone waits on a decision.
+Revision 2026-12-19. The owner confirmed the timed exchange, the keyed hourly digest in
+an unlogged table, the default of `none`, and the fleet-wide meaning of the global rate.
+
+- Review decision (2026-12-19). Target a fresh installation. There are no existing users,
+  deployed binaries or production rows to migrate. Keep the repository's numbered schema
+  migration and role setup for new databases. Skip backfills, mixed-version operation and
+  rollout procedures. Preserve the outstanding pre-exposure boundary review in
+  `docs/roadmap.md`.
+- Review decision (2026-12-19). Measure convergence under healthy, timely delivery and
+  report the limits of that claim. The eight-capacity debt floor can discard legitimate
+  spending. At twenty per second a peer can spend 600 tokens in a thirty-second interval,
+  while a full receiving bucket can account for at most 180 before hitting the floor.
+  Outages, backlog, overflow, hourly resets and restarts can also lose accounting.
+  Keep the owner's asynchronous design and test the default interval explicitly.
+  A review simulation of the Milestone 2 schedule admitted 12000 global submissions
+  at two seconds and 25920 at thirty seconds. These are model results, pending
+  verification against the implementation.
+- Review decision (2026-12-19). Retry one immutable publication under the same identifier
+  until it succeeds or expires. Keep new admissions separate so a retry cannot duplicate
+  spending or overwrite newer work.
 
 
 ## Outcomes & Retrospective
@@ -149,34 +180,30 @@ from depending on the authenticated server, the workers or the client. The proce
 to PostgreSQL as its own narrow database role, which `mondo-migrations/public-grants.sql`
 grants and confines.
 
-The limiter is `mondo-server/public/Mondo/Public/RateLimit.hs`. It is a token bucket
-limiter: a bucket holds a number of tokens up to a capacity, gains tokens at a steady rate,
-and a request is admitted only if it can take one token. There is a bucket per client and
-request class. The classes are reads (`GET`, `OPTIONS` and anything else) and submissions
-(`POST`). An IPv6 client also takes a token from the bucket of its /48 network, which holds
-four clients' allowance. A submission also takes a token from one bucket for the whole
-process. The map of client buckets has a maximum size, `public.rate.tracked-clients`; past
-it, a client with no bucket shares an overflow bucket for its class. `takeRequest` does all
-of this in one STM transaction, and `rateLimit` is the WAI middleware that calls it and
-answers `429 rate_limited` with `Retry-After`. WAI is the Haskell web application
-interface, and a middleware is a function that wraps the application and sees each request
-first. `mondo-server/public/Mondo/Public/App.hs` composes the middleware, and
-`mkPublicAppWith` takes a limiter so that a test can control its clock.
+The limiter in `mondo-server/public/Mondo/Public/RateLimit.hs` uses token buckets.
+A bucket holds up to its capacity and refills at a steady rate. Admission requires
+one token from each applicable bucket. A refusal spends none. Each client has a
+bucket per class, submissions for POST and reads for other methods. An IPv6 client
+also spends from its /48 network bucket, which holds four clients' allowance.
+A submission also spends from a process-wide bucket. Once the map reaches
+`public.rate.tracked-clients`, a missing key uses an overflow bucket shared by its
+class and scope (client or network).
 
-A client is named by `mondo-server/public/Mondo/Public/ClientKey.hs`: an IPv4 address, the
-first 64 bits of an IPv6 address, or one of two fixed keys for a peer with no address and
-for a forwarded hop that does not parse. `X-Forwarded-For` is believed only from the
-proxies in `public.trusted-proxies`.
+`takeRequest` updates shared memory atomically using Software Transactional Memory
+(STM). The `rateLimit` middleware wraps the web application, checks each non-probe
+request and returns `429 rate_limited` with `Retry-After` on refusal.
+`mondo-server/public/Mondo/Public/App.hs` places the check after the body limit and
+before the routes. Its `mkPublicAppWith` accepts a limiter with a controllable clock.
 
-Settings are read in `mondo-server/public/Mondo/Public/Config.hs` with the `settei`
-library: each has a key such as `public.rate.client-submissions-per-minute`, an environment
-variable such as `MONDO_PUBLIC_RATE_CLIENT_SUBMISSIONS_PER_MINUTE`, a default and a
-validation rule. The process starts in `mondo-server/public/Mondo/Public/Boot.hs`, which
-already runs one background thread beside the listener: `runFlusher` from
-`mondo-server/public/Mondo/Public/Counters.hs`, which stores request counts every ten
-seconds through `saveIntakeCounts`. That flusher is the model for this plan's exchange
-thread: work held in memory, stored in one statement, and dropped with a counter when the
-store refuses it.
+`mondo-server/public/Mondo/Public/ClientKey.hs` identifies a client by an IPv4 address,
+the first 64 bits of an IPv6 address, or a fixed key for an unaddressed peer or an
+unparseable forwarded hop. It trusts `X-Forwarded-For` only from configured proxies.
+
+`mondo-server/public/Mondo/Public/Config.hs` uses `settei` to decode settings from
+environment variables and validate them. `mondo-server/public/Mondo/Public/Boot.hs`
+runs a background thread beside the listener. Every ten seconds `runFlusher` in
+`mondo-server/public/Mondo/Public/Counters.hs` stores request counts through
+`saveIntakeCounts`. Follow that thread's lifetime and metric setup for the exchanger.
 
 Database statements are written with `hasql` and run through
 `Mondo.Postgres.Runner.runStore config.store (runTransaction ...)`, where `config` is the
@@ -186,15 +213,13 @@ in one statement, and `pruneIntakeCounts` beside it shows a bounded delete. The 
 process calls that delete once a minute from `sweep` in
 `mondo-workers/src/Mondo/Workers/Registry.hs`.
 
-The repository defines no effect of its own yet. It uses the effects of its runtime, for
-example `Kiroku.Store.Effect.Store`, which is declared as a GADT of kind `Effect` with
-`type instance DispatchOf Store = Dynamic` and interpreted with
-`Effectful.Dispatch.Dynamic.interpret_`. This plan follows that form. The package set pins
-`effectful-core` 2.7.1.2 in `cabal.project`, and `mondo-core/mondo-core.cabal` already
-depends on `effectful-core >=2.7.1.1 && <2.8`.
+For a model of the effect, see `mori://shinzui/kiroku/packages/kiroku-store`, module
+`Kiroku.Store.Effect`. Its `Store` type describes operations as Haskell constructors.
+`DispatchOf Store = Dynamic` lets a handler supplied with `interpret_` decide how to run
+them. `cabal.project` already pins `effectful-core` 2.7.1.2. Reuse the existing cohort.
 
 Migrations are numbered SQL files under `mondo-migrations/migrations/application/`, listed
-in the `manifest` file beside them. The latest is `0021`. `just new-migration "<description>"`
+in the `manifest` file beside them. At review the latest was `0021`. `just new-migration "<description>"`
 creates the next file and its manifest line.
 
 These decision records constrain the work.
@@ -212,391 +237,435 @@ These decision records constrain the work.
 - [ADR-28](../adr/28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md)
   confines the public role per row and lists the accepted risks, among them that many
   addresses together can use up the process-wide rate and that the drop memory lives in one
-  process. This plan adds one accepted risk to that list, described under Milestone 4.
+  process. Milestone 4 documents the additional risk for review.
 - [ADR-27](../adr/27-move-the-cohort-to-pg-migrate-1-3-over-the-keiro-and-kiroku-caps.md)
   moved the cohort to the `pg-migrate` release whose `new` command names the migration file.
 
 No cross-repository decision record applies.
 
-Four terms are used below. Usage is what one replica spent since it last published: for
-each bucket, a count of tokens, plus the count of submissions it took from the process-wide
-bucket. An exchange is one round in which a replica publishes its usage and collects what
-the other replicas published. A debit is the subtraction of collected usage from a local
-bucket. A debt is a bucket level below zero, which a debit can cause and which refilling
-pays off.
+Usage counts local admissions by bucket and submissions across the process. A drain
+takes a batch of pending usage out of memory for publication. An exchange publishes
+a batch if available and collects peer batches. A debit subtracts collected usage from
+a local balance. The balance can fall below zero, creating debt that refill pays off.
 
 
 ## Plan of Work
 
 ### Milestone 1: a limiter that records and accepts usage
 
-This milestone changes only `mondo-server/public/Mondo/Public/RateLimit.hs`, its callers and
-its tests. Nothing leaves the process yet.
+In `mondo-server/public/Mondo/Public/RateLimit.hs`, keep `newLimiter` as the local
+constructor. Add a sharing constructor for tests and later for startup. Keep the public
+`takeRequest` argument a `ClientKey`. Internally use either a stable local key or a
+shareable key (scope and digest). Local mode needs no hourly clock, digest or usage buffer.
+Use the same admission logic for both. Preserve the health bypass, request ordering and
+`Retry-After`. Resolve both IPv6 keys against the available slots together so one remaining
+slot cannot grow the map past `trackedClients`.
 
-Buckets are indexed by a bucket key in place of the client key. A bucket key is a scope and
-a digest. The scope says which kind of bucket it is: a client's, a /48 network's, or one of
-the two overflow buckets. The digest is the first sixteen bytes of HMAC-SHA256 over the
-client key's bytes, under a digest key. An overflow bucket has an empty digest. The digest
-key is HMAC-SHA256 of the text `mondo-rate-exchange-v1:` followed by the number of whole
-hours since the Unix epoch, under the current form token key
-(`settings.automation.keys.current`). The middleware gets the digest key from a supplier
-that recomputes it when the hour changes, so that the cost on a request is one HMAC.
-`mondo-server/public/Mondo/Public/FormToken.hs` already computes HMACs with `crypton` and
-shows the calls. When the hour changes, a client starts on a fresh bucket; the old one is
-swept once it has refilled.
+Only in sharing mode, derive the hourly key with HMAC-SHA256 (a keyed digest), using
+`settings.automation.keys.current` as the secret and the ASCII prefix
+`mondo-rate-exchange-v1:` followed by the decimal whole UTC hours since the Unix epoch.
+Use the first sixteen bytes of HMAC-SHA256 under that hourly key over a one-byte tag
+(0 IPv4, 1 IPv6, 2 network, 3 unknown, 4 local) and the constructor's unsigned value
+in big-endian order (four, eight, eight, zero or zero bytes respectively). Follow
+`mondo-server/public/Mondo/Public/FormToken.hs`. Sample UTC once per request, use
+`networkOf` for the second IPv6 digest and refill with the existing monotonic clock
+(elapsed seconds unaffected by wall-clock changes). An hour change gives a fresh identity
+to a tracked client or network. The global and overflow buckets keep their balances.
 
-The limiter keeps a second map beside its buckets: what it spent since the last drain, by
-bucket key and request class, and how many submissions it took from the process-wide
-bucket. `takeRequest` adds to it in the same STM transaction that admits the request. The
-map never holds more entries than the bucket map may.
+In sharing mode, record one spend per actual bucket and one global spend per POST
+in the same atomic update that admits the request. Refusals and imported usage add
+nothing. Overflow uses an explicit client or network scope and an empty digest, separately for reads and submissions. Keep
+at most `trackedClients` pending named entries independently of the bucket sweep, plus
+the four overflow slots and one global count. If full, discard additional new named
+entries while still counting global spending. Cap each counter at the largest
+signed 64-bit value to prevent wraparound.
 
-Three operations are added. `drainUsage` takes at most a given number of buckets out of the
-spent map, largest spending first, and leaves the rest for the next drain. `restoreUsage`
-puts a drained batch back, for an exchange that failed; spending that has waited more than
-sixty seconds is dropped instead, because its bucket has refilled by then. `applyUsage`
-debits collected usage: for each entry it brings the bucket up to date and subtracts the
-count, creating the bucket if there is room and using the overflow bucket if there is not,
-exactly as a request from that client would. A level may fall below zero. Two bounds apply.
-One entry debits at most what one replica could have admitted, which is the bucket's
-capacity plus what it refills in two exchange intervals. A level never falls below minus
-eight capacities, so that a faulty peer cannot refuse a client for longer than about nine
-refill periods. The wait reported in `Retry-After` already follows from the level and needs
-no change.
+Record the oldest monotonic spend time with each pending count. Drop a count once it is
+60 seconds old, even if newer spends have joined it. Replace expired counts on reuse.
+`drainUsage` removes at most the configured number of fresh entries, oldest first with a
+stable tie break, leaving the rest queued. Take the whole fresh global count independently
+of the entry limit, even when no named entry fits. Return the oldest included timestamp
+with the drain. Keep sorting and database work outside the admission transaction.
 
-At the end, `cabal test mondo-server-public` passes with its limiter checks rewritten to
-build bucket keys from a fixed digest key. New checks in `verifyLimiterUnits` show that a
-client drained on one limiter is refused on a second after `drainUsage` and `applyUsage`
-carry its usage across, that a debt is paid off by time, that the floor holds, and that a
-drain respects its entry limit and returns the rest on the next call.
+`applyUsage` refills at the receiving clock and debits each peer batch separately.
+Create missing buckets as on a request, using overflow at capacity. Charge explicit
+overflow directly to its slot. Debit the global count once, independently of named
+entries. For each key and class in a publication, combine duplicates safely and clamp
+the count to capacity plus two configured intervals of refill, rounded up. Apply the
+same rule to global spending. Floor each resulting balance at minus eight capacities.
+Keep the existing wait calculation. A fresh debit can prolong a refusal indefinitely
+if a peer keeps publishing. The floor limits recovery time after the last debit.
+
+In `verifyLimiterUnits` in `mondo-server/test/PublicTest.hs`, use two controlled clocks
+and carry drains by hand. Six submissions on A must leave B refusing the same client for
+ten seconds, then admitting it. Test reads separately, two /64s sharing a /48, unrelated
+clients exhausting the global bucket, the last free slot, both overflow scopes, capped
+debt and refill. Confirm that a second drain never republishes received usage, a small
+drain preserves leftovers without repeating the global count, and churn and expiry stay
+bounded. Cross an hour with exhausted clients in both modes. Only the sharing client
+gets a fresh allowance. Run the public suite before proceeding.
 
 ### Milestone 2: the effect, the loop and the settings
 
-A new module `mondo-server/public/Mondo/Public/RateExchange.hs` declares the effect
-`RateExchange` with one operation, `exchangeUsage`: give the usage this replica spent, and
-receive either the usage the other replicas spent that this replica has not been told yet,
-or the answer that the exchange is unavailable. One operation is enough for a table, for a
-Redis stream and for a publish and subscribe channel, and it keeps the cursor inside the
-interpreter.
+Declare `RateExchange` in `mondo-server/public/Mondo/Public/RateExchange.hs`. One operation
+offers an optional publication and collects unseen peer batches or reports failure.
+An idle replica still polls. Generate one random sixteen-byte replica ID per process and
+one random sixteen-byte batch ID per nonempty drain using the random byte source in
+`FormToken.hs`. Keep IDs stable for retries. The memory interpreter shares a test hub
+with the same expiry, self-exclusion and duplicate rules as PostgreSQL. Let it simulate
+both a failed write and a lost reply after a successful write. The local interpreter
+returns no peers and is useful in tests.
 
-The module also holds two interpreters. `runRateExchangeLocal` answers that nobody else
-spent anything; it is what `none` selects. `runRateExchangeMemory` trades through a shared
-in-process hub and exists for tests; it can be told to fail.
+Give each exchanger a single sequential loop. After sleeping for the configured interval,
+`exchangeOnce` retries any pending publication or drains a new one. Discard a pending
+publication once its oldest spend reaches 60 seconds. Keep at most one such batch beyond
+the live buffer. On failure retain it unchanged and continue local enforcement. On
+success apply the returned batches and clear the pending publication. Keep the interpreter
+and its memory of received IDs alive across rounds. Advance that memory only on successful
+delivery, with cancellation unable to separate marking a batch from applying it. Let
+shutdown cancellation propagate. Record each attempted round in
+`mondo.public.rate_exchanges` with only `outcome=ok` or `outcome=failed`. Supply the
+recorder from `config.meter` as in `mondo-server/public/Mondo/Public/Counters.hs` and
+inject a counting callback in tests.
 
-`runExchanger` is the loop: sleep for the interval, drain, exchange, apply what came back,
-and on failure restore what was drained. It counts each round in a new counter,
-`mondo.public.rate_exchanges`, with an `outcome` attribute of `ok` or `failed`, created
-from `config.meter` as `newCounters` creates its counters. `exchangeOnce` is one round
-without the sleep, so that a test can step it.
+Add three settings in `mondo-server/public/Mondo/Public/Config.hs`, covering the record,
+decoder, environment mapping and validators. `public.rate.exchange`
+(`MONDO_PUBLIC_RATE_EXCHANGE`) defaults to `none` and also accepts `postgres`.
+`public.rate.exchange-seconds` (`MONDO_PUBLIC_RATE_EXCHANGE_SECONDS`) accepts 1 through
+30, default 2. `public.rate.exchange-entries` (`MONDO_PUBLIC_RATE_EXCHANGE_ENTRIES`)
+limits entries published per round to 100 through 100000, default 20000. Test defaults,
+endpoints, invalid values and an unknown backend. Update the explicit `PublicSettings`
+fixture in `mondo-server/test/PublicTest.hs`.
 
-`mondo-server/public/Mondo/Public/Config.hs` gains three settings: `public.rate.exchange`
-(`MONDO_PUBLIC_RATE_EXCHANGE`), which is `none` or `postgres` and defaults to `none`;
-`public.rate.exchange-seconds` (`MONDO_PUBLIC_RATE_EXCHANGE_SECONDS`), from 1 to 30 with a
-default of 2; and `public.rate.exchange-entries` (`MONDO_PUBLIC_RATE_EXCHANGE_ENTRIES`),
-from 100 to 100000 with a default of 20000, the most buckets one round publishes. An
-unknown value for the first stops startup, as an unparsable proxy list does today. Until
-Milestone 3, `postgres` is refused at startup with a message that it is not built.
+In `mondo-server/public/Mondo/Public/Boot.hs` use a testable backend selection function.
+For `none`, keep `mkPublicApp` and the existing counter flusher. Start no exchange action.
+For sharing, pass one limiter to both `mkPublicAppWith` and the loop, scoped to the
+listener lifetime with `withAsync`. Exercise this wiring with the memory interpreter in
+tests. Until Milestone 3, fail startup clearly if PostgreSQL is selected. Register
+modules and direct dependencies as described under Interfaces and Dependencies.
 
-`mondo-server/public/Mondo/Public/Boot.hs` creates the limiter itself, passes it to
-`mkPublicAppWith`, and runs the exchanger beside the flusher with the interpreter the
-setting names. `mondo-server/mondo-server.cabal` adds `effectful-core` to the
-`public-endpoint` library with the bounds `mondo-core` uses.
+Run the public suite. With two applications and a fixed clock, spend six submissions
+on A. B admits that client before A publishes, then refuses after A and B each
+exchange once. An unrelated client passes.
+With `none`, B still admits the original client. Simulate both failure modes, admit more
+traffic while a batch is pending, then recover. Check exact debits for the old and new
+batches separately, no duplicate on another poll, no replay of expired work and one
+metric outcome per attempt. Test the unset and explicit local selections with a spy
+that fails if startup invokes the exchange action. An empty table alone cannot prove
+that no polling occurred.
 
-At the end, new checks in `mondo-server/test/PublicTest.hs` build two applications over two
-limiters and one in-memory hub. A client that has spent its submissions on the first
-application is admitted by the second before an exchange and refused after one round on
-each. With the local interpreter it is still admitted. With the hub failing, both limiters
-keep refusing their own drained clients, the failure is counted, and the usage arrives once
-the hub recovers. A simulation with three limiters, a controlled clock and one client that
-spreads requests across all three for ten simulated minutes admits no more than the
-configured rate for ten minutes plus three capacities and one interval's refill. Without
-the exchange the same simulation admits about three times the rate, which the check also
-asserts so that it cannot pass by accident.
+Use three limiters A, B and C with the same fixed hour, empty queues and full buckets.
+For seconds 0 through 599, visit them in order. At positive multiples of two, each
+exchanges just before its own requests. First try six submissions per second per replica
+from one shared address. Then reset and try twenty per second per replica with a fresh
+IPv4 address for each request to isolate the global bucket. Count admissions across all
+three. Require 60 through 78 for the client and 12000 through 12100 globally (ten
+minutes plus three capacities and one interval's refill). The independent controls admit
+195 and 36000 respectively. These bounds describe this schedule. Repeat the global run
+with exchanges at positive multiples of 30 seconds and record the total to illustrate the effect of the debt floor.
+Document this limit on tuning.
 
 ### Milestone 3: the PostgreSQL interpreter
 
-Create the migration with `just new-migration "exchange public rate usage"`. It creates an
-unlogged table `mondo.public_rate_usage` with an identity column `usage_id`, a sixteen-byte
-`replica`, `published_at` defaulting to `statement_timestamp()`, the count
-`process_spent`, and four arrays of equal length, checked by a constraint: `scopes`,
-`classes`, `digests` and `spent`. It has an index on `published_at`. A comment in the file
-says what a row holds and what it never holds: an address.
+Create the next migration using Concrete Steps. Add an unlogged table
+`mondo.public_rate_usage` with a sixteen-byte `batch_id` primary key, sixteen-byte
+`replica`, indexed `published_at` (timestamp with time zone defaulting to
+`statement_timestamp()`), nonnegative bigint `process_spent` and four non-null arrays
+`scopes`, `classes`, `digests` and `spent` (smallint, smallint, bytea and bigint elements).
+Document that no address, form, token or answer belongs in the row. Enforce equal lengths
+up to 100000, one-dimensional nonempty arrays with lower bound one, no null elements,
+positive entry counts and the encoding below. Allow empty arrays for global-only batches.
+Use a schema-qualified immutable SQL validation function for element checks. Reject
+invalid data before it can break a peer's decoder.
 
-The statements live in a new core module, `mondo-core/src/Mondo/Public/RateUsage.hs`,
-because the worker needs one of them and may not depend on the public endpoint. It knows
-nothing of buckets: it deals in rows. `tradeRateUsage` is one transaction that deletes this
-table's rows older than two minutes, inserts the caller's row when it has anything to say,
-and selects the rows of other replicas published in the last sixty seconds.
-`pruneRateUsage` is the delete alone.
+Put the statements in `mondo-core/src/Mondo/Public/RateUsage.hs`, exposed by
+`mondo-core/mondo-core.cabal`. Start with a real round trip of one nonempty batch between
+two replicas using the core wrapper under the public role. Confirm array encoding before
+adding variants. Wrap the transaction in core following `saveIntakeCounts` in
+`mondo-core/src/Mondo/Results/Intake.hs` so the public library needs no direct store
+dependency. `tradeRateUsage` prunes up to 1000 expired rows, inserts the optional batch
+with `ON CONFLICT (batch_id) DO NOTHING`, then selects other replicas' unseen rows
+published less than 60 seconds ago using database time. A retry must leave the original
+time and payload untouched. Treat a transaction failure as unavailable.
 
-`mondo-server/public/Mondo/Public/RateExchange/Postgres.hs` is the interpreter,
-`runRateExchangePostgres`. It draws a random sixteen-byte replica identifier at start,
-converts between usage and rows, and remembers the `usage_id` of each row it has applied
-for as long as that row can still be selected, so that no row is applied twice. Reading by
-time and skipping known identifiers is deliberate: a cursor on `usage_id` alone would miss
-a row whose transaction commits after a later row was read. A failed transaction is the
-unavailable answer.
+Implement `runRateExchangePostgres` in
+`mondo-server/public/Mondo/Public/RateExchange/Postgres.hs`. Encode the four bucket
+scopes as 0 through 3 in the order defined by `Scope` below. These codes are separate
+from the client tags used as digest input. Encode reads as 0 and submissions as 1.
+Named digests have sixteen bytes and overflow digests zero. Pass the live set of seen
+batch IDs into the query to exclude them before ordering by publication time and ID.
+Revisit the whole time window on each poll because transactions can commit out of order.
+Keep seen IDs for 60 seconds after delivery using monotonic time. Limit each result to
+16 rows and the remaining space in a 2048-ID set. When full, keep publishing and wait
+for IDs to expire before collecting more. Never evict a live ID to make room. Backlog
+can age out. Keep batches separate through validation and debit. Wire the interpreter
+into `mondo-server/public/Mondo/Public/Boot.hs` and enable the configured mode.
 
-`mondo-migrations/public-grants.sql` grants the public role `SELECT`, `INSERT` and `DELETE`
-on the table and usage of its sequence, enables row-level security with the permissive
-policy `mondo_unrestricted` that every confined table has, and adds two restrictive
-policies for the public role: an insert must carry the statement's own time in
-`published_at`, and a delete may remove only rows older than two minutes. The role gets no
-`UPDATE`. `mondo-migrations/runtime-grants.sql` grants the runtime role `SELECT` and
-`DELETE`, and `sweep` in `mondo-workers/src/Mondo/Workers/Registry.hs` calls
-`pruneRateUsage`, so that rows left by a fleet that has stopped are removed within three
-minutes.
+In `mondo-migrations/public-grants.sql` grant the public role table-wide SELECT and
+DELETE. Grant INSERT only on the payload and ID columns. The database supplies
+`published_at`. Enable row-level security with the existing permissive
+`mondo_unrestricted` policy and a
+restrictive public DELETE policy covering only rows at least two minutes old. Deny
+UPDATE and TRUNCATE. Grant SELECT and DELETE to the runtime role in
+`mondo-migrations/runtime-grants.sql`. Reuse `pruneRateUsage` from the trade in
+`mondo-workers/src/Mondo/Workers/Registry.hs` during `sweep`, following the bounded
+intake cleanup. Choose the oldest keys and delete by key without requiring UPDATE
+privileges. Two minutes is the deletion threshold. Actual removal depends on a running
+worker or exchanger, successful statements and backlog.
 
-`Config.hs` now accepts `postgres`, and `Boot.hs` selects the interpreter.
+Run both suites. In `mondo-server/test/PublicTest.hs` publish, discard the successful
+reply and retry with the identical ID. Check one row and one peer debit across repeated
+polls, no self-debit, no duplicate across an empty round, successful global-only and
+overflow batches, and bounded reads that collect the remainder on the next poll. With
+owner-seeded rows aged 90 and 130 seconds, neither is collected and only the older one
+is pruned. Verify the stored bytes against a fixed client, key and hour and compare with
+the next hour. Extend `verifyDisconnected` to fail a real exchange while connections
+are blocked, then reconnect and retry within the freshness window. Always re-enable
+fixture connections in cleanup.
 
-At the end, a new check in `mondo-server/test/PublicTest.hs` runs two interpreters with
-different replica identifiers against the migrated test database: usage published by one is
-collected by the other exactly once, never by its own publisher, and not at all once it is
-older than sixty seconds. The check reads the table and finds sixteen-byte digests that
-differ from the same client's digest under another hour's key and contain no address the
-test used. `mondo-server/test/PublicRoleTest.hs` shows that the public role can insert,
-select and delete an old row, and is refused an update, a delete of a fresh row and an
-insert with a chosen time.
+In `mondo-server/test/PublicRoleTest.hs`, call `tryTradeRateUsage` using the public
+configuration from `withVerifiedAppConfig`. Check valid insert, duplicate retry,
+select and deletion of an old row.
+Prove a fresh row survives a delete by counting affected rows and checking as owner.
+Expect errors for forged timestamps, malformed arrays, wrong digest widths, negative
+counts, UPDATE and TRUNCATE. Check the runtime cleanup under its own grants as well.
+Run the package boundary check.
 
 ### Milestone 4: two processes, the documents and the decision record
 
-`tests/api/run-instruments` starts the public process for the conformance run. Set
-`MONDO_PUBLIC_RATE_EXCHANGE=postgres` and `MONDO_PUBLIC_RATE_EXCHANGE_SECONDS=1` in
-`start_public`, so that every existing suite also runs with the exchange on, and add a
-function that starts a second public process on its own port with the same settings and
-keys. Add `tests/api/replicas-check.py`, run after the `form` suite, and stop the second
-process when it ends. The script names its own client address in `X-Forwarded-For`, which
-the runner's processes believe from `127.0.0.1/32`. It sends seven submissions to an
-identifier that names no form on the first process, expects six answers that are not `429`
-and a seventh that is, waits three seconds, and expects `429` with `Retry-After` from the
-second process for the same address and an answer that is not `429` for another address.
-It then reads `mondo.public_rate_usage` with `psql` and checks that rows exist and that
-every digest is sixteen bytes. It writes `replicas-check.json` into the evidence directory.
+In `tests/api/run-instruments`, keep the existing suites and restart drill on the default
+setting. After the drill, before the final server shutdown, stop the original public
+process and run a dedicated pair first with the exchange unset, then with two fresh
+processes using `MONDO_PUBLIC_RATE_EXCHANGE=postgres` and
+`MONDO_PUBLIC_RATE_EXCHANGE_SECONDS=1`. Pass these explicitly inside the existing
+`env -i` launch. Use the same restricted database URL, form token key, visitor and
+receipt secrets and trusted loopback proxy. Give each its own port, base URL, readiness
+file, log and saved PID. Wait for both readiness probes. Stop and wait for both PIDs on
+success or error, including in the exit trap. Preserve the existing log assertions.
 
-Update the documents. In `README.md`, add the three settings to the table under "Public
-forms" and rewrite the two paragraphs after it: what `none` and `postgres` mean, that
-limits across replicas lag by the exchange interval, that every replica must share
-`MONDO_PUBLIC_FORM_TOKEN_KEY` and that replicas fall back to their own limits while the
-database is unreachable or their keys differ during a rotation. In `docs/initial-spec.md`,
-section 10 says each process limits in memory, and section 16 item 2 lists the defaults;
-both gain one sentence. Remove the item from `docs/roadmap.md`.
+Add `tests/api/replicas-check.py` and pass both base URLs, mode and evidence directory
+from the runner. Start away from the last ten seconds of a UTC hour. Use two unused
+IPv4 addresses in `X-Forwarded-For`. POST JSON with `Content-Type: application/json`
+to the well-formed unknown path from `mondo-server/test/PublicTest.hs` using this body.
 
-Write a decision record, "Exchange limiter usage between public replicas", following
-`agents/skills/exec-plan/ADR.md`. Allocate its handle with
-`okf id next docs/adr --profile docs/adr/profile.dhall ADR`; it was ADR-29 when this plan
-was written. It records the effect and its interpreters, the keyed hourly digest, the
-unlogged table and its two-minute life, the default, and the bound on overshoot. Amend
-the consequences of ADR-23, which say nothing is stored about who read a form, and the list
-of accepted risks in ADR-28 with this one: a compromised public process can publish usage
-that makes the other replicas refuse a client, a network or every submission for up to the
-debt floor. That is the kind of harm such a process can already do by filling a daily cap.
+```json
+{"revision": 1, "answers": []}
+```
 
-At the end, `just check` passes, including the new step.
+Send seven quick requests from one address to A. Require six `404 form_not_found`
+responses then `429 rate_limited` with a positive `Retry-After`. In local mode, B
+must return 404 for both addresses and the usage table must remain empty.
+
+In shared mode use the fixture owner's `psql` connection to wait until A's published
+global counts sum to six. Then send a single GET to the same path on B and wait for
+the other replica's read publication. Send a second GET after observing that row and
+wait for B's second publication. Its sequential loop must have applied the results of
+the first exchange before starting the second. Then POST exactly once from
+each address on B. Finish within eight seconds of the first POST on A, before a token
+refills. Fail on timeout. Never poll by submitting as the test client, which could
+exhaust B locally. Require the same 429 problem and header for the original address
+and 404 for the other. Check the table has named entries with sixteen-byte digests.
+Scan the new logs and captured telemetry for fixture addresses, secrets and sampled
+digest values. Save only statuses, lengths and aggregate evidence in
+`replicas-check.json`.
+
+Update the Public forms settings and rate guidance in `README.md`. Explain when to
+select each mode, the shared database, matching rates, proxy trust, synchronized clocks
+and current `MONDO_PUBLIC_FORM_TOKEN_KEY`. Different current keys split named buckets
+even when previous keys verify form tokens. Global and overflow usage still travels.
+Document the two polling delays, backlog, floor, restarts and fallback during outages.
+Retain the advice about per-network limits at the proxy. In `docs/initial-spec.md`
+sections 10 and 16 item 2, qualify the promise about retaining no reader information.
+Describe the opt-in pseudonyms, absence of any form identifier, cleanup conditions and
+provisional defaults. Remove the completed item from `docs/roadmap.md` and fix its
+later references to this plan, keeping the separate drop-memory and Redis work.
+
+Follow `agents/skills/exec-plan/ADR.md` for a new decision record, “Exchange limiter
+usage between public replicas”. Record the effect, default, data lifetime and measured
+bounds with their assumptions. Amend ADR-23's privacy and key-compromise consequences
+and ADR-28's role and residual risks. A compromised publisher can keep other processes
+refusing an address, network or all submissions by sending repeated false usage. The
+floor limits recovery time only after the last debit. Include this in the pre-exposure
+review. Preserve existing handles and history, update timestamps, index and bundle log
+with the repository's OKF workflow, then run the strict checks and full gate.
 
 
 ## Concrete Steps
 
-Work from the repository root inside the development shell.
+Run all commands from the repository root. Enter the development shell once.
 
 ```bash
 nix develop
 ```
 
-Build and run the public endpoint's suites while working on Milestones 1 to 3. Each starts
-its own migrated database.
+During Milestones 1 and 2 build the public component and run its suite. The suite uses
+its own migrated fixture. A successful run reports PASS and exits zero.
 
 ```bash
 cabal build mondo-server:public-endpoint
-cabal test mondo-server-public mondo-server-public-role --test-show-details=direct
+cabal test mondo-server-public --test-show-details=direct
 ```
 
-The suites print one line per group of checks and end with exit status 0. A failed check
-ends the suite with a sentence that names it, for example:
-
-```text
-mondo-server-public: The limiter let a refused request through: 7
-```
-
-Create the migration in Milestone 3, then confirm the plan lists it.
+In Milestone 3 inspect the manifest, then create the migration once if absent.
 
 ```bash
+tail -5 mondo-migrations/migrations/application/manifest
 just new-migration "exchange public rate usage"
-just migration-plan
 ```
 
-The first command writes
-`mondo-migrations/migrations/application/0022-exchange-public-rate-usage.sql` and adds its
-name to the manifest. The second lists `0022` last.
-
-Check the package boundary after adding the dependency and the new modules.
+With the reviewed baseline the generated file is
+`mondo-migrations/migrations/application/0022-exchange-public-rate-usage.sql`.
+Fill in its SQL before running the following commands. Expect one new manifest entry,
+an increase of one in Mondo's migration count (21 to 22 at review), both suites passing
+and the boundary script reporting OK for the packages and resolved dependencies.
 
 ```bash
+tail -5 mondo-migrations/migrations/application/manifest
+just migration-plan
+cabal test mondo-server-public mondo-server-public-role --test-show-details=direct
 just ports-boundary-check
 ```
 
-Run the conformance suites in Milestone 4, then the whole gate.
+In Milestone 4 get the next unused ADR handle at authoring time.
 
 ```bash
+okf id list docs/adr --profile docs/adr/profile.dhall
+okf id next docs/adr --profile docs/adr/profile.dhall ADR
+```
+
+After updating the records and log, validate the bundles and run HTTP conformance
+and the full gate. Each must exit zero.
+
+```bash
+just okf-check
 ./scripts/http-conformance
 just check
 ```
 
-`scripts/http-conformance` prints the evidence directory, `.artifacts/http-conformance/run.<id>`.
-`replicas-check.json` in it should read like this:
+The HTTP runner prints its evidence directory, `.artifacts/http-conformance/run.<id>`.
+Expect `replicas-check.json` to contain these results.
 
 ```json
 {
-  "first": [404, 404, 404, 404, 404, 404, 429],
-  "secondSameClient": 429,
-  "secondOtherClient": 404,
-  "rows": 2,
-  "digestBytes": [16]
+  "local": {"first": [404, 404, 404, 404, 404, 404, 429], "second": [404, 404]},
+  "postgres": {"first": [404, 404, 404, 404, 404, 404, 429], "second": [429, 404], "digestBytes": [16]}
 }
 ```
 
 
 ## Validation and Acceptance
 
-The change is accepted when each of these holds.
+The default starts no exchange, never resets allowances on the hour and issues no
+public-process SQL against the exchange table. The startup spy and local HTTP control
+must both pass. The worker's periodic cleanup is independent of the public setting.
 
-A single process with no new setting behaves as before: `cabal test mondo-server-public`
-passes, and with `MONDO_PUBLIC_RATE_EXCHANGE` unset the process issues no statement against
-`mondo.public_rate_usage`. The check for the second half is in `PublicTest.hs`: after a
-round of the local interpreter the table is empty.
+The sharing tests must demonstrate actual debits for clients, IPv6 networks and global
+submissions, including the two ten-minute controls in Milestone 2. The first POST on B
+must distinguish the modes over HTTP. Existing size checks, health probes, daily caps
+and form behavior must continue to pass.
 
-A refusal still needs no database. `verifyDisconnected` in `PublicTest.hs` passes: with the
-database closed to connections, a drained client is answered `429` and a fresh one `503`.
-With the PostgreSQL interpreter and the database closed, the round is counted as failed,
-the limiter keeps its own limits, and the usage is published after the database returns.
+During `verifyDisconnected`, a fresh request needing a lookup returns 503 and an
+exhausted client gets 429. A failed round is counted, local limits hold and an unexpired
+pending batch reaches the peer once after recovery. Both failure modes, expiry, bounded
+storage and limited grants must pass the checks in Milestones 1 through 3.
 
-Two replicas share a client's allowance. Over HTTP this is `tests/api/replicas-check.py`
-above. In process it is the two-application check of Milestone 2 and the two-interpreter
-check of Milestone 3.
-
-The fleet's rate holds over time. The three-limiter simulation of Milestone 2 admits no
-more than the configured rate over ten minutes plus three capacities and one interval's
-refill, and about three times the rate with the local interpreter.
-
-Nothing that names a client leaves the process except a digest. The Milestone 3 check finds
-only sixteen-byte digests in the table, different under another hour's key, and no address.
-No log line, span or metric attribute carries a bucket key; the request log already names
-no client, and this plan adds none.
-
-The public role is confined. `cabal test mondo-server-public-role` shows the three things
-it may do to the table and the three it may not.
-
-`just check` passes from a clean tree.
+Usage identifies no form and contains no raw client address. Check named and overflow
+digest lengths separately, hour rotation, deletion eligibility, and absence of addresses
+and digests from logs, spans and metric attributes. Run `just check` from a clean tree
+including the new HTTP check and strict ADR validation.
 
 
 ## Idempotence and Recovery
 
-Every step can be repeated. `just new-migration` refuses to create a second file with the
-same description; if the migration was created with a wrong name, delete the file and its
-manifest line before any database has applied it. `public-grants.sql` and
-`runtime-grants.sql` drop and recreate each policy and can be applied any number of times;
-the operator already applies `public-grants.sql` after every upgrade.
+This is first-install work. Reuse an existing matching migration and manifest entry if
+interrupted. Never renumber an applied migration. Use a fresh disposable fixture for
+retests and rerun the grant scripts against it. Preserve their repeatable policy setup.
+No deployed data needs conversion.
 
-The table holds nothing that must survive. It is unlogged, so PostgreSQL empties it after a
-crash, and every row is deleted two minutes after it was written. Dropping all rows at any
-time costs at most one exchange interval of sharing.
-
-Turning the exchange off is the rollback: set `MONDO_PUBLIC_RATE_EXCHANGE=none` and restart.
-Replicas on different settings do not harm each other; a replica on `none` neither
-publishes nor collects.
-
-If Milestone 1 is finished and later milestones are not, the tree is consistent: the
-limiter records usage that nothing drains, bounded by the tracked client limit. Milestone 2
-must not be left with the exchanger unstarted in `Boot.hs`.
+After a failed exchange, keep enforcing local balances and retry the same unexpired
+batch. A restart loses in-memory balances and pending usage. A database crash can
+clear the unlogged table. Neither case restores lost spending. Disable sharing for a
+local test by restarting both processes with `MONDO_PUBLIC_RATE_EXCHANGE=none`.
+The schema remains required by the normal startup migration check in either mode.
 
 
 ## Interfaces and Dependencies
 
-`effectful-core` is added to the `public-endpoint` library in
-`mondo-server/mondo-server.cabal` with the bounds `>=2.7.1.1 && <2.8`. No other package is
-added: `crypton` supplies HMAC and random bytes, and the SQL lives in `mondo-core`, which
-already depends on `hasql`.
+In `mondo-server/mondo-server.cabal`, expose the exchange modules from `public-endpoint`.
+Add `effectful-core` there and to `mondo-server-public` if the test imports it directly.
+Mirror the dependency under `mondo-server` in `mori.dhall`. Reuse the range already in
+`mondo-core/mondo-core.cabal` and the existing `cabal.project` pin. No release change
+is needed. The public library already uses `crypton` and core uses `hasql`.
 
-In `mondo-server/public/Mondo/Public/RateLimit.hs`, at the end of Milestone 1:
+In `mondo-server/public/Mondo/Public/RateLimit.hs`, keep the existing local constructor
+and request interface. Use the following shapes for sharing. The two clock actions
+return elapsed seconds and UTC respectively. Derive equality and ordering for map keys.
+`applyUsage` takes the interval in seconds and a single peer batch.
 
 ```haskell
 data Scope = ClientScope | NetworkScope | ClientOverflow | NetworkOverflow
-
-data BucketKey = BucketKey
-  { scope :: !Scope,
-    digest :: !ShortByteString
-  }
-
-newtype DigestKey = DigestKey ByteString
-
--- | The digest key for an hour, from the form token key.
-digestKeyFor :: ByteString -> UTCTime -> DigestKey
-
--- | A client's bucket, then its network's when it has one.
-bucketKeys :: DigestKey -> ClientKey -> NonEmpty BucketKey
-
-takeRequest :: Limiter -> NonEmpty BucketKey -> RequestClass -> IO (Either Int ())
-
+data BucketKey = BucketKey !Scope !ByteString
 data Usage = Usage
-  { buckets :: !(Map (BucketKey, RequestClass) Int),
-    process :: !Int
+  { buckets :: !(Map (BucketKey, RequestClass) Int64),
+    process :: !Int64
   }
 
-drainUsage :: Limiter -> Int -> IO Usage
-restoreUsage :: Limiter -> Usage -> IO ()
-applyUsage :: Limiter -> Usage -> IO ()
+newSharingLimiter :: RateSettings -> IO Double -> IO UTCTime -> ByteString -> IO Limiter
+takeRequest :: Limiter -> ClientKey -> RequestClass -> IO (Either Int ())
+drainUsage :: Limiter -> Int -> IO (Maybe (Double, Usage))
+applyUsage :: Limiter -> Int -> Usage -> IO ()
 ```
 
-In `mondo-server/public/Mondo/Public/RateExchange.hs`, at the end of Milestone 2:
+In `mondo-server/public/Mondo/Public/RateExchange.hs`, the interpreter owns the
+replica ID. `Publication` pairs a batch ID with usage. `Exchanger` holds the limiter,
+settings, monotonic clock, pending batch with its oldest timestamp and the metric
+callback. `ExchangeHub` is the shared memory fixture. `PublicSettings` in
+`mondo-server/public/Mondo/Public/Config.hs` gains `exchange :: !ExchangeSettings`.
 
 ```haskell
+newtype ReplicaId = ReplicaId ByteString
+data Publication = Publication !ByteString !Usage
 data ExchangeUnavailable = ExchangeUnavailable
+data ExchangeBackend = ExchangeNone | ExchangePostgres
+data ExchangeSettings = ExchangeSettings
+  { backend :: !ExchangeBackend, seconds :: !Int, entries :: !Int }
 
 data RateExchange :: Effect where
-  ExchangeUsage :: Usage -> RateExchange m (Either ExchangeUnavailable Usage)
+  ExchangeUsage :: Maybe Publication -> RateExchange m (Either ExchangeUnavailable [Usage])
 
 type instance DispatchOf RateExchange = Dynamic
 
-exchangeUsage :: (RateExchange :> es) => Usage -> Eff es (Either ExchangeUnavailable Usage)
-
+exchangeUsage :: (RateExchange :> es) => Maybe Publication -> Eff es (Either ExchangeUnavailable [Usage])
 runRateExchangeLocal :: Eff (RateExchange : es) a -> Eff es a
 runRateExchangeMemory :: (IOE :> es) => ExchangeHub -> ReplicaId -> Eff (RateExchange : es) a -> Eff es a
-
-data ExchangeBackend = ExchangeNone | ExchangePostgres
-
-data ExchangeSettings = ExchangeSettings
-  { backend :: !ExchangeBackend,
-    seconds :: !Int,
-    entries :: !Int
-  }
-
-exchangeOnce :: (RateExchange :> es, IOE :> es) => ExchangeSettings -> Limiter -> Eff es Bool
-runExchanger :: (RateExchange :> es, IOE :> es) => ExchangeSettings -> Limiter -> Eff es a
+exchangeOnce :: (RateExchange :> es, IOE :> es) => Exchanger -> Eff es Bool
+runExchanger :: (RateExchange :> es, IOE :> es) => Exchanger -> Eff es a
 ```
 
-`PublicSettings` in `mondo-server/public/Mondo/Public/Config.hs` gains
-`exchange :: !ExchangeSettings`.
-
-In `mondo-core/src/Mondo/Public/RateUsage.hs`, at the end of Milestone 3:
+In `mondo-core/src/Mondo/Public/RateUsage.hs`, use a storage type independent of
+the public library. The transaction takes the replica ID, optional outgoing row and
+live seen IDs. Compute the remaining read budget from the seen set. Expose an IO wrapper
+that runs it on the configured store and converts a store error to `Nothing`.
 
 ```haskell
 data RateUsageRow = RateUsageRow
-  { usageId :: !Int64,
-    replica :: !ByteString,
-    processSpent :: !Int32,
-    entries :: ![(Int16, Int16, ByteString, Int32)]
+  { batchId :: !ByteString,
+    processSpent :: !Int64,
+    entries :: ![(Int16, Int16, ByteString, Int64)]
   }
 
--- | Delete expired rows, publish this replica's row when it has entries or
--- process spending, and answer the other replicas' rows of the last minute.
-tradeRateUsage :: ByteString -> Int32 -> [(Int16, Int16, ByteString, Int32)] -> Tx.Transaction [RateUsageRow]
-
+tradeRateUsage :: ByteString -> Maybe RateUsageRow -> [ByteString] -> Tx.Transaction [RateUsageRow]
+tryTradeRateUsage :: AppConfig -> ByteString -> Maybe RateUsageRow -> [ByteString] -> IO (Maybe [RateUsageRow])
 pruneRateUsage :: Tx.Transaction Int64
 ```
 
-In `mondo-server/public/Mondo/Public/RateExchange/Postgres.hs`:
+In `mondo-server/public/Mondo/Public/RateExchange/Postgres.hs`, use the wrapper from
+core and interpret the whole loop once.
 
 ```haskell
 runRateExchangePostgres :: (IOE :> es) => AppConfig -> ReplicaId -> Eff (RateExchange : es) a -> Eff es a
 ```
 
-A later Redis or Valkey interpreter adds a constructor to `ExchangeBackend`, a module beside
-`Postgres.hs` and a case in `Boot.hs`. It needs nothing else from this plan.
+Revision 2026-12-19 (review and update). Scoped the work to first use, separated local
+and shared accounting, made retries safe after lost replies and replaced unconditional
+fleet and cleanup promises with observable checks and explicit failure conditions.

@@ -14,6 +14,7 @@ import Mondo.Instrument.PublicAccess qualified as PublicAccess
 import Mondo.Public.Automation (AutomationSettings (..))
 import Mondo.Public.ClientKey (TrustedProxies, noTrustedProxies, parseTrustedProxies)
 import Mondo.Public.FormToken (TokenKeys (..))
+import Mondo.Public.RateExchange (ExchangeBackend (..), ExchangeSettings (..))
 import Mondo.Public.RateLimit (RateSettings (..))
 import Settei
 
@@ -30,6 +31,7 @@ data PublicSettings = PublicSettings
     -- | Proxies whose @X-Forwarded-For@ names the client.
     trustedProxies :: !TrustedProxies,
     rate :: !RateSettings,
+    exchange :: !ExchangeSettings,
     automation :: !AutomationSettings,
     -- | The origin visitors' browsers see this process at. A post of the
     -- served form names it in @Origin@.
@@ -67,6 +69,16 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
                      && settings.rate.trackedClients <= 10000000
                ),
              check
+               (InvariantRule "public-rate-exchange-seconds")
+               [keyOf "public.rate.exchange-seconds"]
+               "Exchange usage every 1 to 30 seconds."
+               (\settings -> settings.exchange.seconds >= 1 && settings.exchange.seconds <= 30),
+             check
+               (InvariantRule "public-rate-exchange-entries")
+               [keyOf "public.rate.exchange-entries"]
+               "Publish 100 to 100000 rate entries per round."
+               (\settings -> settings.exchange.entries >= 100 && settings.exchange.entries <= 100000),
+             check
                (InvariantRule "public-form-token-keys")
                (map keyOf ["public.form-token-key", "public.previous-form-token-keys"])
                "Use form token keys of at least 32 bytes."
@@ -102,6 +114,9 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
              ("MONDO_PUBLIC_RATE_CLIENT_READS_PER_MINUTE", "public.rate.client-reads-per-minute"),
              ("MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND", "public.rate.global-submissions-per-second"),
              ("MONDO_PUBLIC_RATE_TRACKED_CLIENTS", "public.rate.tracked-clients"),
+             ("MONDO_PUBLIC_RATE_EXCHANGE", "public.rate.exchange"),
+             ("MONDO_PUBLIC_RATE_EXCHANGE_SECONDS", "public.rate.exchange-seconds"),
+             ("MONDO_PUBLIC_RATE_EXCHANGE_ENTRIES", "public.rate.exchange-entries"),
              ("MONDO_PUBLIC_FORM_TOKEN_KEY", "public.form-token-key"),
              ("MONDO_PUBLIC_PREVIOUS_FORM_TOKEN_KEYS", "public.previous-form-token-keys"),
              ("MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS", "public.form-token-minimum-seconds"),
@@ -128,6 +143,13 @@ publicSettingsConfig =
             <*> setting "public.rate.global-submissions-per-second" "Submissions the process accepts in a second" 20
             <*> setting "public.rate.tracked-clients" "Clients the limiter tracks before they share an overflow bucket" 100000
         )
+    <*> ( ExchangeSettings
+            <$> withDefault
+              (publicSetting (keyOf "public.rate.exchange") "Backend for sharing rate usage" (parsedDecoder "none or postgres" parseExchange))
+              (constantDefault (RuleName "default-public.rate.exchange") "Keep rate usage in one process" ExchangeNone)
+            <*> setting "public.rate.exchange-seconds" "Seconds between rate exchange rounds" 2
+            <*> setting "public.rate.exchange-entries" "Rate usage entries published per round" 20000
+        )
     <*> ( automationSettings
             <$> required (secretSetting (keyOf "public.form-token-key") "Signing key for public form tokens" textDecoder)
             <*> (maybe [] id <$> optional (secretSetting (keyOf "public.previous-form-token-keys") "Previous form token keys that still verify, one per line" (Text.lines <$> textDecoder)))
@@ -140,6 +162,9 @@ publicSettingsConfig =
       (publicSetting (keyOf "public.locale") "Language of the public endpoint's fixed pages" (parsedDecoder localeExpectation parseSettingLocale))
       (constantDefault (RuleName "default-public.locale") "English" English)
   where
+    parseExchange "none" = Right ExchangeNone
+    parseExchange "postgres" = Right ExchangePostgres
+    parseExchange _ = Left "Unsupported rate exchange backend."
     localeExpectation = "one of the form locales " <> Text.intercalate ", " (map localeTag supportedLocales)
     parseSettingLocale = maybe (Left "Unsupported form locale.") Right . parseLocale
     automationSettings current previous minimumSeconds maximumSeconds workBits =

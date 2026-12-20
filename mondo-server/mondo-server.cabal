@@ -184,6 +184,7 @@ library public-endpoint
     Mondo.Public.Headers
     Mondo.Public.Html
     Mondo.Public.Pages
+    Mondo.Public.RateExchange
     Mondo.Public.RateLimit
     Mondo.Public.Wording
 
@@ -197,6 +198,7 @@ library public-endpoint
     bytestring >=0.12 && <0.13,
     containers >=0.7 && <0.8,
     crypton >=1.0 && <1.2,
+    effectful-core >=2.7.1.1 && <2.8,
     file-embed >=0.0.16 && <0.1,
     hs-opentelemetry-api,
     http-types >=0.12 && <0.13,
@@ -356,6 +358,7 @@ test-suite mondo-server-public
     containers,
     crypton,
     directory,
+    effectful-core,
     hasql,
     hasql-transaction,
     http-types,
