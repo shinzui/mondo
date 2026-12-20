@@ -2,6 +2,12 @@
 
 ## 2026-12-20
 
+* **Update**: Update ADR-25 for section markup and the script-free fallback.
+
+
+* **Decision**: Record ADR-30 for revision-owned sections and browser paging through one form post.
+
+
 * **Update**: Record the browser response path and parity corpus.
 
 

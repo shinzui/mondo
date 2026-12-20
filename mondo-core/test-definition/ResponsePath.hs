@@ -112,7 +112,7 @@ responseTests =
         (FormattedText Telephone, TextAnswer "+1 (234) 567-8910")
       ]
     today = fromGregorian 2026 12 16
-    question domain = Question branching "Fixture question" domain True Nothing
+    question domain = Question branching "Fixture question" domain True Nothing Nothing
     reject domain value code = validateAnswer limits (question domain) value @?= Left (AnswerProblem branching code)
 
 limits :: Limits
@@ -122,9 +122,9 @@ withDefinition :: (ValidDefinition -> IO ()) -> IO ()
 withDefinition verify =
   case validateDefinition limits Attributed $
     Definition
-      [ Question branching "Continue?" YesNo True Nothing,
-        Question followup "Still continue?" YesNo False (Just (Conditional (Equals branching (Bool True)))),
-        Question later "Comment" (FreeText 10) False (Just (Conditional (Answered followup)))
+      [ Question branching "Continue?" YesNo True Nothing Nothing,
+        Question followup "Still continue?" YesNo False (Just (Conditional (Equals branching (Bool True)))) Nothing,
+        Question later "Comment" (FreeText 10) False (Just (Conditional (Answered followup))) Nothing
       ]
       "Response paths fixture." of
     Left errors -> assertFailure (show errors)

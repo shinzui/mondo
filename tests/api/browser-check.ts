@@ -50,7 +50,7 @@ async function ownerCall(method: string, path: string, body?: unknown, key?: str
   return text ? JSON.parse(text) : null;
 }
 
-type DraftQuestion = { id?: string; prompt: string; domain: object; required: boolean; rule?: object };
+type DraftQuestion = { id?: string; prompt: string; domain: object; required: boolean; rule?: object; section?: { title?: string } };
 const defaultQuestions: DraftQuestion[] = [
   { prompt: "Did you visit before?", domain: { kind: "yesNo" }, required: true },
   { prompt: "Your email", domain: { kind: "formattedText", format: "email" }, required: true },
@@ -263,13 +263,13 @@ try {
   const fill = (visited: string, email: string, value: string) =>
     `(() => { document.querySelector('input[name="${visited}"][value="yes"]').checked = true;
               document.querySelector('input[name="${email}"]').value = ${JSON.stringify(value)};
-              document.querySelector("form button").click(); return true; })()`;
+              document.querySelector('form button[type="submit"]').click(); return true; })()`;
   await evaluate((await inFrame())!, fill(framed.visited, framed.email, "not-an-address"));
   await until(inFrame, `document.body && document.body.innerText.includes("This answer is not in the expected format.")`, "the 422 page in the frame");
   check((await evaluate((await inFrame())!, `document.querySelector('input[name="${framed.email}"]').value`)) === "not-an-address", "The entered value was lost.");
   check((await received(framed.id)) === 0, "A wrong answer was counted.");
   await sleep(1100);
-  await evaluate((await inFrame())!, `(() => { document.querySelector('input[name="${framed.email}"]').value = "framed@example.com"; document.querySelector("form button").click(); return true; })()`);
+  await evaluate((await inFrame())!, `(() => { document.querySelector('input[name="${framed.email}"]').value = "framed@example.com"; document.querySelector('form button[type="submit"]').click(); return true; })()`);
   await until(inFrame, `document.body && document.body.innerText.includes("Your answers were received.")`, "the confirmation in the frame");
   check((await received(framed.id)) === 1, "The corrected framed form was not counted.");
   check(!consoleText.some((text) => /Content Security Policy|frame-ancestors|Refused/.test(text)), `A policy was violated: ${consoleText.join(" | ")}`);
@@ -298,7 +298,7 @@ try {
   await navigate(workTab, `${allowed}/embed.html?form=${encodeURIComponent(workingUrl)}`);
   const inWorkFrame = frameAt(workingUrl);
   await until(inWorkFrame, `document.querySelector("form[data-work-bits]") !== null`, "the proof-of-work form");
-  const usable = await evaluate((await inWorkFrame())!, `new Promise((resolve) => { const button = document.querySelector("form button");
+  const usable = await evaluate((await inWorkFrame())!, `new Promise((resolve) => { const button = document.querySelector('form button[type="submit"]');
     const poll = () => button.disabled ? setTimeout(poll, 5) : resolve(Math.round(performance.now())); poll(); })`);
   const bits = await evaluate((await inWorkFrame())!, `document.querySelector("form").dataset.workBits`);
   check(usable < 2000, `The submit button took ${usable} ms.`);
@@ -318,7 +318,7 @@ try {
     await evaluate(staticTab, `(() => { document.getElementById("visited-yes").checked = true;
       document.getElementById("email").value = ${JSON.stringify(email)};
       ${decoy ? `document.querySelector('input[name="website"]').value = "https://spam.example";` : ""}
-      document.querySelector("form button").click(); return true; })()`);
+      document.querySelector('form button[type="submit"]').click(); return true; })()`);
   };
   await postStatic(allowed, "static@example.com");
   await until(() => staticTab, `location.href.startsWith(${JSON.stringify(publicUrl)}) && document.body.innerText.includes("Your answers were received.")`, "the static confirmation");
@@ -375,6 +375,62 @@ try {
       && !(skipped in conditionalResponses[0].answers), "A skipped follow-up was stored.");
   }
   results.conditions = "two dependent answers restored together; skipped path and absent answers verified in one owner response; no external requests";
+
+  const paged = await fixture("paged", {}, [
+    { id: firstId, prompt: "Show the middle section?", domain: { kind: "yesNo" }, required: true, section: { title: "Start" } },
+    { id: secondId, prompt: "Middle email", domain: { kind: "formattedText", format: "email" }, required: true, rule: whenYes(firstId), section: { title: "Middle" } },
+    { id: thirdId, prompt: "Finish?", domain: { kind: "yesNo" }, required: true, section: { title: "Finish" } },
+  ]);
+  const pagedTab = await openTab();
+  await navigate(pagedTab, `${publicUrl}/f/${paged.id}/form`);
+  const pageState = `(() => {
+    const shown = [...document.querySelectorAll("section.page")].filter((section) => !section.hidden);
+    return [shown.map((section) => section.querySelector("h2").textContent).join(", "),
+      document.querySelector(".progress").textContent, document.querySelector(".consent").hidden,
+      document.querySelector('button[type="submit"]').hidden];
+  })()`;
+  async function expectPage(title: string, progress: string, hideConsent: boolean, hideSend: boolean) {
+    const actual = await evaluate(pagedTab, pageState);
+    const expected = [title, progress, hideConsent, hideSend];
+    check(JSON.stringify(actual) === JSON.stringify(expected), `Page state: ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+  }
+  const click = (tabId: string, selector: string) =>
+    evaluate(tabId, `document.querySelector(${JSON.stringify(selector)}).click()`);
+  await expectPage("Start", "Page 1 of 2", false, true);
+  await evaluate(pagedTab, choose(firstId, "no"));
+  await click(pagedTab, ".next");
+  await expectPage("Finish", "Page 2 of 2", true, false);
+  await click(pagedTab, ".back");
+  await expectPage("Start", "Page 1 of 2", false, true);
+  await evaluate(pagedTab, choose(firstId, "yes"));
+  await click(pagedTab, ".next");
+  await expectPage("Middle", "Page 2 of 3", true, true);
+  await click(pagedTab, ".next");
+  await expectPage("Middle", "Page 2 of 3", true, true);
+  check(await evaluate(pagedTab, `document.activeElement === ${control(secondId)} &&
+    ${control(secondId)}.getAttribute("aria-invalid") === "true" &&
+    document.querySelector('[data-question="${secondId}"] .problem').textContent === "This question needs an answer."`),
+  "Next did not explain and focus the missing answer.");
+
+  await evaluate(pagedTab, `${control(secondId)}.value = "not-an-email"; ${control(secondId)}.dispatchEvent(new Event("input", { bubbles: true }))`);
+  await devtools.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, pagedTab);
+  await devtools.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, pagedTab);
+  await expectPage("Finish", "Page 3 of 3", true, false);
+  check((await received(paged.id)) === 0, "Enter on the middle page submitted the form.");
+  await evaluate(pagedTab, choose(thirdId, "yes"));
+  await sleep(1100);
+  await click(pagedTab, 'button[type="submit"]');
+  await until(() => pagedTab, `(${bodyText}).includes("This answer is not in the expected format.")`, "the paged form's 422");
+  await expectPage("Middle", "Page 2 of 3", true, true);
+  check((await evaluate(pagedTab, `${control(secondId)}.value`)) === "not-an-email", "The invalid paged answer was lost.");
+  await evaluate(pagedTab, `${control(secondId)}.value = "paged@example.com"`);
+  await click(pagedTab, ".next");
+  await expectPage("Finish", "Page 3 of 3", true, false);
+  await sleep(1100);
+  await click(pagedTab, 'button[type="submit"]');
+  await until(() => pagedTab, `(${bodyText}).includes("Your answers were received.")`, "the paged form's confirmation");
+  check((await received(paged.id)) === 1, "Paging did not produce exactly one response.");
+  results.paging = "skipped an empty page in both directions; required control received focus; Enter advanced; 422 reopened the problem page; one response";
 
   // No host set a cookie.
   const { cookies } = await devtools.send("Storage.getCookies");

@@ -12,6 +12,7 @@ module Mondo.Public.Html
     questionKind,
     controlName,
     problemId,
+    SectionView (..),
     FormPage (..),
     formPage,
     messagePage,
@@ -138,7 +139,10 @@ renderQuestion view = container $ case view.question.domain of
     container =
       optionalData "when" (conditionAttribute <$> view.question.rule) $
         optionalData "kind" (questionKind view.question.domain) $
-          H.div ! A.class_ "question" ! H.dataAttribute "question" (H.toValue name)
+          requiredData (H.div ! A.class_ "question" ! H.dataAttribute "question" (H.toValue name))
+    requiredData element
+      | view.question.required = element ! H.dataAttribute "required" "true"
+      | otherwise = element
     optionalData attribute = maybe id (\text element -> element ! H.dataAttribute attribute (H.toValue text))
     conditionAttribute (Conditional condition) =
       Text.decodeUtf8 (Lazy.toStrict (encode (conditionData condition)))
@@ -206,13 +210,18 @@ firstEntered view = case view.entered of
 
 -- Pages -------------------------------------------------------------------------
 
+data SectionView = SectionView
+  { title :: !(Maybe Text),
+    questions :: ![QuestionView]
+  }
+
 -- | The served form. The values entered in the request being answered are
 -- in each question's view; nothing stored is ever shown.
 data FormPage = FormPage
   { action :: !Text,
     consentText :: !Text,
     retentionDays :: !Natural,
-    questions :: ![QuestionView],
+    sections :: ![SectionView],
     token :: !Text,
     revision :: !Natural,
     notice :: !(Maybe Text),
@@ -227,22 +236,36 @@ formPage page = document $ do
     H.p ! A.class_ "consent-text" $ H.toHtml page.consentText
     H.p $ H.toHtml Wording.attribution
     H.p $ H.toHtml (Wording.retention page.retentionDays)
-  withWork (H.form ! A.method "post" ! A.action (H.toValue page.action) ! H.customAttribute "novalidate" "novalidate") $ do
-    forM_ page.questions renderQuestion
-    H.input ! A.type_ "hidden" ! A.name "mondo_token" ! A.value (H.toValue page.token)
-    H.input ! A.type_ "hidden" ! A.name "mondo_revision" ! A.value (H.toValue (show page.revision))
-    forM_ page.workBits $ \_ -> do
-      H.input ! A.type_ "hidden" ! A.name "mondo_work" ! A.value ""
-      H.p ! A.id "work-status" ! H.customAttribute "aria-live" "polite" $ H.toHtml Wording.workPending
-      H.noscript $ H.p ! A.class_ "notice" $ H.toHtml Wording.workNeedsScript
-    -- The decoy: a text field kept off screen and out of the tab order,
-    -- which a person leaves empty.
-    H.div ! A.class_ "decoy" ! H.customAttribute "aria-hidden" "true" $ do
-      H.label ! A.for "website" $ H.toHtml Wording.decoyLabel
-      H.input ! A.type_ "text" ! A.id "website" ! A.name "website" ! A.tabindex "-1" ! A.autocomplete "off"
-    -- With proof of work required the button stays disabled until the
-    -- script has found the counter.
-    (if isJust page.workBits then (! A.disabled "disabled") else id) (H.button ! A.type_ "submit") $ H.toHtml Wording.submitLabel
+  withWork
+    ( H.form
+        ! A.method "post"
+        ! A.action (H.toValue page.action)
+        ! H.customAttribute "novalidate" "novalidate"
+        ! H.dataAttribute "progress" (H.toValue Wording.progressTemplate)
+        ! H.dataAttribute "required-problem" (H.toValue (Wording.problemSentence "answer_required"))
+    )
+    $ do
+      forM_ page.sections $ \section ->
+        H.section ! A.class_ "page" $ do
+          forM_ section.title $ \title -> H.h2 ! A.tabindex "-1" $ H.toHtml title
+          forM_ section.questions renderQuestion
+      H.input ! A.type_ "hidden" ! A.name "mondo_token" ! A.value (H.toValue page.token)
+      H.input ! A.type_ "hidden" ! A.name "mondo_revision" ! A.value (H.toValue (show page.revision))
+      forM_ page.workBits $ \_ -> do
+        H.input ! A.type_ "hidden" ! A.name "mondo_work" ! A.value ""
+        H.p ! A.id "work-status" ! H.customAttribute "aria-live" "polite" $ H.toHtml Wording.workPending
+        H.noscript $ H.p ! A.class_ "notice" $ H.toHtml Wording.workNeedsScript
+      -- The decoy: a text field kept off screen and out of the tab order,
+      -- which a person leaves empty.
+      H.div ! A.class_ "decoy" ! H.customAttribute "aria-hidden" "true" $ do
+        H.label ! A.for "website" $ H.toHtml Wording.decoyLabel
+        H.input ! A.type_ "text" ! A.id "website" ! A.name "website" ! A.tabindex "-1" ! A.autocomplete "off"
+      H.p ! A.class_ "progress" ! H.customAttribute "hidden" "hidden" ! H.customAttribute "aria-live" "polite" $ mempty
+      H.button ! A.type_ "button" ! A.class_ "back" ! H.customAttribute "hidden" "hidden" $ H.toHtml Wording.backLabel
+      H.button ! A.type_ "button" ! A.class_ "next" ! H.customAttribute "hidden" "hidden" $ H.toHtml Wording.nextLabel
+      -- With proof of work required the button stays disabled until the
+      -- script has found the counter.
+      (if isJust page.workBits then (! A.disabled "disabled") else id) (H.button ! A.type_ "submit") $ H.toHtml Wording.submitLabel
   forM_ formScripts (H.script . H.preEscapedText)
   where
     withWork element = case page.workBits of
@@ -309,6 +332,8 @@ pageStyle =
       ".problem{color:#b00020;margin:.25rem 0 0}",
       ".notice{border-left:4px solid #b00020;padding:.5rem .75rem}",
       ".decoy{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}",
+      ".page h2{margin:1.5rem 0 .75rem}.progress{color:#555}",
+      ".back{margin-right:.5rem}",
       "button{font:inherit;margin-top:1rem;padding:.5rem 1.5rem}"
     ]
 

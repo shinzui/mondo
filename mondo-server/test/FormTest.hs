@@ -21,7 +21,7 @@ import Mondo.App.Settings (Limits (..))
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Identity (IdentityPolicy (..))
 import Mondo.Public.FormBody
-import Mondo.Public.Html (QuestionView (..), conditionData, questionKind, renderQuestion)
+import Mondo.Public.Html (FormPage (..), QuestionView (..), SectionView (..), conditionData, formPage, questionKind, renderQuestion)
 import Mondo.Response.Answer (Answer (..), AnswerProblem (..))
 import Mondo.Response.Path (Path (..), PathStep (..), computePath)
 import System.Directory (doesDirectoryExist)
@@ -43,6 +43,7 @@ main = do
   verifyEnvelope
   verifyConversion
   verifyEscaping
+  verifySections
   putStrLn "Form controls and the form decoder agree."
   verifyConditionCases
 
@@ -83,7 +84,7 @@ instance Arbitrary Case where
             (FormattedText format,) . TextAnswer <$> word
         ]
     prompt <- anyText
-    pure (Case (Question identifier prompt domain True Nothing) answer)
+    pure (Case (Question identifier prompt domain True Nothing Nothing) answer)
     where
       optionsOf minimumCount = do
         count <- chooseInt (minimumCount, 6)
@@ -200,7 +201,7 @@ verifyEnvelope = do
 
 verifyConversion :: IO ()
 verifyConversion = do
-  let question domain = Question identifier "Prompt" domain True Nothing
+  let question domain = Question identifier "Prompt" domain True Nothing Nothing
       name = Text.pack "question_01h455vb4pex5vsknk084sn02q"
       result domain values = Map.lookup identifier (decodeFormBody (Definition [question domain] "Consent") [(name, value) | value <- values]).results
   check "an empty value is no answer" $ result (FreeText 10) ["  "] == Just NoAnswer
@@ -224,8 +225,8 @@ verifyConversion = do
 verifyEscaping :: IO ()
 verifyEscaping = do
   let hostile = "<script>alert(1)</script>\"></textarea><b x='"
-      question = Question identifier hostile (SingleChoice [Option hostile hostile]) True Nothing
-      textual = Question identifier hostile (FreeText 100) True Nothing
+      question = Question identifier hostile (SingleChoice [Option hostile hostile]) True Nothing Nothing
+      textual = Question identifier hostile (FreeText 100) True Nothing Nothing
       markup view = Lazy.toStrict (renderHtml (renderQuestion view))
       condition = Equals identifier (toJSON hostile)
       conditional = textual {rule = Just (Conditional condition)}
@@ -240,6 +241,45 @@ verifyEscaping = do
 
 check :: String -> Bool -> IO ()
 check name passed = unless passed (putStrLn ("FAIL: " <> name) >> exitFailure)
+
+verifySections :: IO ()
+verifySections = do
+  let entries =
+        [ ("First", "yes", Nothing),
+          ("Second", "no", Just (Section (Just "Team <&>"))),
+          ("Third", "yes", Just (Section Nothing))
+        ]
+      views =
+        [ (Question questionId prompt YesNo True Nothing section, value)
+        | (questionId, (prompt, value, section)) <- zip caseIdentifiers entries
+        ]
+      definition = Definition (map fst views) "Consent"
+      page =
+        FormPage
+          { action = "/form",
+            consentText = definition.consentText,
+            retentionDays = 30,
+            sections =
+              [ SectionView title [QuestionView question True False [value] Nothing | (question, value) <- views, question `elem` questions]
+              | (title, questions) <- definitionSections definition
+              ],
+            token = "test",
+            revision = 1,
+            notice = Nothing,
+            workBits = Nothing
+          }
+      markup = Lazy.toStrict (renderHtml (formPage page))
+      parts = drop 1 (Text.splitOn "<section " markup)
+      expected title value = [part | part <- parts, title `Text.isInfixOf` part, value `Text.isInfixOf` part]
+  check "sections and their questions appear in order, escaping the heading" $
+    length parts == 3
+      && concat [expected "First" "value=\"yes\"", expected "Team &lt;&amp;&gt;" "Second", expected "Third" "value=\"yes\""] == parts
+      && all (Text.isPrefixOf "class=\"page\">") parts
+  check "controls in sections preserve a script-free post" $
+    let pairs = filter (("question_" `Text.isPrefixOf`) . fst) (browserSubmission markup)
+     in pairs == [(questionIdText question.questionId, value) | (question, value) <- views]
+  check "navigation starts hidden and the unprotected form can be sent" $
+    all (`Text.isInfixOf` markup) ["class=\"progress\" hidden", "class=\"back\" hidden", "class=\"next\" hidden", "<button type=\"submit\">"]
 
 -- Condition parity --------------------------------------------------------------
 
@@ -268,7 +308,10 @@ encodeCase (questions, fields) =
       let decoded = decodeFormBody definition fields
           known = Map.mapMaybe (\case Converted answer -> Just answer; _ -> Nothing) decoded.results
           path = computePath valid known
-       in encode (object ["questions" .= map describe questions, "fields" .= fields, "asked" .= map (.asked) path.steps])
+          sections = [map (questionIdText . (.questionId)) group | (_, group) <- definitionSections definition]
+          askedIds = Set.fromList [questionIdText step.questionId | step <- path.steps, step.asked]
+          pages = [index | (index, group) <- zip [0 :: Int ..] sections, any (`Set.member` askedIds) group]
+       in encode (object ["questions" .= map describe questions, "fields" .= fields, "asked" .= map (.asked) path.steps, "sections" .= sections, "pages" .= pages])
   where
     definition = Definition questions "Consent"
     describe question =
@@ -286,7 +329,7 @@ caseIdentifiers =
 
 conditionQuestion :: QuestionId -> AnswerDomain -> Maybe Condition -> Question
 conditionQuestion questionId domain condition =
-  Question questionId "Prompt" domain True (Conditional <$> condition)
+  Question questionId "Prompt" domain True (Conditional <$> condition) Nothing
 
 generatedCase :: Gen ConditionCase
 generatedCase = do
@@ -298,8 +341,9 @@ generatedCase = do
       | (index, (questionId, domain)) <- zip [0 ..] (zip caseIdentifiers domains),
         let earlier = take index (zip caseIdentifiers domains)
       ]
+  marks <- vectorOf count (frequency [(2, pure Nothing), (1, pure (Just (Section Nothing)))])
   fields <- concat <$> traverse answers questions
-  pure (questions, fields)
+  pure (zipWith (\question section -> question {section}) questions marks, fields)
   where
     condition [] = pure Nothing
     condition earlier = frequency [(1, pure Nothing), (4, Just <$> nested 3 earlier)]

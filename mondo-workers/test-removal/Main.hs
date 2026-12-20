@@ -344,8 +344,8 @@ writeVisitorFixtureWith config name cap sentence address = do
       noReceipt _ _ = pure (Right ())
       definition =
         Definition
-          [ Question comment "Describe your visit" (FreeText 200) True Nothing,
-            Question email "Your email" (FormattedText Email) True Nothing
+          [ Question comment "Describe your visit" (FreeText 200) True Nothing Nothing,
+            Question email "Your email" (FormattedText Email) True Nothing Nothing
           ]
           "The owner reads this response."
   prepared <- prepareCreate ownerCaller title Attributed now >>= checked
@@ -581,7 +581,7 @@ writeFixture config = do
       recipient = Caller subject Person Nothing False
       noReceipt _ _ = pure (Right ())
       keys = makeReceiptKeyring "removal-test-fingerprint-key-32-chars" []
-      definition = Definition [Question question "Describe your experience" (FreeText 200) True Nothing] "The owner reads this response."
+      definition = Definition [Question question "Describe your experience" (FreeText 200) True Nothing Nothing] "The owner reads this response."
   prepared <- prepareCreate ownerCaller title Attributed now >>= checked
   created <- applyCreateInstrument config prepared (pure (Right ()))
   unless (created == Created) (fail "The fixture instrument did not create.")

@@ -154,7 +154,7 @@ the same finding.
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
 | 1 | Show and hide conditional questions in the served form | docs/plans/16-show-and-hide-conditional-questions-in-the-served-form.md | None | None | Complete |
-| 2 | Group questions into sections and page through them in the served form | docs/plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md | EP-1 | None | Not Started |
+| 2 | Group questions into sections and page through them in the served form | docs/plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md | EP-1 | None | In Progress |
 | 3 | Serve the form's fixed wording in the owner's chosen language | docs/plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md | None | EP-1, EP-2 | Not Started |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
@@ -275,7 +275,7 @@ child where its statements stop being true.
 ## Progress
 
 EP-1 is complete. Chrome verified restoration across chained conditions and
-confirmed one stored response containing only asked answers. EP-2 is ready.
+confirmed one stored response containing only asked answers. EP-2 is in progress.
 
 The landing-page MasterPlan's boundary review still blocks deployment. The coordinator
 must arrange an independent review of the final script and policy after EP-2 implements

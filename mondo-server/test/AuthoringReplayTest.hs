@@ -72,7 +72,7 @@ main =
       title <- maybe (fail "Invalid fixture title.") pure (parseInstrumentTitle "Replay question")
       question <- either (fail . Text.unpack) pure (parseQuestionId "question_01h455vb4pex5vsknk084sn021")
       let caller = Caller owner Person Nothing False
-          definition = Definition [Question question "Repeat?" YesNo True Nothing] "The team reads this."
+          definition = Definition [Question question "Repeat?" YesNo True Nothing Nothing] "The team reads this."
           claim _ _ = pure (Right ())
       now <- getCurrentTime
       created <- prepareCreate caller title Attributed now >>= either (fail . Text.unpack) pure

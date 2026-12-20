@@ -28,7 +28,7 @@ import Mondo.App.Config (AppConfig (..))
 import Mondo.App.Settings (Settings (..))
 import Mondo.Http.Problem (problemError)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
-import Mondo.Instrument.Definition (Definition (..), Question (..), QuestionId, questionIdText, validatedDefinition)
+import Mondo.Instrument.Definition (Definition (..), Question (..), QuestionId, definitionSections, questionIdText, validatedDefinition)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
 import Mondo.Instrument.PublicAccess (PublicAccess (..), originText, parseOrigin, successUrlOrigin)
 import Mondo.Public.Api
@@ -40,7 +40,7 @@ import Mondo.Public.DropMemory (DropMemory, Latency (..), Recalled (..), answerF
 import Mondo.Public.FormBody (Decoded (..), Envelope (..), FieldResult (..), conversionProblems, decodeFormBody, decodedPatch, parseFormPairs, splitEnvelope)
 import Mondo.Public.FormToken (issueToken)
 import Mondo.Public.Headers (CorsGrant (..), GrantKey, PagePolicy (..), grantOrigin, grantPage)
-import Mondo.Public.Html (FormPage (..), QuestionView (..), contentSecurityPolicy, formPage, messagePolicy, problemsPage, renderPage)
+import Mondo.Public.Html (FormPage (..), QuestionView (..), SectionView (..), contentSecurityPolicy, formPage, messagePolicy, problemsPage, renderPage)
 import Mondo.Public.Pages (confirmationPage, conflictPage, fixedPage, stalePage, tokenRequiredPage, unknownFieldPage)
 import Mondo.Public.RateLimit (monotonicSeconds)
 import Mondo.Public.Wording qualified as Wording
@@ -466,16 +466,7 @@ servedForm automation instrument current token notice entered problems =
     { action = "/f/" <> instrumentIdText instrument <> "/form",
       consentText = definition.consentText,
       retentionDays = current.retentionDays,
-      questions =
-        [ QuestionView
-            { question,
-              markRequired = question.required && isNothing question.rule,
-              requiredWhenAsked = question.required && not (isNothing question.rule),
-              entered = Map.findWithDefault [] question.questionId entered,
-              problem = Map.lookup question.questionId problems
-            }
-        | question <- definition.questions
-        ],
+      sections = [SectionView title (map view questions) | (title, questions) <- definitionSections definition],
       token,
       revision = current.revision,
       notice,
@@ -483,6 +474,14 @@ servedForm automation instrument current token notice entered problems =
     }
   where
     definition = validatedDefinition current.definition
+    view question =
+      QuestionView
+        { question,
+          markRequired = question.required && isNothing question.rule,
+          requiredWhenAsked = question.required && not (isNothing question.rule),
+          entered = Map.findWithDefault [] question.questionId entered,
+          problem = Map.lookup question.questionId problems
+        }
 
 -- | A form page may be framed by the allowed origins alone and may post to
 -- itself or to the owner's success page.

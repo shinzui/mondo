@@ -1,6 +1,7 @@
 module Main (main) where
 
 import Data.Aeson (Value (..), eitherDecode, eitherDecodeFileStrict', encode, toJSON)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
@@ -57,6 +58,35 @@ main = do
                 pure (Definition (map amend (take size order)) consent)
           result <- quickCheckResult (forAll generate (\value -> eitherDecode (encode value) === Right value))
           assertBool "definition JSON round-trip" (isSuccess result),
+        testCase "section marks round-trip and group consecutive questions" $
+          case definition.questions of
+            first : second : third : _ -> do
+              let titled = second {section = Just (Section (Just "Your team"))}
+                  untitled = third {section = Just (Section Nothing)}
+                  sectioned = Definition [first, titled, untitled] definition.consentText
+                  startsMarked = Definition [titled, first, untitled] definition.consentText
+              eitherDecode (encode sectioned) @?= Right sectioned
+              definitionSections sectioned @?= [(Nothing, [first]), (Just "Your team", [titled]), (Nothing, [untitled])]
+              definitionSections startsMarked @?= [(Just "Your team", [titled, first]), (Nothing, [untitled])]
+              toJSON (Section Nothing) @?= Object KeyMap.empty
+              case toJSON first of
+                Object fields -> KeyMap.lookup "section" fields @?= Nothing
+                _ -> assertFailure "The question must be a JSON object."
+            _ -> assertFailure "The golden fixture needs three questions.",
+        testCase "section titles may be omitted or contain 200 characters" $
+          case definition.questions of
+            first : _ -> do
+              let validate title =
+                    validateDefinition limits Attributed $
+                      Definition [first {section = Just (Section title)}] definition.consentText
+                  requireProblem title code = case validate (Just title) of
+                    Right _ -> assertFailure "An invalid section title was accepted."
+                    Left errors -> toList errors @?= [DefinitionProblem (Just first.questionId) code]
+              assertBool "title omitted" (not (isLeft (validate Nothing)))
+              assertBool "200 characters" (not (isLeft (validate (Just (Text.replicate 200 "界")))))
+              requireProblem " \t" "section_title_required"
+              requireProblem (Text.replicate 201 "界") "section_title_too_long"
+            _ -> assertFailure "The golden fixture needs a question.",
         testCase "conditions can only refer to previous closed questions" $
           case definition.questions of
             first : next : rest -> do

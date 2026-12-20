@@ -9,7 +9,23 @@ import Mondo.Instrument.Definition
 
 definitionFixtures :: FixtureCases Definition
 definitionFixtures =
-  FixtureCases (("eight answer domains and nested conditions", representativeDefinition) :| [("unsaved content", Definition [] "")])
+  FixtureCases
+    ( ("eight answer domains and nested conditions", representativeDefinition)
+        :| [("unsaved content", Definition [] ""), ("titled and untitled section marks", sectionedDefinition)]
+    )
+
+sectionedDefinition :: Definition
+sectionedDefinition =
+  representativeDefinition
+    { questions =
+        [ question {section = mark index}
+        | (index, question) <- zip [0 :: Int ..] representativeDefinition.questions
+        ]
+    }
+  where
+    mark 2 = Just (Section (Just "About your work"))
+    mark 5 = Just (Section Nothing)
+    mark _ = Nothing
 
 representativeDefinition :: Definition
 representativeDefinition =
@@ -26,7 +42,7 @@ representativeDefinition =
     "The team reads these answers."
   where
     tools = [Option "web" "Web", Option "cli" "Command line"]
-    question index prompt domain = Question (sampleId index) prompt domain True
+    question index prompt domain rule = Question (sampleId index) prompt domain True rule Nothing
     followUp =
       All
         [ Equals (sampleId 1) (Bool True),

@@ -6,9 +6,8 @@ docId: ADR-25
 status: Accepted
 date: 2026-12-17
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-17T03:20:10Z
-timestamp: 2026-12-20T03:21:52Z
+  by: codex-cli/gpt-6.2-sol
+  at: 2026-12-20T03:33:48Z
 originatingPlan: docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md
 ---
 
@@ -79,7 +78,10 @@ off by default.
 The form script follows the revision's conditions
 ([ADR-29](29-mirror-the-response-path-in-the-served-form-s-script.md)).
 Without scripts, every question is visible and the form explains when
-proof of work requires JavaScript.
+proof of work requires JavaScript. A revision can mark sections, which the
+script pages through in one form post. Without scripts the sections appear
+together on one page
+([ADR-30](30-group-a-revision-s-questions-into-sections-and-page-through-them-in-the-browser.md)).
 
 The page cannot be restyled. The owner's control is the frame's size and the
 surrounding page. Translations would need a locale per instrument, which no

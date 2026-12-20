@@ -247,7 +247,13 @@ with its own token. As visitors change answers, the form hides questions
 their answers skip and marks required follow-ups as they appear. Without
 JavaScript, all questions are visible and the server drops skipped answers.
 When proof of work is required, the form explains why JavaScript is needed
-and keeps Send disabled. The browser sends the endpoint's origin, which
+and keeps Send disabled. If the revision has multiple sections, the form
+shows one at a time and skips sections with no asked questions. Next checks
+for required answers on that page. The visitor submits once from the last
+page. Without scripts, all sections appear in order. In a draft request, add
+`"section": {"title": "About your team"}` to the question that starts a
+section. Use `"section": {}` for an untitled section. The browser sends the
+endpoint's origin, which
 `MONDO_PUBLIC_BASE_URL` names. Its content security policy lets only the
 allowed origins frame it; anywhere else the frame stays empty and the
 browser's console names `frame-ancestors`. Wrong answers come back in the

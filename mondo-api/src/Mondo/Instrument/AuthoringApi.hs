@@ -52,7 +52,8 @@ data DraftQuestion = DraftQuestion
     prompt :: !Text,
     domain :: !JsonObject,
     required :: !Bool,
-    rule :: !(Maybe JsonObject)
+    rule :: !(Maybe JsonObject),
+    section :: !(Maybe JsonObject)
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)

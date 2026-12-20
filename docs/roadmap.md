@@ -71,7 +71,6 @@ These have a plan, and no plan has started.
 - **A better public form.**
   [The MasterPlan](masterplans/3-improve-the-public-form-live-conditions-pages-and-translated-wording.md)
   tracks the remaining work.
-  - [Sections and pages](plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md).
   - [the form's fixed wording in the owner's language](plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md),
     English and Japanese first.
 

@@ -15,9 +15,9 @@ Content-Type: application/json
   "consentText": "The team reads these answers.",
   "questions": [
     {"prompt":"Would you recommend it?","domain":{"kind":"yesNo"},"required":true},
-    {"prompt":"Which tool did you use?","domain":{"kind":"singleChoice","options":[{"key":"web","label":"Web"}]},"required":true},
+    {"prompt":"Which tool did you use?","domain":{"kind":"singleChoice","options":[{"key":"web","label":"Web"}]},"required":true,"section":{"title":"About your team"}},
     {"prompt":"How easy was it?","domain":{"kind":"scale","low":1,"high":5,"lowLabel":"Hard","highLabel":"Easy"},"required":true},
-    {"prompt":"Why?","domain":{"kind":"text","maxLength":500},"required":false}
+    {"prompt":"Why?","domain":{"kind":"text","maxLength":500},"required":false,"section":{}}
   ]
 }
 HTTP 200
@@ -45,6 +45,50 @@ HTTP 201
 [Asserts]
 jsonpath "$.revision" == 1
 jsonpath "$.definition.questions[0].prompt" == "Would you recommend it?"
+
+GET {{base_url}}/instruments/{{instrument}}/revisions/1
+Authorization: Bearer {{owner_token}}
+HTTP 200
+[Asserts]
+jsonpath "$.definition.questions[0].section" not exists
+jsonpath "$.definition.questions[1].section.title" == "About your team"
+jsonpath "$.definition.questions[3].section" exists
+jsonpath "$.definition.questions[3].section.title" not exists
+
+PUT {{base_url}}/instruments/{{instrument}}/draft
+Authorization: Bearer {{agent_token}}
+Idempotency-Key: hurl-authoring-draft
+Content-Type: application/json
+{
+  "consentText": "The team reads these answers.",
+  "questions": [
+    {"prompt":"Would you recommend it?","domain":{"kind":"yesNo"},"required":true},
+    {"prompt":"Which tool did you use?","domain":{"kind":"singleChoice","options":[{"key":"web","label":"Web"}]},"required":true,"section":{"title":"About your team"}},
+    {"prompt":"How easy was it?","domain":{"kind":"scale","low":1,"high":5,"lowLabel":"Hard","highLabel":"Easy"},"required":true},
+    {"prompt":"Why?","domain":{"kind":"text","maxLength":500},"required":false,"section":{}}
+  ]
+}
+HTTP 200
+[Asserts]
+jsonpath "$.sequenceNumber" == 1
+jsonpath "$.definition.questions[0].id" == "{{question}}"
+
+PUT {{base_url}}/instruments/{{instrument}}/draft
+Authorization: Bearer {{agent_token}}
+Idempotency-Key: hurl-authoring-draft
+Content-Type: application/json
+{
+  "consentText": "The team reads these answers.",
+  "questions": [
+    {"prompt":"Would you recommend it?","domain":{"kind":"yesNo"},"required":true},
+    {"prompt":"Which tool did you use?","domain":{"kind":"singleChoice","options":[{"key":"web","label":"Web"}]},"required":true,"section":{"title":"About your role"}},
+    {"prompt":"How easy was it?","domain":{"kind":"scale","low":1,"high":5,"lowLabel":"Hard","highLabel":"Easy"},"required":true},
+    {"prompt":"Why?","domain":{"kind":"text","maxLength":500},"required":false,"section":{}}
+  ]
+}
+HTTP 409
+[Asserts]
+jsonpath "$.code" == "request_key_conflict"
 
 POST {{base_url}}/instruments/{{instrument}}/open
 Authorization: Bearer {{owner_token}}
@@ -111,6 +155,50 @@ HTTP 400
 Content-Type: application/json
 [Asserts]
 jsonpath "$.code" == "mixed_pagination_directions"
+
+PUT {{base_url}}/instruments/{{instrument}}/draft
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: authoring-section-blank
+Content-Type: application/json
+{"consentText":"The team reads these answers.","questions":[{"id":"{{question}}","prompt":"Would you recommend the tool?","domain":{"kind":"yesNo"},"required":true,"section":{"title":"  "}}]}
+HTTP 200
+[Asserts]
+jsonpath "$.sequenceNumber" == 3
+jsonpath "$.problems[0].code" == "section_title_required"
+jsonpath "$.problems[0].questionId" == "{{question}}"
+
+POST {{base_url}}/instruments/{{instrument}}/revisions
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: authoring-publish-blank-section
+Content-Type: application/json
+{"draftSequence":3,"expectedCurrentRevision":2}
+HTTP 422
+[Asserts]
+jsonpath "$.code" == "definition_invalid"
+jsonpath "$.errors[0].code" == "section_title_required"
+jsonpath "$.errors[0].questionId" == "{{question}}"
+
+PUT {{base_url}}/instruments/{{instrument}}/draft
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: authoring-section-long
+Content-Type: application/json
+{"consentText":"The team reads these answers.","questions":[{"id":"{{question}}","prompt":"Would you recommend the tool?","domain":{"kind":"yesNo"},"required":true,"section":{"title":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]}
+HTTP 200
+[Asserts]
+jsonpath "$.sequenceNumber" == 4
+jsonpath "$.problems[0].code" == "section_title_too_long"
+jsonpath "$.problems[0].questionId" == "{{question}}"
+
+POST {{base_url}}/instruments/{{instrument}}/revisions
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: authoring-publish-long-section
+Content-Type: application/json
+{"draftSequence":4,"expectedCurrentRevision":2}
+HTTP 422
+[Asserts]
+jsonpath "$.code" == "definition_invalid"
+jsonpath "$.errors[0].code" == "section_title_too_long"
+jsonpath "$.errors[0].questionId" == "{{question}}"
 
 POST {{base_url}}/instruments/{{instrument}}/close
 Authorization: Bearer {{owner_token}}

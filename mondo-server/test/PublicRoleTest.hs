@@ -154,7 +154,7 @@ publicInstrument config = do
   let instrument = created.instrumentId
       run request = runAuthoring config caller instrument request (\_ _ -> pure (Right ())) >>= either (fail . show) pure
   access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing Nothing Nothing))
-  _ <- run (SaveDraft (Definition [Question q1 "Tell us anything" (FreeText 200) True Nothing] "The owner reads this."))
+  _ <- run (SaveDraft (Definition [Question q1 "Tell us anything" (FreeText 200) True Nothing Nothing] "The owner reads this."))
   _ <- run (PublishDraft 1 0)
   _ <- run (ConfigureInstrument False 1 (Just 30))
   _ <- run (BeginInstrument (InstrumentDeadline Nothing))
@@ -173,7 +173,7 @@ privateInstrument config = do
   status <- applyCreateInstrument config created (pure (Right ()))
   unless (status == Created) (fail "Creation failed.")
   let run request = runAuthoring config caller created.instrumentId request (\_ _ -> pure (Right ())) >>= either (fail . show) pure
-  _ <- run (SaveDraft (Definition [Question q1 "Private prompt" (FreeText 200) True Nothing] "Private consent."))
+  _ <- run (SaveDraft (Definition [Question q1 "Private prompt" (FreeText 200) True Nothing Nothing] "Private consent."))
   _ <- run (PublishDraft 1 0)
   pure ()
 

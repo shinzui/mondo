@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-20T00:22:59Z
       mode: "update"
       note: "Distinguish draft diagnostics from publication refusal, preserve invited response scope, target Send explicitly and cover integration when paging lands last."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-20T03:30:22Z
+      mode: "implement"
+      note: "Implement immutable question sections and single-submission browser paging"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -66,14 +71,19 @@ its served form. The page shows the first three questions and a Next button. Nex
 - [ ] Milestone 1: a revision's definition holds sections. A draft with sections is saved,
       published and read back with them. A blank or overlong heading produces a draft
       diagnostic and blocks publication. The codec and retry tests and Keiro checks pass.
-- [ ] Milestone 2: the served form renders sections. Without a script the page shows every
-      section under its heading and can be submitted when proof of work is off.
-      An instrument without section marks shows no navigation.
+- [x] Milestone 2 (2026-12-20). The form and public endpoint suites verified
+      heading escaping, ordered sections, hidden navigation without scripts,
+      and script-free submission. The proof-of-work form still requires
+      JavaScript to be sent.
 - [ ] Milestone 3: the served form pages through sections. The script's page rule agrees
       with the generated cases, a real browser pages forward and back, passes over an
       empty section and sends once, and the README, the specification and a decision
       record state what was built. `just check` passes.
 
+
+The definition suite, API schema generation and the Keiro checks pass.
+The replay impact report is `replay-neutral`. The HTTP gate is running the
+authoring round trip and Chrome paging scenario.
 
 ## Surprises & Discoveries
 

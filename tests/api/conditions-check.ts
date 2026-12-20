@@ -3,11 +3,14 @@ import { readFileSync } from "node:fs";
 
 type Question = { id: string; kind: string; when?: unknown };
 type Fields = [string, string][];
-type Fixture = { questions: Question[]; fields: Fields; asked: boolean[] };
+type Fixture = { questions: Question[]; fields: Fields; asked: boolean[]; sections: string[][]; pages: number[] };
 
 const script = readFileSync(new URL("../../mondo-server/public/assets/form.js", import.meta.url), "utf8");
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("condition-cases.json", import.meta.url), "utf8"));
-const scriptRoot = {} as { mondoForm: { path(questions: Question[], fields: Fields): { id: string; asked: boolean }[] } };
+const scriptRoot = {} as { mondoForm: {
+  path(questions: Question[], fields: Fields): { id: string; asked: boolean }[];
+  pages(sections: string[][], asked: string[]): number[];
+} };
 const initialize = new Function("globalThis", "document", script);
 initialize(scriptRoot, undefined);
 
@@ -20,6 +23,8 @@ function equal(actual: unknown, expected: unknown, context: string): void {
 for (const [index, fixture] of fixtures.entries()) {
   const actual = scriptRoot.mondoForm.path(fixture.questions, fixture.fields);
   equal(actual.map((step) => step.asked), fixture.asked, `case ${index + 1} ${JSON.stringify(fixture.fields)}`);
+  const asked = actual.filter((step) => step.asked).map((step) => step.id);
+  equal(scriptRoot.mondoForm.pages(fixture.sections, asked), fixture.pages, `case ${index + 1} reachable pages`);
 }
 
 // The document portion only needs the controls, their wrappers and form events.
@@ -42,7 +47,7 @@ const questions = [first, second, third];
 const events: string[][] = [];
 const form = new EventTarget();
 form.addEventListener("mondo:path", (event) => events.push((event as CustomEvent).detail.asked));
-Object.assign(form, { querySelectorAll: () => questions.map(({ element }) => element) });
+Object.assign(form, { querySelectorAll: (selector: string) => selector === "section.page" ? [] : questions.map(({ element }) => element) });
 initialize(scriptRoot, { querySelector: () => form });
 
 const applied = () => questions.map(({ element, control, marker }) => [element.hidden, control.disabled, marker?.hidden ?? null]);
@@ -65,4 +70,4 @@ equal(posted(), ["first", "second", "third"], "restored answers submit");
 change();
 equal(events, [["first"], ["first", "second"], ["first", "second", "third"], ["first"], ["first", "second", "third"]], "path events");
 
-console.log(`conditions-check: ${fixtures.length} cases agree, and chained controls restore together`);
+console.log(`conditions-check: ${fixtures.length} paths and page sets agree, and chained controls restore together`);

@@ -638,6 +638,8 @@ verifyFormPage config owner caller app limited = do
         && "action=\"/f/" `Text.isInfixOf` body
         && "novalidate" `Text.isInfixOf` body
         && Text.count "<script" body == 2
+        && Text.count "<section class=\"page\">" body == 1
+        && "class=\"back\" hidden=\"hidden\"" `Text.isInfixOf` body
         && not ("data-work-bits=" `Text.isInfixOf` body)
     )
     (fail ("The served form is not as specified: " <> Text.unpack body))
@@ -659,8 +661,8 @@ verifyFormPage config owner caller app limited = do
   escaped <-
     openInstrumentWith config owner caller "Hostile form" $
       Definition
-        [ Question q1 hostile (SingleChoice [Option "first" hostile, Option "second" "Second"]) True Nothing,
-          Question q3 hostile (FreeText 200) False Nothing
+        [ Question q1 hostile (SingleChoice [Option "first" hostile, Option "second" "Second"]) True Nothing Nothing,
+          Question q3 hostile (FreeText 200) False Nothing Nothing
         ]
         hostile
   hostilePage <- send app methodGet (pagePath escaped) [] Nothing
@@ -718,10 +720,10 @@ verifyServedPosts url config owner caller public unlimited app = do
   instrument <-
     openInstrumentWith config owner caller "Served posts" $
       Definition
-        [ Question q1 "Did you visit before?" YesNo True Nothing,
-          Question qn "How many times?" (NumberRange 0 100) True Nothing,
-          Question qs "Why not?" (FreeText 200) True (Just (Conditional (Equals q1 (Bool False)))),
-          Question q3 "Anything else?" (FreeText 200) False Nothing
+        [ Question q1 "Did you visit before?" YesNo True Nothing Nothing,
+          Question qn "How many times?" (NumberRange 0 100) True Nothing (Just (Section (Just "Your visits"))),
+          Question qs "Why not?" (FreeText 200) True (Just (Conditional (Equals q1 (Bool False)))) (Just (Section Nothing)),
+          Question q3 "Anything else?" (FreeText 200) False Nothing Nothing
         ]
         "The team reads these answers."
   let path = pagePathOf instrument
@@ -729,6 +731,22 @@ verifyServedPosts url config owner caller public unlimited app = do
       post = formPost app path [("Origin", self)]
       answers token values = ("mondo_token", token) : ("mondo_revision", "1") : values
       valid = [(questionIdText q1, "yes"), (questionIdText qn, "3"), (questionIdText qs, "skipped because the visitor came before"), (questionIdText q3, "Kept answer 41a7")]
+  sectioned <- send app methodGet path [] Nothing
+  unless
+    ( countBody "<section class=\"page\">" sectioned == 3
+        && bodyHas "<h2 tabindex=\"-1\">Your visits</h2>" sectioned
+        && bodyHas "class=\"next\" hidden=\"hidden\"" sectioned
+    )
+    (fail "The script-free form did not expose all sections with navigation hidden.")
+  setAccess owner instrument "sectioned-proof-of-work" (object ["enabled" .= True, "proofOfWork" .= True])
+  withWork <- send app methodGet path [] Nothing
+  unless
+    ( countBody "<section class=\"page\">" withWork == 3
+        && bodyHas "<button type=\"submit\" disabled=\"disabled\">" withWork
+        && bodyHas "<noscript><p class=\"notice\">This form needs JavaScript to be sent." withWork
+    )
+    (fail "The sectioned form did not preserve the script requirement for proof of work.")
+  setAccess owner instrument "sectioned-without-proof-of-work" (object ["enabled" .= True, "allowedOrigins" .= [Text.decodeUtf8 allowed]])
   token <- pageToken app path
   accepted <- post (answers token valid)
   expectConfirmation accepted
@@ -815,7 +833,7 @@ verifyServedPosts url config owner caller public unlimited app = do
   expectStatus 303 spelled
   unless (header "Location" spelled == Just "https://WWW.example.com:443/thanks") (fail ("A success URL with its default port was not used: " <> show spelled.simpleHeaders))
   -- A new revision: the old page gets the new consent and no old values.
-  saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing] "Revised consent 2c9e."))
+  saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing Nothing] "Revised consent 2c9e."))
   unless (saved == AcceptedDraft 2) (fail ("The second draft failed: " <> show saved))
   republished <- author config caller instrument (PublishDraft 2 1)
   unless (republished == AcceptedRevision 2) (fail "Republication failed.")
@@ -914,7 +932,7 @@ verifyPlainPosts url config owner caller app = do
   -- The revision is required, and a stale one is refused.
   missing <- formPost app path [("Origin", allowed)] (content "norevision@example.com")
   expectStatus 400 missing
-  saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing, Question q2 "Your email" (FormattedText Email) True Nothing] "Revised plain consent."))
+  saved <- author config caller instrument (SaveDraft (Definition [Question q1 "Did you visit before?" YesNo True Nothing Nothing, Question q2 "Your email" (FormattedText Email) True Nothing Nothing] "Revised plain consent."))
   unless (saved == AcceptedDraft 2) (fail "The plain draft failed.")
   republished <- author config caller instrument (PublishDraft 2 1)
   unless (republished == AcceptedRevision 2) (fail "Plain republication failed.")
@@ -1115,9 +1133,9 @@ createInstrument :: AppConfig -> Caller -> Text -> IO InstrumentId
 createInstrument config caller name =
   createInstrumentWith config caller name $
     Definition
-      [ Question q1 "Did you visit before?" YesNo True Nothing,
-        Question q2 "Your email" (FormattedText Email) True Nothing,
-        Question q3 "Anything else?" (FreeText 200) False Nothing
+      [ Question q1 "Did you visit before?" YesNo True Nothing Nothing,
+        Question q2 "Your email" (FormattedText Email) True Nothing Nothing,
+        Question q3 "Anything else?" (FreeText 200) False Nothing Nothing
       ]
       "The team reads these answers."
 

@@ -335,8 +335,8 @@ writePublicInstrument config owner name = do
       noReceipt _ _ = pure (Right ())
       definition =
         Definition
-          [ Question comment "Describe your visit" (FreeText 200) True Nothing,
-            Question email "Your email" (FormattedText Email) True Nothing
+          [ Question comment "Describe your visit" (FreeText 200) True Nothing Nothing,
+            Question email "Your email" (FormattedText Email) True Nothing Nothing
           ]
           "The owner reads this response."
   prepared <- prepareCreate ownerCaller title Attributed now >>= either (fail . show) pure

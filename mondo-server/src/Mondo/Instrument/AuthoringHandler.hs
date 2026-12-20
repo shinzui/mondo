@@ -246,6 +246,7 @@ parseQuestion input = do
       <*> parseValue input.domain.value
       <*> pure input.required
       <*> traverse (parseValue . (.value)) input.rule
+      <*> traverse (parseValue . (.value)) input.section
 
 parseValue :: (Aeson.FromJSON a) => Value -> Either ProblemCode a
 parseValue value = case fromJSON value of
@@ -261,7 +262,8 @@ draftFingerprint input parsed =
         question.prompt,
         jsonText question.domain,
         jsonText question.required,
-        jsonText question.rule
+        jsonText question.rule,
+        jsonText question.section
       ]
 
 jsonText :: (ToJSON a) => a -> Text

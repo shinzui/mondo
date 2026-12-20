@@ -1,6 +1,9 @@
 module Mondo.Instrument.Definition
   ( Definition (..),
     Question (..),
+    Section (..),
+    definitionSections,
+    maximumSectionTitleLength,
     QuestionId,
     parseQuestionId,
     questionIdText,
@@ -44,8 +47,12 @@ data Question = Question
     prompt :: !Text,
     domain :: !AnswerDomain,
     required :: !Bool,
-    rule :: !(Maybe BranchRule)
+    rule :: !(Maybe BranchRule),
+    section :: !(Maybe Section)
   }
+  deriving stock (Eq, Show)
+
+newtype Section = Section {title :: Maybe Text}
   deriving stock (Eq, Show)
 
 data AnswerDomain
@@ -109,6 +116,7 @@ instance ToJSON Question where
         "required" .= value.required
       ]
         <> ["rule" .= rule | Just rule <- [value.rule]]
+        <> ["section" .= section | Just section <- [value.section]]
 
 instance FromJSON Question where
   parseJSON = withObject "Question" $ \value ->
@@ -118,6 +126,28 @@ instance FromJSON Question where
       <*> value .: "domain"
       <*> value .: "required"
       <*> value .:? "rule"
+      <*> value .:? "section"
+
+instance ToJSON Section where
+  toJSON section = object ["title" .= title | Just title <- [section.title]]
+
+instance FromJSON Section where
+  parseJSON = withObject "Section" $ \section -> Section <$> section .:? "title"
+
+maximumSectionTitleLength :: Int
+maximumSectionTitleLength = 200
+
+-- | Group consecutive questions. A mark starts a new section at its question.
+definitionSections :: Definition -> [(Maybe Text, [Question])]
+definitionSections = group . (.questions)
+  where
+    marked question = case question.section of
+      Just _ -> True
+      Nothing -> False
+    group [] = []
+    group (first : rest) =
+      let (continued, next) = break marked rest
+       in (first.section >>= (.title), first : continued) : group next
 
 decodeQuestionId :: Text -> Parser QuestionId
 decodeQuestionId = either (const (fail "Invalid question identifier.")) pure . parseQuestionId
@@ -233,6 +263,8 @@ validateDefinition limits policy definition =
             problem
             ( ["duplicate_question" | Map.member question.questionId previous]
                 <> ["prompt_required" | blank question.prompt]
+                <> ["section_title_required" | Just title <- [question.section >>= (.title)], blank title]
+                <> ["section_title_too_long" | Just title <- [question.section >>= (.title)], Text.length title > maximumSectionTitleLength]
                 <> domainProblems limits policy question.domain
                 <> ruleProblems
             )

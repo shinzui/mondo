@@ -8,6 +8,9 @@ module Mondo.Public.Wording
     yesLabel,
     noLabel,
     submitLabel,
+    backLabel,
+    nextLabel,
+    progressTemplate,
     decoyLabel,
     workPending,
     workNeedsScript,
@@ -68,6 +71,11 @@ noLabel = "No"
 
 submitLabel :: Text
 submitLabel = "Send"
+
+backLabel, nextLabel, progressTemplate :: Text
+backLabel = "Back"
+nextLabel = "Next"
+progressTemplate = "Page {page} of {pages}"
 
 -- | The label of the field a person does not see. Screen readers skip it.
 decoyLabel :: Text

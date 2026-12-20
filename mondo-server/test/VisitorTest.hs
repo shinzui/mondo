@@ -281,10 +281,10 @@ question = either (error . Text.unpack) id . parseQuestionId
 definition :: Text -> Definition
 definition consent =
   Definition
-    [ Question q1 "Did you visit before?" YesNo True Nothing,
-      Question q2 "Did you enjoy it?" YesNo False (Just (Conditional (Equals q1 (Bool True)))),
-      Question q3 "Your email" (FormattedText Email) True Nothing,
-      Question q4 "Anything else?" (FreeText 200) False Nothing
+    [ Question q1 "Did you visit before?" YesNo True Nothing Nothing,
+      Question q2 "Did you enjoy it?" YesNo False (Just (Conditional (Equals q1 (Bool True)))) Nothing,
+      Question q3 "Your email" (FormattedText Email) True Nothing Nothing,
+      Question q4 "Anything else?" (FreeText 200) False Nothing Nothing
     ]
     consent
 
