@@ -141,14 +141,15 @@ data AuthorityResponse = AuthorityResponse
 
 -- | Every field is optional. An absent field takes its default: access off,
 -- no origins, plain posts and proof of work off, the configured daily cap and
--- no success page.
+-- no success page and English wording.
 data PublicAccessRequest = PublicAccessRequest
   { enabled :: !(Maybe Bool),
     allowedOrigins :: !(Maybe [Text]),
     plainPost :: !(Maybe Bool),
     proofOfWork :: !(Maybe Bool),
     dailyCap :: !(Maybe Integer),
-    successUrl :: !(Maybe Text)
+    successUrl :: !(Maybe Text),
+    locale :: !(Maybe Text)
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)
@@ -159,7 +160,8 @@ data PublicAccessResponse = PublicAccessResponse
     plainPost :: !Bool,
     proofOfWork :: !Bool,
     dailyCap :: !Natural,
-    successUrl :: !(Maybe Text)
+    successUrl :: !(Maybe Text),
+    locale :: !Text
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON, ToSchema)

@@ -21,6 +21,7 @@ import Mondo.Instrument.AuthoringApi
 import Mondo.Instrument.Definition qualified as Domain
 import Mondo.Instrument.Identity (InstrumentId, identityPolicyText, instrumentIdText, parseIdentityPolicy, parseInstrumentId)
 import Mondo.Instrument.Identity qualified as Domain
+import Mondo.Instrument.Locale (localeTag)
 import Mondo.Instrument.Persistence qualified as Store
 import Mondo.Instrument.PublicAccess qualified as PublicAccess
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
@@ -271,7 +272,7 @@ jsonText = Text.decodeUtf8 . Lazy.toStrict . encode
 
 accessInput :: PublicAccessRequest -> PublicAccess.PublicAccessInput
 accessInput request =
-  PublicAccess.PublicAccessInput request.enabled request.allowedOrigins request.plainPost request.proofOfWork request.dailyCap request.successUrl
+  PublicAccess.PublicAccessInput request.enabled request.allowedOrigins request.plainPost request.proofOfWork request.dailyCap request.successUrl request.locale
 
 accessResponse :: PublicAccess.PublicAccess -> PublicAccessResponse
 accessResponse access =
@@ -282,6 +283,7 @@ accessResponse access =
     access.proofOfWork
     access.dailyCap
     access.successUrl
+    (localeTag access.locale)
 
 resourceText :: AcceptedResource -> Text
 resourceText = \case

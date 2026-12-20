@@ -37,6 +37,7 @@ import Data.Time (UTCTime)
 import GHC.Generics (Generic)
 import Mondo.Api.Problem (Problem, ProblemJSON, ProblemResponsesWith, Result)
 import Mondo.Instrument.AuthoringApi (JsonObject)
+import Mondo.Instrument.Locale (Locale (..))
 import Network.HTTP.Media ((//), (/:))
 import Numeric.Natural (Natural)
 import Servant.API
@@ -79,6 +80,7 @@ data PublicFormDocument = PublicFormDocument
     revision :: !Natural,
     consentText :: !Text,
     attribution :: !Text,
+    locale :: !Text,
     retentionDays :: !Natural,
     -- | Each question exactly as a revision's definition encodes it.
     questions :: ![JsonObject],
@@ -111,9 +113,11 @@ data PublicWork = PublicWork
   deriving anyclass (FromJSON, ToJSON, ToSchema)
 
 -- | The fixed statement every public form carries.
-attributionStatement :: Text
-attributionStatement =
+attributionStatement :: Locale -> Text
+attributionStatement English =
   "Your answers are attributed to this submission and read by the owner of this form. They are not linked to an account."
+attributionStatement Japanese =
+  "回答はこの送信の記録に紐づけられ、フォームの所有者が閲覧します。アカウントには紐づけられません。"
 
 data PublicSubmission = PublicSubmission
   { revision :: !Natural,

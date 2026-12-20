@@ -180,6 +180,7 @@ Its other settings, with their defaults:
 | `MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS` | 2 | A submission sent sooner after its form read is discarded. |
 | `MONDO_PUBLIC_FORM_TOKEN_MAXIMUM_SECONDS` | 7200 | A token older than this is refused as `form_expired`. It must be shorter than the receipt window, `MONDO_RECEIPT_HOURS`, so that no token outlives its receipt. |
 | `MONDO_PUBLIC_PROOF_OF_WORK_BITS` | 16 | From 8 to 24; the work a form asks for when the owner turns proof of work on. |
+| `MONDO_PUBLIC_LOCALE` | `en` | Language of the public process’s uniform HTML refusals. Supported tags are `en` and `ja`. |
 | `MONDO_PUBLIC_BASE_URL` | required | The absolute URL visitors reach the process at, such as `https://forms.example.com`. A post of the served form names its origin in `Origin`. |
 
 Behind a reverse proxy, set `MONDO_PUBLIC_TRUSTED_PROXIES` and
@@ -232,6 +233,15 @@ days. Accepted counts follow the instrument's disclosure threshold. The
 worker removes counts older than `MONDO_PUBLIC_INTAKE_COUNT_DAYS` (90 whole
 UTC days). Set it on the worker.
 
+Set `locale` in `PUT /instruments/{instrumentId}/public-access` to choose
+the fixed wording of a served form. Supported tags are `en` (the default) and
+`ja`. The owner supplies the prompts, option labels, section headings and
+consent text in the chosen language. The Japanese wording is a draft and
+awaits fluent review before first use.
+
+In a draft request, add `"section": {"title": "About your team"}` to the
+question that starts a section. Use `"section": {}` for an untitled section.
+
 #### Putting a form on a page
 
 The simplest way is to frame the form Mondo serves. Allow the page's origin
@@ -250,11 +260,8 @@ When proof of work is required, the form explains why JavaScript is needed
 and keeps Send disabled. If the revision has multiple sections, the form
 shows one at a time and skips sections with no asked questions. Next checks
 for required answers on that page. The visitor submits once from the last
-page. Without scripts, all sections appear in order. In a draft request, add
-`"section": {"title": "About your team"}` to the question that starts a
-section. Use `"section": {}` for an untitled section. The browser sends the
-endpoint's origin, which
-`MONDO_PUBLIC_BASE_URL` names. Its content security policy lets only the
+page. Without scripts, all sections appear in order. The browser sends the
+endpoint's origin, which `MONDO_PUBLIC_BASE_URL` names. Its content security policy lets only the
 allowed origins frame it; anywhere else the frame stays empty and the
 browser's console names `frame-ancestors`. Wrong answers come back in the
 frame with a message beside each question and the answers kept. An accepted

@@ -46,6 +46,7 @@ library
     Mondo.Instrument.Definition
     Mondo.Instrument.Event
     Mondo.Instrument.Identity
+    Mondo.Instrument.Locale
     Mondo.Instrument.Persistence
     Mondo.Instrument.Projection
     Mondo.Instrument.PublicAccess

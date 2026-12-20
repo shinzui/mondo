@@ -17,6 +17,7 @@ jsonpath "$.plainPost" == false
 jsonpath "$.proofOfWork" == false
 jsonpath "$.dailyCap" == 1000
 jsonpath "$.successUrl" == null
+jsonpath "$.locale" == "en"
 
 PUT {{base_url}}/instruments/{{instrument}}/public-access
 Authorization: Bearer {{agent_token}}
@@ -224,6 +225,49 @@ HTTP 200
 [Asserts]
 jsonpath "$.enabled" == true
 jsonpath "$.dailyCap" == 25
+
+PUT {{base_url}}/instruments/{{instrument}}/public-access
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: hurl-public-access-japanese
+Content-Type: application/json
+{"enabled":true,"locale":"ja"}
+HTTP 200
+[Asserts]
+jsonpath "$.locale" == "ja"
+
+GET {{base_url}}/instruments/{{instrument}}/public-access
+Authorization: Bearer {{owner_token}}
+HTTP 200
+[Asserts]
+jsonpath "$.locale" == "ja"
+
+PUT {{base_url}}/instruments/{{instrument}}/public-access
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: hurl-public-access-japanese
+Content-Type: application/json
+{"enabled":true,"locale":"ja"}
+HTTP 200
+[Asserts]
+jsonpath "$.locale" == "ja"
+
+PUT {{base_url}}/instruments/{{instrument}}/public-access
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: hurl-public-access-japanese
+Content-Type: application/json
+{"enabled":true,"locale":"en"}
+HTTP 409
+[Asserts]
+jsonpath "$.code" == "request_key_conflict"
+
+PUT {{base_url}}/instruments/{{instrument}}/public-access
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: hurl-public-access-untranslated
+Content-Type: application/json
+{"enabled":true,"locale":"fr"}
+HTTP 422
+[Asserts]
+jsonpath "$.code" == "public_access_invalid"
+jsonpath "$.errors[0].code" == "locale_unsupported"
 
 POST {{base_url}}/instruments/{{instrument}}/close
 Authorization: Bearer {{owner_token}}

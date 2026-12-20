@@ -77,7 +77,7 @@ async function setAccess(id: string, key: string, access: object): Promise<void>
 
 async function responses(id: string) {
   const page = await ownerCall("GET", `/instruments/${id}/responses?revision=1`);
-  return page.responses.edges.map((edge: { node: { path: { questionId: string; asked: boolean }[]; answers: Record<string, unknown> } }) => edge.node);
+  return page.responses.edges.map((edge: { node: { responseId: string; path: { questionId: string; asked: boolean }[]; answers: Record<string, unknown> } }) => edge.node);
 }
 
 async function received(id: string): Promise<number> {
@@ -431,6 +431,77 @@ try {
   await until(() => pagedTab, `(${bodyText}).includes("Your answers were received.")`, "the paged form's confirmation");
   check((await received(paged.id)) === 1, "Paging did not produce exactly one response.");
   results.paging = "skipped an empty page in both directions; required control received focus; Enter advanced; 422 reopened the problem page; one response";
+
+  const localized = await fixture("japanese", { locale: "ja" }, [
+    { prompt: "以前に利用したことがありますか？", domain: { kind: "yesNo" }, required: true },
+    { prompt: "メールアドレス", domain: { kind: "formattedText", format: "email" }, required: true },
+  ]);
+  const localizedTab = await openTab();
+  await navigate(localizedTab, `${publicUrl}/f/${localized.id}/form`);
+  check(await evaluate(localizedTab, `document.documentElement.lang === "ja" &&
+      document.querySelector('button[type="submit"]').textContent === "送信"`), "The served form did not use Japanese wording.");
+  await sleep(1100);
+  await click(localizedTab, 'button[type="submit"]');
+  await until(() => localizedTab, `(${bodyText}).includes("この質問には回答が必要です。")`, "the Japanese required-answer problem");
+  await evaluate(localizedTab, choose(localized.visited, "yes"));
+  await evaluate(localizedTab, `${control(localized.email)}.value = "japanese@example.com"`);
+  await sleep(1100);
+  await click(localizedTab, 'button[type="submit"]');
+  await until(() => localizedTab, `(${bodyText}).includes("回答を受け付けました。")`, "the Japanese confirmation");
+  check((await received(localized.id)) === 1, "The corrected Japanese form was not counted once.");
+  results.japanese = "Japanese document, Send, required-answer error, and confirmation; one response";
+
+  const combined = await fixture("japanese-paging", { locale: "ja" }, [
+    { id: firstId, prompt: "詳しい質問に回答しますか？", domain: { kind: "yesNo" }, required: true, section: { title: "はじめに" } },
+    { id: secondId, prompt: "詳しくお聞かせください。", domain: { kind: "text", maxLength: 200 }, required: true, rule: whenYes(firstId), section: { title: "詳細" } },
+    { id: thirdId, prompt: "回答を送信しますか？", domain: { kind: "yesNo" }, required: true, section: { title: "確認" } },
+  ]);
+  const combinedUrl = `${publicUrl}/f/${combined.id}/form`;
+  const combinedTab = await openTab();
+  await navigate(combinedTab, combinedUrl);
+  const keyField = `document.querySelector('input[name="mondo_token"]').value`;
+  const scriptedToken = await evaluate(combinedTab, keyField);
+  await evaluate(combinedTab, choose(firstId, "no"));
+  check(await evaluate(combinedTab, `${questionHidden(secondId)} && document.querySelector(".next").textContent === "次へ"`),
+    "The Japanese form did not skip the middle question or localize Next.");
+  await click(combinedTab, ".next");
+  check(await evaluate(combinedTab, `document.documentElement.lang === "ja" &&
+      document.querySelector(".progress").textContent === "2ページ中2ページ目" &&
+      document.querySelector(".back").textContent === "戻る" &&
+      !document.querySelector('button[type="submit"]').hidden &&
+      document.querySelector('button[type="submit"]').textContent === "送信"`), "The Japanese form did not show its last reachable page.");
+  await evaluate(combinedTab, choose(thirdId, "yes"));
+  await sleep(1100);
+  await click(combinedTab, 'button[type="submit"]');
+  await until(() => combinedTab, `(${bodyText}).includes("回答を受け付けました。")`, "the paged Japanese confirmation");
+  check((await received(combined.id)) === 1, "The scripted Japanese form was not counted once.");
+
+  const noScriptTab = await openTab();
+  await devtools.send("Emulation.setScriptExecutionDisabled", { value: true }, noScriptTab);
+  await navigate(noScriptTab, combinedUrl);
+  check((await evaluate(noScriptTab, keyField)) !== scriptedToken, "The script-free form reused the prior token.");
+  check(await evaluate(noScriptTab, `document.documentElement.lang === "ja" && typeof globalThis.mondoForm === "undefined" &&
+      [...document.querySelectorAll(".page, .question")].length === 6 &&
+      [...document.querySelectorAll(".page, .question")].every((element) => element.getClientRects().length > 0) &&
+      [...document.querySelectorAll(".progress, .back, .next")].every((element) => element.hidden)`),
+    "The script-free Japanese form did not show all sections and hide navigation.");
+  await evaluate(noScriptTab, choose(firstId, "no"));
+  await evaluate(noScriptTab, choose(thirdId, "yes"));
+  await evaluate(noScriptTab, `${control(secondId)}.value = "Dropped script-free answer";`);
+  check(await evaluate(noScriptTab, `new FormData(document.querySelector("form")).get(${JSON.stringify(secondId)}) === "Dropped script-free answer"`),
+    "The script-free browser did not include its skipped answer in the post.");
+  await sleep(1100);
+  await click(noScriptTab, 'button[type="submit"]');
+  await until(() => noScriptTab, `(${bodyText}).includes("回答を受け付けました。")`, "the script-free Japanese confirmation");
+  const combinedResponses = await responses(combined.id);
+  check((await received(combined.id)) === 2 && combinedResponses.length === 2 &&
+    new Set(combinedResponses.map((response: { responseId: string }) => response.responseId)).size === 2,
+    "Expected one stored response for each Japanese paging run.");
+  for (const response of combinedResponses) {
+    check(response.path.some((step: { questionId: string; asked: boolean }) => step.questionId === secondId && !step.asked) &&
+      !(secondId in response.answers), "The skipped middle-section answer was stored.");
+  }
+  results.japanesePaging = "Japanese page two of two; all sections visible and navigation hidden with scripts off; one response per run and the skipped answer dropped";
 
   // No host set a cookie.
   const { cookies } = await devtools.send("Storage.getCookies");

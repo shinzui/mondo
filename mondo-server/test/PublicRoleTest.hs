@@ -153,7 +153,7 @@ publicInstrument config = do
   unless (status == Created) (fail "Creation failed.")
   let instrument = created.instrumentId
       run request = runAuthoring config caller instrument request (\_ _ -> pure (Right ())) >>= either (fail . show) pure
-  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing Nothing Nothing))
+  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing Nothing Nothing Nothing))
   _ <- run (SaveDraft (Definition [Question q1 "Tell us anything" (FreeText 200) True Nothing Nothing] "The owner reads this."))
   _ <- run (PublishDraft 1 0)
   _ <- run (ConfigureInstrument False 1 (Just 30))

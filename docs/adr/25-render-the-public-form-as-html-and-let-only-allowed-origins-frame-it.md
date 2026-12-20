@@ -1,13 +1,13 @@
 ---
 type: Architecture Decision Record
 title: Render the public form as HTML and let only allowed origins frame it
-description: The public process serves each public instrument as an HTML page from fixed English text, with a content security policy that lets only the owner's allowed origins frame it, and accepts form-encoded posts of that page or, with plain posts on, of the owner's own static form.
+description: The public process serves each public instrument as an HTML page with fixed wording localized per instrument, with a content security policy that lets only the owner's allowed origins frame it, and accepts form-encoded posts of that page or, with plain posts on, of the owner's own static form.
 docId: ADR-25
 status: Accepted
 date: 2026-12-17
 generated:
   by: codex-cli/gpt-6.2-sol
-  at: 2026-12-20T03:33:48Z
+  at: 2026-12-20T03:45:40Z
 originatingPlan: docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md
 ---
 
@@ -26,12 +26,12 @@ value the visitor did not write, and only pages the owner allowed
 ## Decision
 
 `GET /f/{instrumentId}/form` is an HTML page rendered on the server with
-`blaze-html` from fixed English text: the consent text, the attribution and
-retention sentences, one control per question, a hidden token and revision,
+`blaze-html`, with fixed wording in the instrument's locale, the owner's
+consent text, one control per question, a hidden token and revision,
 a decoy field and two inline scripts. One updates the visible questions as
 answers change. The other runs the solver when proof of work is enabled.
 Every value is escaped, and the instrument's title is never shown. There is
-no template language, locale or styling hook. The page loads nothing.
+no template language or styling hook. The page loads nothing.
 
 Each page carries `Content-Security-Policy: default-src 'none'; base-uri 'none'`,
 with the inline style and each inline script allowed by its exact hash. `form-action` allows
@@ -58,7 +58,8 @@ are shared with the JSON route.
 Answers come back as pages:
 
 - An acceptance, or a discarded submission, gets `303` to the owner's success
-  page or the confirmation. No field or query can choose the target.
+  page when set. Otherwise it gets the confirmation with `200`. The request
+  fields and query cannot choose the target.
 - Invalid answers to the served form get `422` and the form again, with a
   message beside each failing question and the entered values.
 - A token past its age, forged, or for a changed revision gets `409` and the
@@ -83,9 +84,9 @@ script pages through in one form post. Without scripts the sections appear
 together on one page
 ([ADR-30](30-group-a-revision-s-questions-into-sections-and-page-through-them-in-the-browser.md)).
 
-The page cannot be restyled. The owner's control is the frame's size and the
-surrounding page. Translations would need a locale per instrument, which no
-plan has.
+The page cannot be restyled. The owner chooses the fixed wording's language
+through public access. Uniform refusal pages use the process's language
+([ADR-31](31-select-form-wording-by-instrument-and-fixed-pages-by-process.md)).
 
 Every browser in use sends `Origin` on a form post. A post without one is
 refused as not from a page Mondo or the owner serves, so a script that wants

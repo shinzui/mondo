@@ -7,7 +7,7 @@ module Main (main) where
 
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (throwIO)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, replicateM, unless, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Crypto.Random (getRandomBytes)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
@@ -35,6 +35,7 @@ import Mondo.Instrument.Command (CreateDecision (..), applyCreateInstrument, pre
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Event (CreateInstrumentData (..))
 import Mondo.Instrument.Identity (IdentityPolicy (..), InstrumentId, instrumentIdText)
+import Mondo.Instrument.Locale (Locale (..), localeTag)
 import Mondo.Instrument.PublicAccess (Origin, parseOrigin)
 import Mondo.Instrument.Schedule (InstrumentDeadline (..))
 import Mondo.Instrument.Title (parseInstrumentTitle)
@@ -43,7 +44,7 @@ import Mondo.Public.App (mkPublicAppWith)
 import Mondo.Public.App qualified as Public
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, validWork)
 import Mondo.Public.ClientKey (ClientKey (..), clientKey, noTrustedProxies, parseTrustedProxies)
-import Mondo.Public.Config (PublicSettings (..))
+import Mondo.Public.Config (PublicSettings (..), loadPublicSettings)
 import Mondo.Public.Counters (Counters, bufferedInstruments, countRequests, flushCounters, newCounters, newOutcomeKey, reportFound)
 import Mondo.Public.FormBody (renderFormPairs)
 import Mondo.Public.FormToken (TokenKeys (..), TokenPayload (..), encodeToken, epochMilliseconds)
@@ -61,7 +62,7 @@ import Network.Wai (Application, RequestBodyLength (..), defaultRequest, remoteH
 import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, srequest)
 import ResponseHttpFixture (fixtureSubject, sendJson, withFixtureApp)
 import Servant.Health.Check (boolCheck)
-import System.Environment (setEnv)
+import System.Environment (setEnv, unsetEnv)
 import System.Exit (ExitCode (..))
 import System.Process (readProcessWithExitCode)
 import Text.Read (readMaybe)
@@ -87,12 +88,18 @@ main =
     settings <-
       loadSettings "Exercise the public endpoint" settingsConfig (settingsValidators id) environmentKeys
         >>= maybe (fail "The public test requires database settings.") pure
+    setEnv "MONDO_PUBLIC_BASE_URL" (Char8.unpack self)
+    setEnv "MONDO_PUBLIC_FORM_TOKEN_KEY" "public-locale-test-form-token-key-32"
+    setEnv "MONDO_PUBLIC_LOCALE" "ja"
+    japaneseSettings <- loadPublicSettings >>= maybe (fail "The public locale settings were not loaded.") pure
+    unsetEnv "MONDO_PUBLIC_LOCALE"
+    unless (japaneseSettings.locale == Japanese) (fail "MONDO_PUBLIC_LOCALE did not select Japanese.")
     plan <- resolveMondoPlan
     withAppConfig plan settings $ \config -> withFixtureApp config $ \owner -> do
       let healthy = boolCheck "all" (pure True)
           -- No minimum fill time, so the functional checks need not wait;
           -- the automation checks build their own applications.
-          public = PublicSettings {app = settings, port = 0, host = Nothing, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin}
+          public = PublicSettings {app = settings, port = 0, host = Nothing, requestBytes = 65536, fields = 200, trustedProxies = noTrustedProxies, rate = defaultRates, automation = automationWith 0 [] tokenKey, baseOrigin = selfOrigin, locale = English}
       -- The functional checks send many requests from one peer; the rate
       -- checks below use their own limiter and clock.
       unlimited <- newLimiter (RateSettings 100000 100000 100000 100000) monotonicSeconds
@@ -123,7 +130,9 @@ main =
       verifyPlainPosts url config owner caller app
       verifyAccessOff owner app instrument path
       verifyLimiterUnits
-      verifyDisconnected url app limited path
+      localized <- Public.mkPublicAppWith unlimited counters config public {locale = japaneseSettings.locale} healthy healthy
+      (jaPath, enPath) <- verifyLocalizedPages config owner caller public app localized
+      verifyDisconnected url app limited path [(English, app, jaPath), (Japanese, localized, enPath)]
 
 -- The form read --------------------------------------------------------------
 
@@ -288,8 +297,8 @@ verifyAccessOff owner app instrument path = do
 
 -- | With the database refusing connections, a lookup is unavailable, while
 -- the bounds still answer: they perform no lookup.
-verifyDisconnected :: Text -> Application -> Application -> ByteString -> IO ()
-verifyDisconnected url app limited path = do
+verifyDisconnected :: Text -> Application -> Application -> ByteString -> [(Locale, Application, ByteString)] -> IO ()
+verifyDisconnected url app limited path localized = do
   database <- case [Text.drop 7 part | part <- Text.words url, "dbname=" `Text.isPrefixOf` part] of
     name : _ -> pure name
     [] -> fail "The test database URL names no database."
@@ -300,6 +309,10 @@ verifyDisconnected url app limited path = do
   admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS false")
   admin ("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" <> Text.unpack database <> "' AND pid <> pg_backend_pid()")
   lookup' <- send app methodGet path [] Nothing
+  html <- forM localized $ \(locale, targetApp, target) -> do
+    found <- send targetApp methodGet target [] Nothing
+    missing <- send targetApp methodGet (wellFormedUnknown <> "/form") [] Nothing
+    pure (locale, found, missing)
   large <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0004") : json) (Just (oversized 65537))
   many <- send app methodPost wellFormedUnknown (("Idempotency-Key", "public-bounds-0005") : json) (Just (encode (submissionBody 1 (replicate 201 (q1, boolean True)))))
   -- The limiter needs no database: a drained client is refused during the outage.
@@ -307,6 +320,15 @@ verifyDisconnected url app limited path = do
   admin ("ALTER DATABASE \"" <> Text.unpack database <> "\" ALLOW_CONNECTIONS true")
   forM_ (take 6 drained) (expectProblem 503 "dependency_unavailable")
   forM_ (drop 6 drained) (expectProblem 429 "rate_limited")
+  forM_ html $ \(locale, found, missing) -> do
+    let sentence = case locale of
+          English -> "Your answers could not be sent right now. Try again later."
+          Japanese -> "現在、回答を送信できません。時間をおいて、もう一度お試しください。"
+    forM_ [found, missing] $ \response -> do
+      expectStatus 503 response
+      expectPageHeaders False response
+      expectLocalized locale sentence response
+    expectSamePage found missing
   expectProblem 503 "dependency_unavailable" lookup'
   expectProblem 413 "request_too_large" large
   expectProblem 400 "invalid_request" many
@@ -705,6 +727,122 @@ verifyFormPage config owner caller app limited = do
       (before, after)
         | Bytes.null after -> [before]
         | otherwise -> before : splitOn needle (Bytes.drop (Bytes.length needle) after)
+
+-- Check opposite form and process locales so each page reveals its source.
+verifyLocalizedPages :: AppConfig -> Application -> Caller -> PublicSettings -> Application -> Application -> IO (ByteString, ByteString)
+verifyLocalizedPages config owner caller settings english japanese = do
+  ja <- openInstrument config owner caller "日本語フォーム"
+  en <- openInstrument config owner caller "Default English wording"
+  setAccess owner ja "public-access-localized-ja" (object ["enabled" .= True, "locale" .= ("ja" :: Text), "dailyCap" .= (1 :: Int)])
+  setAccess owner en "public-access-localized-en" (object ["enabled" .= True, "dailyCap" .= (1 :: Int)])
+  offEn <- openInstrument config owner caller "Private English wording"
+  offJa <- openInstrument config owner caller "Private Japanese wording"
+  closed <- openInstrument config owner caller "Closed Japanese wording"
+  draft <- createInstrument config caller "Unpublished wording"
+  setAccess owner offEn "public-access-localized-off-en" (object ["enabled" .= False])
+  setAccess owner offJa "public-access-localized-off-ja" (object ["enabled" .= False, "locale" .= ("ja" :: Text)])
+  setAccess owner closed "public-access-localized-closed" (object ["enabled" .= True, "locale" .= ("ja" :: Text)])
+  ended <- author config caller closed EndInstrument
+  unless (ended == AcceptedInstrument) (fail "Closing the Japanese fixture failed.")
+
+  let jaPath = pagePathOf ja
+      enPath = pagePathOf en
+      unknown = wellFormedUnknown <> "/form"
+      missing = unknown : "/f/not-an-identifier/form" : map pagePathOf [offEn, offJa, closed, draft]
+      processCases =
+        [ (English, english, jaPath, "This form is not available.", "Too many submissions were sent.", "The form could not be read.", "The form sent more than it may.", "This form cannot be sent from this page."),
+          (Japanese, japanese, enPath, "このフォームは利用できません。", "送信回数が上限に達しました。", "フォームを読み取れませんでした。", "送信内容が上限を超えています。", "このページからこのフォームを送信することはできません。")
+        ]
+      required = [(questionIdText q1, "yes"), (questionIdText q2, "locale@example.com")]
+      answers token = [("mondo_token", token), ("mondo_revision", "1")]
+      languageWords =
+        [ (Japanese, english, jaPath, "送信", "（必須）", "回答は送信後30日間保存され、その後削除されます。", "回答を受け付けました。"),
+          (English, japanese, enPath, "Send", "(required)", "kept for 30 days", "Your answers were received.")
+        ]
+
+  forM_ languageWords $ \(locale, app, path, label, requiredMarker, retention, confirmation) -> do
+    page <- send app methodGet path [] Nothing
+    expectStatus 200 page
+    forM_ [label, requiredMarker, retention, "The team reads these answers."] $ \sentence ->
+      expectLocalized locale sentence page
+    when (locale == Japanese) $ do
+      expectLocalized locale "フォームの所有者が閲覧します。" page
+      document <- send app methodGet (Bytes.take (Bytes.length path - Bytes.length "/form") path) [] Nothing
+      expectStatus 200 document
+      case decode document.simpleBody of
+        Just (Object fields)
+          | KeyMap.lookup "locale" fields == Just (String "ja"),
+            Just (String attribution) <- KeyMap.lookup "attribution" fields,
+            "フォームの所有者が閲覧します。" `Text.isInfixOf` attribution ->
+              pure ()
+        _ -> fail "The JSON form did not use Japanese attribution."
+    token <- tokenIn page
+    when (locale == Japanese) $ do
+      invalid <- formPost app path [("Origin", self)] (answers token)
+      expectStatus 422 invalid
+      expectLocalized locale "この質問には回答が必要です。" invalid
+    accepted <- formPost app path [("Origin", self)] (answers token <> required)
+    expectStatus 200 accepted
+    expectLocalized locale confirmation accepted
+
+  forM_ processCases $ \(locale, app, path, unavailable, tooMany, badRequest, tooLarge, notAllowed) -> do
+    reference <- send app methodGet unknown [] Nothing
+    forM_ missing $ \target -> do
+      readPage <- send app methodGet target [] Nothing
+      postPage <- formPost app target [("Origin", self)] [("mondo_revision", "1")]
+      forM_ [readPage, postPage] $ \response -> do
+        expectStatus 404 response
+        expectPageHeaders False response
+        expectLocalized locale unavailable response
+        expectSamePage reference response
+    limiter <- newLimiter defaultRates (pure 5000)
+    counters <- newCounters config.meter
+    let healthy = boolCheck "all" (pure True)
+    limited <- Public.mkPublicAppWith limiter counters config settings {locale} healthy healthy
+    let encoded = (hContentType, "application/x-www-form-urlencoded")
+        post from target = sendFrom (peer from) limited methodPost target [encoded, ("Origin", self)] (Just "mondo_revision=1")
+    present <- last <$> replicateM 7 (post 51 path)
+    absent <- last <$> replicateM 7 (post 52 unknown)
+    expectSamePage present absent
+    forM_ [present, absent] $ \response -> do
+      expectStatus 429 response
+      expectPageHeaders False response
+      expectLocalized locale tooMany response
+      unless (header "Retry-After" response == Just "10") (fail "Localized rate limit lacks Retry-After.")
+    overflowToken <- pageToken app path
+    cap <- formPost app path [("Origin", self)] (answers overflowToken <> required)
+    malformed <- send app methodPost path [encoded, ("Origin", self)] (Just "field=%FF")
+    oversizedPost <- send app methodPost path [encoded, ("Origin", self)] (Just (oversized 65537))
+    refused <- formPost app path [("Origin", other)] (answers overflowToken <> required)
+    forM_ [(429, tooMany, cap), (400, badRequest, malformed), (413, tooLarge, oversizedPost), (403, notAllowed, refused)] $ \(status, sentence, response) -> do
+      expectStatus status response
+      expectPageHeaders False response
+      expectLocalized locale sentence response
+
+  forM_
+    [ (ja, Japanese, english, "このフォームを送信するにはJavaScriptが必要です。"),
+      (en, English, japanese, "This form needs JavaScript to be sent.")
+    ]
+    $ \(instrument, locale, app, explanation) -> do
+      setAccess owner instrument ("public-access-work-" <> Text.encodeUtf8 (localeTag locale)) $
+        object ["enabled" .= True, "locale" .= localeTag locale, "proofOfWork" .= True]
+      page <- send app methodGet (pagePathOf instrument) [] Nothing
+      expectStatus 200 page
+      expectLocalized locale explanation page
+      unless (bodyHas "<noscript>" page && bodyHas "<button type=\"submit\" disabled=\"disabled\">" page) $
+        fail "A localized proof-of-work form did not disable script-free submission."
+  pure (jaPath, enPath)
+
+expectLocalized :: Locale -> Text -> SResponse -> IO ()
+expectLocalized locale sentence response =
+  unless
+    (bodyHas (Text.encodeUtf8 ("<html lang=\"" <> localeTag locale <> "\">")) response && bodyHas (Text.encodeUtf8 sentence) response)
+    (fail ("Expected " <> Text.unpack (localeTag locale) <> " wording: " <> Text.unpack sentence <> " in " <> show response.simpleBody))
+
+expectSamePage :: SResponse -> SResponse -> IO ()
+expectSamePage left right =
+  unless (left.simpleStatus == right.simpleStatus && left.simpleHeaders == right.simpleHeaders && left.simpleBody == right.simpleBody) $
+    fail "Fixed pages differed by instrument."
 
 -- Posting the served form -------------------------------------------------------
 

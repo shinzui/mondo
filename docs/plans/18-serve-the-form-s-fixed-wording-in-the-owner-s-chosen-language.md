@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-20T00:22:59Z
       mode: "update"
       note: "Keep locale in the initial codec, check distinct translated errors and HTML refusals, and cover integration when translation lands last."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-20T03:42:04Z
+      mode: "implement"
+      note: "Implement English and Japanese form wording, uniform refusals and the combined browser acceptance"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -66,23 +71,34 @@ settings name no language is served in English, exactly as before.
 
 ## Progress
 
-- [ ] Milestone 1: the wording is one value per language, and the process has a language
-      of its own. With `MONDO_PUBLIC_LOCALE=ja`, the page for an unknown form is Japanese
-      and declares `lang="ja"`. The default preserves the English wording. Every known
-      problem code selects its own translated sentence.
-- [ ] Milestone 2: an owner chooses a language per instrument. The served form and every
-      form-specific page use it, the JSON form document names it, a
-      language Mondo does not have is refused, and the pages for an unknown, a private and
-      a closed instrument stay identical whatever any instrument chose.
-- [ ] Milestone 3: the Japanese sentences have passed the checks a writer can make
-      without a fluent reader, a real browser answers a Japanese form, and the README,
-      the specification and a decision record state what was built, including that the
-      Japanese awaits a fluent reader's review before first use. `just check` passes.
+- [x] Milestone 1 (2026-12-20). The form and public endpoint suites verified
+      English and Japanese wording, including `MONDO_PUBLIC_LOCALE=ja` on
+      fixed pages and language declarations on rendered forms. A deliberately
+      incorrect fallback failed with `FAIL: problem answer_required` and was
+      restored.
+- [x] Milestone 2 (2026-12-20). The public test suite verified byte-identical
+      missing and rate-limit pages within each process locale, with a
+      Japanese and an English form. Direct codec tests verified omission and
+      rejection of unknown stored tags. The Keiro verdict was `replay-neutral`.
+      HTTP run `run.R6YQGV` passed all 33 public-access and 42 form requests,
+      including the locale retry, a language change without republication,
+      and the Japanese form, error and confirmation.
+- [x] Milestone 3 (2026-12-20). `just check` passed with Chrome enabled.
+      `.artifacts/http-conformance/run.R6YQGV/browser-check.json` records the
+      Japanese 422, correction and confirmation, then the Japanese
+      three-section form with scripts enabled and disabled. The combined
+      scenario stored one response per run, dropped the skipped answer, and
+      set no cookies. The README and roadmap record the fluent review gate.
 
 
 ## Surprises & Discoveries
 
-(None yet.)
+The daily cap has a separate HTML response path in the handler. The cap,
+rate limiter, malformed and oversized bodies, refused origin, missing forms,
+and an unavailable store all select the process locale. Returned forms,
+static answer problems, token-required, stale, conflict and confirmation
+pages select the locale of the found form. A stale static post after an
+append race uses the fresh form's locale.
 
 
 ## Decision Log
@@ -149,7 +165,24 @@ combined browser check if translation lands last.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+English remains the default instrument locale and Japanese uses one complete
+wording record. The process locale controls the HTML refusals that must be
+identical for any instrument. Both generated API documents expose the
+instrument locale where applicable. [ADR-31](../adr/31-select-form-wording-by-instrument-and-fixed-pages-by-process.md)
+records the boundary.
+
+The rendered wording checks covered the form controls, every known problem
+and its fallback, both notices, each fixed page and confirmation, and the
+one-day and thirty-day retention sentences. Startup accepted `en` and `ja`
+and rejected `fr` with the supported tags. The fluent reviewer should look
+closely at the attribution sentence and the distinction between the two
+messages for an unreadable value and an invalid format. Those sentences
+carry privacy and validation details that should remain clear in Japanese.
+
+The browser test with scripts off included a skipped answer in the posted
+form. The owner could see the skipped path but had no stored answer for
+that question. The browser tests and exact hash comparison verified the
+same script and policy reviewed in REV-2. No friction entries were logged.
 
 
 ## Context and Orientation

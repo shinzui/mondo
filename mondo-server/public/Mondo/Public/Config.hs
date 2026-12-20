@@ -8,6 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Mondo.App.Settings
+import Mondo.Instrument.Locale (Locale (..), localeTag, parseLocale, supportedLocales)
 import Mondo.Instrument.PublicAccess (parseOrigin)
 import Mondo.Instrument.PublicAccess qualified as PublicAccess
 import Mondo.Public.Automation (AutomationSettings (..))
@@ -32,7 +33,8 @@ data PublicSettings = PublicSettings
     automation :: !AutomationSettings,
     -- | The origin visitors' browsers see this process at. A post of the
     -- served form names it in @Origin@.
-    baseOrigin :: !PublicAccess.Origin
+    baseOrigin :: !PublicAccess.Origin,
+    locale :: !Locale
   }
 
 loadPublicSettings :: IO (Maybe PublicSettings)
@@ -105,7 +107,8 @@ loadPublicSettings = loadSettings "Run the Mondo public form endpoint" publicSet
              ("MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS", "public.form-token-minimum-seconds"),
              ("MONDO_PUBLIC_FORM_TOKEN_MAXIMUM_SECONDS", "public.form-token-maximum-seconds"),
              ("MONDO_PUBLIC_PROOF_OF_WORK_BITS", "public.proof-of-work-bits"),
-             ("MONDO_PUBLIC_BASE_URL", "public.base-url")
+             ("MONDO_PUBLIC_BASE_URL", "public.base-url"),
+             ("MONDO_PUBLIC_LOCALE", "public.locale")
            ]
 
 publicSettingsConfig :: Config PublicSettings
@@ -133,7 +136,12 @@ publicSettingsConfig =
             <*> setting "public.proof-of-work-bits" "Leading zero bits of proof of work a form asks for" 16
         )
     <*> required (publicSetting (keyOf "public.base-url") "The absolute URL visitors reach this process at, such as https://forms.example.com" (parsedDecoder "absolute URL" parseBaseUrl))
+    <*> withDefault
+      (publicSetting (keyOf "public.locale") "Language of the public endpoint's fixed pages" (parsedDecoder localeExpectation parseSettingLocale))
+      (constantDefault (RuleName "default-public.locale") "English" English)
   where
+    localeExpectation = "one of the form locales " <> Text.intercalate ", " (map localeTag supportedLocales)
+    parseSettingLocale = maybe (Left "Unsupported form locale.") Right . parseLocale
     automationSettings current previous minimumSeconds maximumSeconds workBits =
       AutomationSettings
         { keys = TokenKeys (Text.encodeUtf8 current) (map Text.encodeUtf8 previous),

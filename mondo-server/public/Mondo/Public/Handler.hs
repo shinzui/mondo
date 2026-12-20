@@ -12,7 +12,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (isDigit)
-import Data.List (find, nubBy)
+import Data.List (nubBy)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -30,6 +30,7 @@ import Mondo.Http.Problem (problemError)
 import Mondo.Instrument.AuthoringApi (JsonObject (..))
 import Mondo.Instrument.Definition (Definition (..), Question (..), QuestionId, definitionSections, questionIdText, validatedDefinition)
 import Mondo.Instrument.Identity (InstrumentId, instrumentIdText, parseInstrumentId)
+import Mondo.Instrument.Locale (Locale, localeTag)
 import Mondo.Instrument.PublicAccess (PublicAccess (..), originText, parseOrigin, successUrlOrigin)
 import Mondo.Public.Api
 import Mondo.Public.Automation (AutomationSettings (..), DropReason (..), Encoding (..), Presented (..), Verdict (..), checkSubmission, decoyFieldName, workAlgorithm)
@@ -43,7 +44,7 @@ import Mondo.Public.Headers (CorsGrant (..), GrantKey, PagePolicy (..), grantOri
 import Mondo.Public.Html (FormPage (..), QuestionView (..), SectionView (..), contentSecurityPolicy, formPage, messagePolicy, problemsPage, renderPage)
 import Mondo.Public.Pages (confirmationPage, conflictPage, fixedPage, stalePage, tokenRequiredPage, unknownFieldPage)
 import Mondo.Public.RateLimit (monotonicSeconds)
-import Mondo.Public.Wording qualified as Wording
+import Mondo.Public.Wording (Wording (..), problemSentence, wordingFor)
 import Mondo.Receipt (ReceiptKeyring, VisitorKey (..), VisitorKeySource (..))
 import Mondo.Response.Answer (AnswerProblem (..))
 import Mondo.Response.Identity (CollectionMode (..))
@@ -230,9 +231,9 @@ formHandlers runtime rawInstrument cells origin =
                     explicitKey = envelope.key
                   }
           case checkSubmission automation now current presented of
-            Refuse FormTokenRequired -> Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageInvalid (HtmlPage tokenRequiredPage))
-            Refuse FormExpired -> Right <$> servedAgain instrument current (Just Wording.expiredNotice) (decoded current).entered
-            Refuse FormChanged -> Right <$> servedAgain instrument current (Just Wording.changedNotice) Map.empty
+            Refuse FormTokenRequired -> Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageInvalid (HtmlPage (tokenRequiredPage current.access.locale)))
+            Refuse FormExpired -> Right <$> servedAgain instrument current (Just (wordingFor current.access.locale).expiredNotice) (decoded current).entered
+            Refuse FormChanged -> Right <$> servedAgain instrument current (Just (wordingFor current.access.locale).changedNotice) Map.empty
             Refuse _ -> Right <$> fixedAnswer Outcome.InvalidRequest SubmitPageInvalid 400
             -- A discarded submission takes the same path as an accepted
             -- one up to the command, and is answered like it.
@@ -248,7 +249,7 @@ formHandlers runtime rawInstrument cells origin =
             from = maybe StaticPage (const ServedForm) envelope.token
             answered key onValid
               -- A static copy must show the current revision's consent.
-              | from == StaticPage && revision /= current.revision = Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage stalePage))
+              | from == StaticPage && revision /= current.revision = Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage (stalePage current.access.locale)))
               | otherwise = validated revision (fromMaybe (VisitorKey DerivedKey "") key) onValid
             recalled started visitor fingerprint unknown =
               recall runtime.drops visitor fingerprint >>= \case
@@ -259,7 +260,7 @@ formHandlers runtime rawInstrument cells origin =
                   Right <$> succeeded current
                 Just OtherAnswers -> do
                   waitLike runtime.drops Replay started
-                  Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage conflictPage))
+                  Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage (conflictPage current.access.locale)))
             discarded started reason = do
               waitLike runtime.drops FirstAcceptance started
               report (droppedOutcome reason)
@@ -305,16 +306,16 @@ formHandlers runtime rawInstrument cells origin =
           Right <$> case (from, envelope.token) of
             (ServedForm, Just token)
               | null problems ->
-                  formAnswer SubmitPageUnprocessable current.access (servedForm automation instrument current token (Just (Wording.problemSentence "unknown_field")) (decoded current).entered Map.empty)
+                  formAnswer SubmitPageUnprocessable current.access (servedForm automation instrument current token (Just (problemSentence (wordingFor current.access.locale) "unknown_field")) (decoded current).entered Map.empty)
               | otherwise ->
                   formAnswer SubmitPageUnprocessable current.access (servedForm automation instrument current token Nothing (decoded current).entered byQuestion)
             _
-              | null problems -> pageAnswer' messagePolicy (SubmitPageUnprocessable (HtmlPage unknownFieldPage))
+              | null problems -> pageAnswer' messagePolicy (SubmitPageUnprocessable (HtmlPage (unknownFieldPage current.access.locale)))
               | otherwise ->
                   pageAnswer'
                     messagePolicy
                     ( SubmitPageUnprocessable
-                        (htmlPage (problemsPage [(question.prompt, code) | question <- definition.questions, Just code <- [Map.lookup question.questionId byQuestion]]))
+                        (htmlPage (problemsPage current.access.locale [(question.prompt, code) | question <- definition.questions, Just code <- [Map.lookup question.questionId byQuestion]]))
                     )
           where
             from = maybe StaticPage (const ServedForm) envelope.token
@@ -339,16 +340,16 @@ formHandlers runtime rawInstrument cells origin =
             Left VisitorFormChanged ->
               -- The form changed between the read and the append.
               readPublicForm runtime.config instrument >>= \case
-                Right fresh | isJust envelope.token -> Right <$> servedAgain instrument fresh (Just Wording.changedNotice) Map.empty
-                Right _ -> Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage stalePage))
+                Right fresh | isJust envelope.token -> Right <$> servedAgain instrument fresh (Just (wordingFor fresh.access.locale).changedNotice) Map.empty
+                Right fresh -> Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage (stalePage fresh.access.locale)))
                 Left FormUnavailable -> Right <$> fixedAnswer Outcome.Unavailable SubmitPageMissing 404
                 Left FormDependencyUnavailable -> Right <$> fixedAnswer Outcome.Unavailable SubmitPageUnavailable 503
             Left (VisitorAnswersInvalid problems) -> invalid (NonEmpty.toList problems)
-            Left VisitorKeyConflict -> Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage conflictPage))
+            Left VisitorKeyConflict -> Right <$> pageAnswer Outcome.RefusedToken messagePolicy (SubmitPageConflict (HtmlPage (conflictPage current.access.locale)))
             Left (VisitorCapReached seconds) -> do
               report Outcome.RefusedCap
               grantPage runtime.grants cells (PagePolicy messagePolicy False False)
-              pure (Left (capPage seconds))
+              pure (Left (capPage runtime.settings.locale seconds))
             Left VisitorDependencyUnavailable -> Right <$> fixedAnswer Outcome.Unavailable SubmitPageUnavailable 503
 
     -- An expired token or a changed revision: the current form with a new
@@ -383,14 +384,14 @@ formHandlers runtime rawInstrument cells origin =
       Just url | isJust (successOrigin current.access) -> pure (SubmitPageRedirect url)
       _ -> do
         grantPage runtime.grants cells (confirmationPolicy current.access)
-        pure (SubmitPageShown (HtmlPage confirmationPage))
+        pure (SubmitPageShown (HtmlPage (confirmationPage current.access.locale)))
 
     formAnswer constructor access page = do
       grantPage runtime.grants cells (formPolicy access)
-      pure (constructor (htmlPage (formPage page)))
+      pure (constructor (htmlPage (formPage access.locale page)))
 
     fixedAnswer :: Outcome -> (HtmlPage -> b) -> Int -> IO b
-    fixedAnswer outcome constructor status = pageAnswer outcome messagePolicy (constructor (HtmlPage (fixedPage status)))
+    fixedAnswer outcome constructor status = pageAnswer outcome messagePolicy (constructor (HtmlPage (fixedPage runtime.settings.locale status)))
 
     pageAnswer :: Outcome -> ByteString -> b -> IO b
     pageAnswer outcome policy result = do
@@ -430,13 +431,13 @@ formHandlers runtime rawInstrument cells origin =
         now <- getCurrentTime
         token <- issueToken automation.keys instrument current.revision now
         grantPage runtime.grants cells (formPolicy current.access)
-        pure (FormPageShown (htmlPage (formPage (servedForm automation instrument current token Nothing Map.empty Map.empty))))
+        pure (FormPageShown (htmlPage (formPage current.access.locale (servedForm automation instrument current token Nothing Map.empty Map.empty))))
       where
         pageRefusal code = do
           grantPage runtime.grants cells (PagePolicy messagePolicy False False)
           pure $ case code of
-            FormNotFound -> FormPageMissing (HtmlPage (fixedPage 404))
-            _ -> FormPageUnavailable (HtmlPage (fixedPage 503))
+            FormNotFound -> FormPageMissing (HtmlPage (fixedPage runtime.settings.locale 404))
+            _ -> FormPageUnavailable (HtmlPage (fixedPage runtime.settings.locale 503))
 
     allow current preflight = case originCheck current.access of
       OriginAllowed raw -> grantOrigin runtime.grants cells (CorsGrant raw preflight)
@@ -514,12 +515,12 @@ confirmationPolicy access =
     origins = map originText access.allowedOrigins
 
 -- | A full daily cap on an HTML route: the fixed page, with the delay.
-capPage :: Int -> ServerError
-capPage seconds =
+capPage :: Locale -> Int -> ServerError
+capPage locale seconds =
   ServerError
     { errHTTPCode = 429,
       errReasonPhrase = "Too Many Requests",
-      errBody = fixedPage 429,
+      errBody = fixedPage locale 429,
       errHeaders = [(hContentType, "text/html;charset=utf-8"), (hRetryAfter, Char8.pack (show seconds))]
     }
 
@@ -538,7 +539,8 @@ formDocument automation now token instrument current =
     { instrumentId = instrumentIdText instrument,
       revision = current.revision,
       consentText = definition.consentText,
-      attribution = attributionStatement,
+      attribution = attributionStatement current.access.locale,
+      locale = localeTag current.access.locale,
       retentionDays = current.retentionDays,
       questions = map (JsonObject . toJSON) definition.questions,
       token,

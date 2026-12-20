@@ -19,9 +19,10 @@ where
 import Data.ByteString qualified as Bytes
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Text (Text)
+import Mondo.Instrument.Locale (Locale (..))
 import Mondo.Public.Headers (GrantKey, PagePolicy (..), grantPage)
 import Mondo.Public.Html (messagePage, messagePolicy, renderPage)
-import Mondo.Public.Wording qualified as Wording
+import Mondo.Public.Wording (Wording (..), problemSentence, wordingFor)
 import Network.HTTP.Types (hAccept, hContentType, hRetryAfter, statusCode)
 import Network.Wai (Middleware, Request, pathInfo, requestHeaders, responseHeaders, responseLBS, responseStatus, vault)
 
@@ -30,59 +31,72 @@ isFormPath request = case pathInfo request of
   ["f", _, "form"] -> True
   _ -> False
 
--- | The fixed page for a status.
-fixedPage :: Int -> Lazy.ByteString
-fixedPage status = case status of
-  403 -> notAllowedPage
-  404 -> notAvailablePage
-  405 -> notAvailablePage
-  413 -> tooLargePage
-  429 -> tooManyPage
-  _
-    | status >= 500 -> unavailablePage
-    | otherwise -> badRequestPage
+-- | Cache the fixed pages by process locale. They need no instrument data.
+fixedPage :: Locale -> Int -> Lazy.ByteString
+fixedPage English = fixedPages English
+fixedPage Japanese = fixedPages Japanese
 
-notAllowedPage, notAvailablePage, tooLargePage, tooManyPage, unavailablePage, badRequestPage :: Lazy.ByteString
-notAllowedPage = page Wording.notAllowedTitle [Wording.notAllowed]
-notAvailablePage = page Wording.notAvailableTitle [Wording.notAvailable]
-tooLargePage = page Wording.tooLargeTitle [Wording.tooLarge]
-tooManyPage = page Wording.tooManyTitle [Wording.tooMany]
-unavailablePage = page Wording.unavailableTitle [Wording.unavailable]
-badRequestPage = page Wording.badRequestTitle [Wording.badRequest]
+fixedPages :: Locale -> Int -> Lazy.ByteString
+fixedPages locale =
+  let wording = wordingFor locale
+      render title sentence = page locale title [sentence]
+      notAllowed = render wording.notAllowedTitle wording.notAllowed
+      notAvailable = render wording.notAvailableTitle wording.notAvailable
+      tooLarge = render wording.tooLargeTitle wording.tooLarge
+      tooMany = render wording.tooManyTitle wording.tooMany
+      unavailable = render wording.unavailableTitle wording.unavailable
+      badRequest = render wording.badRequestTitle wording.badRequest
+   in \case
+        403 -> notAllowed
+        404 -> notAvailable
+        405 -> notAvailable
+        413 -> tooLarge
+        429 -> tooMany
+        status | status >= 500 -> unavailable
+        _ -> badRequest
 
 -- | The answer to an accepted or a discarded submission, the same for both.
-confirmationPage :: Lazy.ByteString
-confirmationPage = page Wording.confirmationTitle [Wording.confirmation]
+confirmationPage :: Locale -> Lazy.ByteString
+confirmationPage locale =
+  let wording = wordingFor locale
+   in page locale wording.confirmationTitle [wording.confirmation]
 
-tokenRequiredPage :: Lazy.ByteString
-tokenRequiredPage = page Wording.badRequestTitle [Wording.tokenRequired]
+tokenRequiredPage :: Locale -> Lazy.ByteString
+tokenRequiredPage locale =
+  let wording = wordingFor locale
+   in page locale wording.badRequestTitle [wording.tokenRequired]
 
-conflictPage :: Lazy.ByteString
-conflictPage = page Wording.conflictTitle [Wording.conflict]
+conflictPage :: Locale -> Lazy.ByteString
+conflictPage locale =
+  let wording = wordingFor locale
+   in page locale wording.conflictTitle [wording.conflict]
 
 -- | A static page whose revision is no longer the form's.
-stalePage :: Lazy.ByteString
-stalePage = page Wording.staleTitle [Wording.stale]
+stalePage :: Locale -> Lazy.ByteString
+stalePage locale =
+  let wording = wordingFor locale
+   in page locale wording.staleTitle [wording.stale]
 
--- | A static page that sent a field the form does not have; the field is
--- never named.
-unknownFieldPage :: Lazy.ByteString
-unknownFieldPage = page Wording.problemsTitle [Wording.problemsIntro, Wording.problemSentence "unknown_field", Wording.goBack]
+-- | A static page that sent a field the form does not have.
+unknownFieldPage :: Locale -> Lazy.ByteString
+unknownFieldPage locale =
+  let wording = wordingFor locale
+   in page locale wording.problemsTitle [wording.problemsIntro, problemSentence wording "unknown_field", wording.goBack]
 
-page :: Text -> [Text] -> Lazy.ByteString
-page title sentences = renderPage (messagePage title sentences)
+page :: Locale -> Text -> [Text] -> Lazy.ByteString
+page locale title sentences = renderPage (messagePage locale title sentences)
 
 -- | A browser's form post is answered with a page whatever it accepts, and
 -- a problem document on a form path becomes the fixed page of its status.
-formPages :: GrantKey -> Middleware
-formPages grants app request reply
+formPages :: Locale -> GrantKey -> Middleware
+formPages locale grants app request reply
   | isFormPath request = app asksForHtml $ \response ->
       if maybe False ("application/problem+json" `Bytes.isPrefixOf`) (lookup hContentType (responseHeaders response))
         then do
           grantPage grants (vault request) (PagePolicy messagePolicy False False)
           let status = responseStatus response
               kept = filter ((== hRetryAfter) . fst) (responseHeaders response)
-          reply (responseLBS status ((hContentType, "text/html;charset=utf-8") : kept) (fixedPage (statusCode status)))
+          reply (responseLBS status ((hContentType, "text/html;charset=utf-8") : kept) (fixedPage locale (statusCode status)))
         else reply response
   | otherwise = app request reply
   where

@@ -39,7 +39,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Mondo.Instrument.Definition (AnswerDomain (..), BranchRule (..), Condition (..), Option (..), Question (..), QuestionId, TextFormat (..), questionIdText)
-import Mondo.Public.Wording qualified as Wording
+import Mondo.Instrument.Locale (Locale, localeTag)
+import Mondo.Public.Wording (Wording (..), problemSentence, wordingFor)
 import Numeric.Natural (Natural)
 import Text.Blaze.Html.Renderer.Utf8 (renderHtml)
 import Text.Blaze.Html5 (Html, (!))
@@ -102,9 +103,9 @@ conditionData = \case
       object ["decimal" .= (show (coefficient value) <> "e" <> show (base10Exponent value))]
     literal value = value
 
-renderQuestion :: QuestionView -> Html
-renderQuestion view = container $ case view.question.domain of
-  YesNo -> choices "radio" [("yes", Wording.yesLabel), ("no", Wording.noLabel)]
+renderQuestion :: Wording -> QuestionView -> Html
+renderQuestion wording view = container $ case view.question.domain of
+  YesNo -> choices "radio" [("yes", wording.yesLabel), ("no", wording.noLabel)]
   SingleChoice options -> choices "radio" [(option.key, option.label) | option <- options]
   MultipleChoice options _ _ -> choices "checkbox" [(option.key, option.label) | option <- options]
   Scale low high lowLabel highLabel
@@ -158,7 +159,7 @@ renderQuestion view = container $ case view.question.domain of
         " "
         let marker = H.span ! A.class_ "required"
         (if view.requiredWhenAsked then marker ! H.customAttribute "hidden" "hidden" else marker) $
-          H.toHtml Wording.requiredMarker
+          H.toHtml wording.requiredMarker
 
     -- One text-like control with its label.
     single control = do
@@ -192,7 +193,7 @@ renderQuestion view = container $ case view.question.domain of
       | otherwise = element
 
     problemText = forM_ view.problem $ \code ->
-      H.p ! A.class_ "problem" ! A.id (H.toValue (problemId view.question)) $ H.toHtml (Wording.problemSentence code)
+      H.p ! A.class_ "problem" ! A.id (H.toValue (problemId view.question)) $ H.toHtml (problemSentence wording code)
 
 -- | A scale point, with the end labels at the ends.
 scalePoint :: Int -> Text -> Text -> Int -> Int -> Text
@@ -229,76 +230,79 @@ data FormPage = FormPage
     workBits :: !(Maybe Int)
   }
 
-formPage :: FormPage -> Html
-formPage page = document $ do
+formPage :: Locale -> FormPage -> Html
+formPage locale page = document locale $ do
   forM_ page.notice $ \text -> H.p ! A.class_ "notice" ! H.customAttribute "role" "alert" $ H.toHtml text
   H.div ! A.class_ "consent" $ do
     H.p ! A.class_ "consent-text" $ H.toHtml page.consentText
-    H.p $ H.toHtml Wording.attribution
-    H.p $ H.toHtml (Wording.retention page.retentionDays)
+    H.p $ H.toHtml wording.attribution
+    H.p $ H.toHtml (wording.retention page.retentionDays)
   withWork
     ( H.form
         ! A.method "post"
         ! A.action (H.toValue page.action)
         ! H.customAttribute "novalidate" "novalidate"
-        ! H.dataAttribute "progress" (H.toValue Wording.progressTemplate)
-        ! H.dataAttribute "required-problem" (H.toValue (Wording.problemSentence "answer_required"))
+        ! H.dataAttribute "progress" (H.toValue wording.progressTemplate)
+        ! H.dataAttribute "required-problem" (H.toValue (problemSentence wording "answer_required"))
     )
     $ do
       forM_ page.sections $ \section ->
         H.section ! A.class_ "page" $ do
           forM_ section.title $ \title -> H.h2 ! A.tabindex "-1" $ H.toHtml title
-          forM_ section.questions renderQuestion
+          forM_ section.questions (renderQuestion wording)
       H.input ! A.type_ "hidden" ! A.name "mondo_token" ! A.value (H.toValue page.token)
       H.input ! A.type_ "hidden" ! A.name "mondo_revision" ! A.value (H.toValue (show page.revision))
       forM_ page.workBits $ \_ -> do
         H.input ! A.type_ "hidden" ! A.name "mondo_work" ! A.value ""
-        H.p ! A.id "work-status" ! H.customAttribute "aria-live" "polite" $ H.toHtml Wording.workPending
-        H.noscript $ H.p ! A.class_ "notice" $ H.toHtml Wording.workNeedsScript
+        H.p ! A.id "work-status" ! H.customAttribute "aria-live" "polite" $ H.toHtml wording.workPending
+        H.noscript $ H.p ! A.class_ "notice" $ H.toHtml wording.workNeedsScript
       -- The decoy: a text field kept off screen and out of the tab order,
       -- which a person leaves empty.
       H.div ! A.class_ "decoy" ! H.customAttribute "aria-hidden" "true" $ do
-        H.label ! A.for "website" $ H.toHtml Wording.decoyLabel
+        H.label ! A.for "website" $ H.toHtml wording.decoyLabel
         H.input ! A.type_ "text" ! A.id "website" ! A.name "website" ! A.tabindex "-1" ! A.autocomplete "off"
       H.p ! A.class_ "progress" ! H.customAttribute "hidden" "hidden" ! H.customAttribute "aria-live" "polite" $ mempty
-      H.button ! A.type_ "button" ! A.class_ "back" ! H.customAttribute "hidden" "hidden" $ H.toHtml Wording.backLabel
-      H.button ! A.type_ "button" ! A.class_ "next" ! H.customAttribute "hidden" "hidden" $ H.toHtml Wording.nextLabel
+      H.button ! A.type_ "button" ! A.class_ "back" ! H.customAttribute "hidden" "hidden" $ H.toHtml wording.backLabel
+      H.button ! A.type_ "button" ! A.class_ "next" ! H.customAttribute "hidden" "hidden" $ H.toHtml wording.nextLabel
       -- With proof of work required the button stays disabled until the
       -- script has found the counter.
-      (if isJust page.workBits then (! A.disabled "disabled") else id) (H.button ! A.type_ "submit") $ H.toHtml Wording.submitLabel
+      (if isJust page.workBits then (! A.disabled "disabled") else id) (H.button ! A.type_ "submit") $ H.toHtml wording.submitLabel
   forM_ formScripts (H.script . H.preEscapedText)
   where
+    wording = wordingFor locale
     withWork element = case page.workBits of
       Just bits -> element ! H.dataAttribute "work-bits" (H.toValue bits)
       Nothing -> element
 
 -- | A page with a heading and fixed sentences.
-messagePage :: Text -> [Text] -> Html
-messagePage title sentences = document $ do
+messagePage :: Locale -> Text -> [Text] -> Html
+messagePage locale title sentences = document locale $ do
   H.h1 $ H.toHtml title
   forM_ sentences (H.p . H.toHtml)
 
 -- | The answer to a static page's post with invalid answers: each failing
 -- question by its prompt with the sentence for its problem, and no value.
-problemsPage :: [(Text, Text)] -> Html
-problemsPage problems = document $ do
-  H.h1 $ H.toHtml Wording.problemsTitle
-  H.p $ H.toHtml Wording.problemsIntro
+problemsPage :: Locale -> [(Text, Text)] -> Html
+problemsPage locale problems = document locale $ do
+  H.h1 $ H.toHtml wording.problemsTitle
+  H.p $ H.toHtml wording.problemsIntro
   unless (null problems) $
     H.ul $
       forM_ problems $ \(prompt, code) ->
         H.li $ do
           H.strong $ H.toHtml prompt
           " "
-          H.toHtml (Wording.problemSentence code)
-  H.p $ H.toHtml Wording.goBack
+          H.toHtml (problemSentence wording code)
+  H.p $ H.toHtml wording.goBack
+  where
+    wording = wordingFor locale
 
-document :: Html -> Html
-document body = H.docTypeHtml ! A.lang "en" $ do
+document :: Locale -> Html -> Html
+document locale body = H.docTypeHtml ! A.lang (H.toValue (localeTag locale)) $ do
   H.head $ do
     H.meta ! A.charset "utf-8"
     H.meta ! A.name "viewport" ! A.content "width=device-width, initial-scale=1"
-    H.title $ H.toHtml Wording.pageTitle
+    H.title $ H.toHtml (wordingFor locale).pageTitle
     H.style $ H.preEscapedText pageStyle
   H.body $ H.main body
 

@@ -9,6 +9,8 @@ import Data.Text qualified as Text
 import Mondo.App.Settings (Limits (..))
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Identity (IdentityPolicy (..))
+import Mondo.Instrument.Locale (Locale (..))
+import Mondo.Instrument.PublicAccess qualified as Access
 import Mondo.Results.Policy qualified as Results
 import ResponsePath (responseTests)
 import Test.QuickCheck (arbitrary, chooseInt, elements, forAll, isSuccess, quickCheckResult, shuffle, (===))
@@ -24,6 +26,22 @@ main = do
     testGroup
       "Instrument definitions"
       [ responseTests,
+        testCase "public access locale uses a fixed stored default and rejects unsupported tags" $ do
+          let english = Access.defaultPublicAccess Access.storedDefaultDailyCap
+              japanese = Access.PublicAccess False [] False False Access.storedDefaultDailyCap Nothing Japanese
+          eitherDecode "{}" @?= Right english
+          eitherDecode (encode english) @?= Right english
+          eitherDecode (encode japanese) @?= Right japanese
+          assertBool "unknown stored locale" (isLeft (eitherDecode @Access.PublicAccess "{\"locale\":\"fr\"}"))
+          case toJSON english of
+            Object fields -> KeyMap.lookup "locale" fields @?= Nothing
+            _ -> assertFailure "Public access must be a JSON object."
+          case toJSON japanese of
+            Object fields -> KeyMap.lookup "locale" fields @?= Just (String "ja")
+            _ -> assertFailure "Public access must be a JSON object."
+          case Access.validatePublicAccess limits (Access.PublicAccessInput Nothing Nothing Nothing Nothing Nothing Nothing (Just "fr")) of
+            Left problems -> map (.code) (toList problems) @?= ["locale_unsupported"]
+            Right _ -> assertFailure "An unsupported locale was accepted.",
         testCase "results disclosure is attributed and respects the whole group and each cell" $ do
           Results.disclosurePolicy Confidential 5 @?= Nothing
           Results.disclosurePolicy Anonymous 5 @?= Nothing

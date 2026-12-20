@@ -347,3 +347,52 @@ Authorization: Bearer {{owner_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.visitorSubmissions" == 4
+
+# The same revision can switch the fixed wording without republishing.
+PUT {{base_url}}/instruments/{{instrument}}/public-access
+Authorization: Bearer {{owner_token}}
+Idempotency-Key: hurl-form-access-japanese
+Content-Type: application/json
+{"enabled":true,"locale":"ja"}
+HTTP 200
+
+GET {{public_url}}/f/{{instrument}}
+X-Forwarded-For: 198.51.102.30
+HTTP 200
+[Asserts]
+jsonpath "$.locale" == "ja"
+jsonpath "$.attribution" contains "フォームの所有者が閲覧します。"
+
+GET {{public_url}}/f/{{instrument}}/form
+X-Forwarded-For: 198.51.102.31
+Accept-Language: en
+HTTP 200
+[Captures]
+japanese_token: xpath "string(//input[@name='mondo_token']/@value)"
+[Asserts]
+xpath "string(/html/@lang)" == "ja"
+xpath "string(//button[@type='submit'])" == "送信"
+body contains "回答は送信後30日間保存され、その後削除されます。"
+body contains "How many times?"
+
+POST {{public_url}}/f/{{instrument}}/form
+X-Forwarded-For: 198.51.102.32
+Origin: {{public_url}}
+Content-Type: application/x-www-form-urlencoded
+[Options]
+delay: 1100
+`mondo_token={{japanese_token}}&mondo_revision=1`
+HTTP 422
+[Asserts]
+xpath "string(/html/@lang)" == "ja"
+xpath "string(//p[@id='{{visited}}-problem'])" == "この質問には回答が必要です。"
+
+POST {{public_url}}/f/{{instrument}}/form
+X-Forwarded-For: 198.51.102.33
+Origin: {{public_url}}
+Content-Type: application/x-www-form-urlencoded
+`mondo_token={{japanese_token}}&mondo_revision=1&{{visited}}=yes&{{times}}=1`
+HTTP 200
+[Asserts]
+xpath "string(/html/@lang)" == "ja"
+body contains "回答を受け付けました。"

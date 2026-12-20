@@ -48,7 +48,7 @@ mkPublicAppWith limiter counters config settings liveCheck readyCheck = do
     ( observeRequests IgnoreCallerTrace publicRoute config.tracer
         . publicHeaders grants
         . countRequests counters outcomes
-        . formPages grants
+        . formPages settings.locale grants
         . formatRejections
         . bodyLimit settings.requestBytes
         . rateLimit settings.trustedProxies limiter

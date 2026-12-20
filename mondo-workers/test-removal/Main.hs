@@ -351,7 +351,7 @@ writeVisitorFixtureWith config name cap sentence address = do
   prepared <- prepareCreate ownerCaller title Attributed now >>= checked
   created <- applyCreateInstrument config prepared (pure (Right ()))
   unless (created == Created) (fail "The visitor fixture instrument did not create.")
-  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing cap Nothing))
+  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing cap Nothing Nothing))
   let instrument = prepared.instrumentId
       author request expected = do
         decision <- runAuthoring config ownerCaller instrument request noReceipt >>= checked

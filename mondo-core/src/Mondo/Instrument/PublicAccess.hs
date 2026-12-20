@@ -27,10 +27,12 @@ import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, withText, (.!
 import Data.Char (isAscii, isAsciiLower, isDigit, isPrint, isSpace)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Keiro.Codec.Structural (FixtureCases (..))
 import Mondo.App.Settings (Limits (..))
+import Mondo.Instrument.Locale (Locale (..), localeTag, parseLocale)
 import Numeric.Natural (Natural)
 import Text.Read (readMaybe)
 
@@ -107,7 +109,8 @@ data PublicAccess = PublicAccess
     plainPost :: !Bool,
     proofOfWork :: !Bool,
     dailyCap :: !Natural,
-    successUrl :: !(Maybe Text)
+    successUrl :: !(Maybe Text),
+    locale :: !Locale
   }
   deriving stock (Eq, Show)
 
@@ -117,11 +120,11 @@ storedDefaultDailyCap = 1000
 
 -- | What an instrument that was never configured means: no visitor access.
 defaultPublicAccess :: Natural -> PublicAccess
-defaultPublicAccess cap = PublicAccess False [] False False cap Nothing
+defaultPublicAccess cap = PublicAccess False [] False False cap Nothing English
 
 instance ToJSON PublicAccess where
   toJSON access =
-    object
+    object $
       [ "enabled" .= access.enabled,
         "allowedOrigins" .= map originText access.allowedOrigins,
         "plainPost" .= access.plainPost,
@@ -129,6 +132,7 @@ instance ToJSON PublicAccess where
         "dailyCap" .= access.dailyCap,
         "successUrl" .= access.successUrl
       ]
+        <> ["locale" .= localeTag access.locale | access.locale /= English]
 
 instance FromJSON PublicAccess where
   parseJSON = withObject "PublicAccess" $ \value -> do
@@ -140,6 +144,7 @@ instance FromJSON PublicAccess where
       <*> value .:? "proofOfWork" .!= False
       <*> value .:? "dailyCap" .!= storedDefaultDailyCap
       <*> value .:? "successUrl"
+      <*> (value .:? "locale" .!= "en" >>= maybe (fail "Unsupported stored form locale.") pure . parseLocale)
     where
       storedOrigin = withText "Origin" (maybe (fail "Invalid stored origin.") pure . parseOrigin)
 
@@ -151,7 +156,8 @@ data PublicAccessInput = PublicAccessInput
     plainPost :: !(Maybe Bool),
     proofOfWork :: !(Maybe Bool),
     dailyCap :: !(Maybe Integer),
-    successUrl :: !(Maybe Text)
+    successUrl :: !(Maybe Text),
+    locale :: !(Maybe Text)
   }
   deriving stock (Eq, Show)
 
@@ -187,12 +193,14 @@ validatePublicAccess limits input =
             proofOfWork
             (fromInteger cap)
             input.successUrl
+            (fromMaybe English locale)
   where
     rawOrigins = maybe [] id input.allowedOrigins
     parsed = map parseOrigin rawOrigins
     parsedOrigins = [origin | Just origin <- parsed]
     plainPost = maybe False id input.plainPost
     proofOfWork = maybe False id input.proofOfWork
+    locale = maybe (Just English) parseLocale input.locale
     cap = maybe (fromIntegral limits.publicDailyCap) id input.dailyCap
     problems =
       concat
@@ -202,6 +210,7 @@ validatePublicAccess limits input =
           ["plain_post_requires_origin" | plainPost && null rawOrigins],
           ["plain_post_with_proof_of_work" | plainPost && proofOfWork],
           ["daily_cap_out_of_range" | cap < 1 || cap > fromIntegral limits.publicDailyCapMaximum],
+          ["locale_unsupported" | isNothing locale],
           maybe [] successProblems input.successUrl
         ]
     successProblems url
@@ -217,9 +226,10 @@ publicAccessFixtures =
   FixtureCases
     ( ("never configured", defaultPublicAccess storedDefaultDailyCap)
         :| [ ( "landing page with a success page",
-               PublicAccess True [site, Origin "http" "localhost" (Just 8080)] True False 250 (Just "https://www.example.com/thanks?ref=form")
+               PublicAccess True [site, Origin "http" "localhost" (Just 8080)] True False 250 (Just "https://www.example.com/thanks?ref=form") English
              ),
-             ("proof of work without plain posts", PublicAccess True [site] False True 1 Nothing)
+             ("proof of work without plain posts", PublicAccess True [site] False True 1 Nothing English),
+             ("Japanese form", PublicAccess True [] False False 30 Nothing Japanese)
            ]
     )
   where

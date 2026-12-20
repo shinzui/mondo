@@ -6,9 +6,8 @@ docId: ADR-19
 status: Proposed
 date: 2026-12-16
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-17T00:45:04Z
-timestamp: 2026-12-20T00:21:40Z
+  by: codex-cli/gpt-6.2-sol
+  at: 2026-12-20T03:45:40Z
 originatingPlan: docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md
 ---
 
@@ -26,8 +25,8 @@ settings it was checked against.
 Public access is one opaque value, `PublicAccess`, carried by the Instrument
 command `SetPublicAccess` and the event `PublicAccessSet`. It holds whether
 access is enabled, the allowed origins, whether a plain HTML post is accepted,
-whether the proof-of-work check runs, the daily cap and an optional success
-URL. Its JSON codec is versioned, and a field absent from a stored document
+whether the proof-of-work check runs, the daily cap, an optional success
+URL and the locale of the fixed form wording. Its JSON codec is versioned, and a field absent from a stored document
 takes its version-one default, so history replays unchanged.
 
 The value is stored in `mondo.instrument_state.public_access` by the inline
@@ -45,10 +44,9 @@ Turning access off, changing origins or publishing a new revision changes the
 authority row that the visitor append guard rechecks, so a submission checked
 against older settings cannot commit.
 
-Mondo has no deployment or live data yet. The planned
-[form language](../plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md)
-belongs to the initial version-one codec. An omitted language means English
-regardless of the public process's language. After the first release, changing
+The [form locale](31-select-form-wording-by-instrument-and-fixed-pages-by-process.md)
+belongs to the initial version-one codec. An omitted tag means English
+regardless of the public process's language. An unsupported tag fails decoding. After the first release, changing
 the shape of `PublicAccess` requires a codec version change and must keep
 older documents decodable.
 

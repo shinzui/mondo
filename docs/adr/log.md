@@ -2,6 +2,12 @@
 
 ## 2026-12-20
 
+* **Update**: Update ADR-19 and ADR-25 for the stored locale and localized pages.
+
+
+* **Decision**: Record ADR-31 for the instrument and process locales.
+
+
 * **Update**: Update ADR-25 for section markup and the script-free fallback.
 
 

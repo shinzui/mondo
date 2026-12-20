@@ -49,7 +49,7 @@ public, and the process `mondo-public` then serves it to visitors who have no ac
 JSON and as an HTML page at `GET /f/{instrumentId}/form`. This initiative improves that
 HTML page, called the served form here.
 
-Today the served form is one page that shows every question, in fixed English. A question
+Before this work the served form showed every question on one page, in fixed English. A question
 that depends on an earlier answer is always shown, because the page cannot hide it; the
 server drops its answer afterwards when the earlier answer skips it. A long instrument is
 one long page. The buttons, notices and error sentences are English whatever language the
@@ -155,7 +155,7 @@ the same finding.
 |---|-------|------|-----------|-----------|--------|
 | 1 | Show and hide conditional questions in the served form | docs/plans/16-show-and-hide-conditional-questions-in-the-served-form.md | None | None | Complete |
 | 2 | Group questions into sections and page through them in the served form | docs/plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md | EP-1 | None | Complete |
-| 3 | Serve the form's fixed wording in the owner's chosen language | docs/plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md | None | EP-1, EP-2 | Not Started |
+| 3 | Serve the form's fixed wording in the owner's chosen language | docs/plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md | None | EP-1, EP-2 | Complete |
 
 Status values: Not Started, In Progress, Complete, Cancelled.
 Hard Deps and Soft Deps reference other rows by their # prefix (e.g., EP-1, EP-3).
@@ -274,22 +274,23 @@ child where its statements stop being true.
 
 ## Progress
 
-EP-1 and EP-2 are complete. Chrome verified live conditions, reachable-page
-navigation, one stored response per scenario, and no cookies. EP-3 is ready.
+All three child plans are complete. `just check` passed with Chrome enabled.
+The combined browser gate and the independent review of the script and
+policy are complete. Fluent review remains a gate before first Japanese use.
 
-The landing-page MasterPlan's boundary review still blocks deployment. [REV-2](../reviews/2-review-public-form-scripts-and-content-security-policy.md)
+The landing-page MasterPlan's boundary review still blocks deployment.
+[REV-2](../reviews/2-review-public-form-scripts-and-content-security-policy.md)
 covers the script and policy after paging. Recheck any subsequent changes to
 the reviewed scripts or policy.
 
 Three gates span the initiative.
 
-- [ ] EP-3 (EP-2 if paging lands last) records the `browser-check.json` evidence from
-      `tests/api/browser-check.ts` with `MONDO_BROWSER` set. On a Japanese form with three
-      sections and proof of work off, a first-page answer hides the entire middle section,
-      Next skips it, and the Japanese controls and progress show page two of two. Repeat
-      with scripts disabled and a fresh token. Every question is visible, navigation is
-      hidden, and an answer to the skipped question is dropped. Verify one new response
-      per run through the owner's API and no cookies.
+- [x] `.artifacts/http-conformance/run.R6YQGV/browser-check.json` records the
+      Japanese form showing page two of two after skipping the middle
+      section. With scripts disabled and a fresh token, every question was
+      visible, navigation was hidden, and the visitor could submit. The
+      owner's API confirmed one response per run, with the skipped answer
+      absent. Chrome found no cookies.
 - [x] [REV-2](../reviews/2-review-public-form-scripts-and-content-security-policy.md)
       independently approved the scripts and content security policy at
       `e30d2bb`. The subsequent paging gate changed only a test selector and
@@ -368,4 +369,17 @@ browser check and independent review to the point when paging can be exercised.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+The served form now reacts to answers, groups a revision's questions into
+pages, and renders English or Japanese wording according to the instrument.
+Whole-form validation still decides which answers are stored. The public
+process's fixed pages remain uniform within each configured locale. Keiro
+reported `replay-neutral` for both stored codec additions and the direct
+codec suites checked their defaults and round trips.
+
+The initiative's durable decisions are recorded in
+[ADR-29](../adr/29-mirror-the-response-path-in-the-served-form-s-script.md),
+[ADR-30](../adr/30-group-a-revision-s-questions-into-sections-and-page-through-them-in-the-browser.md)
+and [ADR-31](../adr/31-select-form-wording-by-instrument-and-fixed-pages-by-process.md).
+First-use review of Japanese wording and the separate pre-exposure review
+for `mondo-public` remain open. No friction entries were logged under the
+initiative.

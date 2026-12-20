@@ -375,9 +375,10 @@ PostgreSQL in the append transaction, and the acceptance that fills it publishes
 ([ADR-24](adr/24-cap-a-public-instruments-daily-intake-and-announce-the-full-cap.md)). The
 owner reads hourly counts of every outcome.
 
-The HTML form is settled. The endpoint serves each public form as a page rendered from fixed
-English text that loads nothing, sets no cookie and escapes every value. Its content
-security policy lets only the allowed origins frame it. The form hides skipped questions as
+The endpoint serves each public form as an HTML page that loads nothing, sets no cookie
+and escapes every value. The owner chooses the language of its fixed wording through
+public access. Owner-written text stays as supplied, and uniform refusal pages use the
+process's language. Its content security policy lets only the allowed origins frame it. The form hides skipped questions as
 answers change when scripts run. The script displays sections one at a time,
 skipping sections with no asked questions. Without scripts all sections appear
 on one page. The page posts form-encoded answers

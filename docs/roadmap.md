@@ -45,6 +45,10 @@ These belong to work that is otherwise complete. Nothing new is built for them.
   [a later plan](plans/14-close-the-boundary-review-findings-before-first-exposure.md)
   closed its findings. A second review by a different model decides the gate. The gate is
   in the public endpoint MasterPlan's Progress.
+- **Japanese form wording.** Before any instrument is served in Japanese, a fluent
+  reader reviews every sentence in the rendered pages and the corrections are applied.
+  The gate is in the
+  [public form MasterPlan](masterplans/3-improve-the-public-form-live-conditions-pages-and-translated-wording.md).
 - **The intake drill's checkbox.** The same Progress section shows the 4,000-attempt
   drill as unticked. Its note records passing evidence for every phase, and the section's
   summary says both halves pass. Someone should tick it or say what is missing.
@@ -68,15 +72,6 @@ These have a plan, and no plan has started.
   [The plan](plans/15-share-the-public-rate-limiter-s-usage-between-replicas.md) has
   replicas exchange their usage through an interface with one PostgreSQL implementation,
   chosen by a setting and off by default.
-- **A better public form.**
-  [The MasterPlan](masterplans/3-improve-the-public-form-live-conditions-pages-and-translated-wording.md)
-  tracks the remaining work.
-  - [the form's fixed wording in the owner's language](plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md),
-    English and Japanese first.
-
-The owner confirmed the plans' design decisions on 2026-12-19, so no milestone waits on
-one. The Japanese wording ships as a checked draft; a fluent reader reviews it before any
-instrument is served in Japanese, and that gate is in the MasterPlan's Progress.
 
 
 ## First release, not yet planned
@@ -161,9 +156,8 @@ None of these waits on a decision. Each is small enough for one plan.
   rate-limiter plan above shares the limiter's usage and deliberately leaves this out.
 - **A second implementation of the usage exchange**, on Redis or Valkey, for a deployment
   that has one. The rate-limiter plan builds the interface it would implement.
-- **More languages for the form's fixed wording.** The form wording plan ships English
-  and Japanese. Each further language is one record of sentences and one review by a
-  fluent reader.
+- **More languages for the form's fixed wording.** The form supports English and
+  Japanese. Each further language needs a complete wording record and fluent review.
 
 
 ## Later or separate
@@ -175,9 +169,8 @@ Section 1.2 of the specification names these as later or separate work. None has
 - Payments.
 - Signatures.
 - Scoring and quizzes.
-- Translation of instruments: an owner's prompts, options and consent text in more than
-  one language. This is not the translation of the form's fixed wording, which is planned
-  above.
+- Translation of instruments into more than one language, including the owner's prompts,
+  options, section headings and consent text.
 - Scheduling of recurring instruments.
 
 The public form MasterPlan above also leaves out restyling the page, saving a visitor's

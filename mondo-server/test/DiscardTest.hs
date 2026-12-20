@@ -342,7 +342,7 @@ writePublicInstrument config owner name = do
   prepared <- prepareCreate ownerCaller title Attributed now >>= either (fail . show) pure
   created <- applyCreateInstrument config prepared (pure (Right ()))
   unless (created == Created) (fail "A fixture instrument did not create.")
-  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing Nothing Nothing))
+  access <- either (fail . show) pure (validatePublicAccess config.settings.limits (PublicAccessInput (Just True) Nothing Nothing Nothing Nothing Nothing Nothing))
   let instrument = prepared.instrumentId
       author request expected = do
         decision <- runAuthoring config ownerCaller instrument request noReceipt >>= either (fail . show) pure

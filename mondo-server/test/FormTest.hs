@@ -5,7 +5,7 @@
 -- the newline a parser drops after the start tag.
 module Main (main) where
 
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.Aeson (encode, object, toJSON, (.=))
 import Data.ByteString.Lazy qualified as Bytes
 import Data.Map.Strict qualified as Map
@@ -20,14 +20,17 @@ import Data.Time (Day, addDays, fromGregorian)
 import Mondo.App.Settings (Limits (..))
 import Mondo.Instrument.Definition
 import Mondo.Instrument.Identity (IdentityPolicy (..))
+import Mondo.Instrument.Locale (Locale (..), localeTag, supportedLocales)
 import Mondo.Public.FormBody
-import Mondo.Public.Html (FormPage (..), QuestionView (..), SectionView (..), conditionData, formPage, questionKind, renderQuestion)
+import Mondo.Public.Html (FormPage (..), QuestionView (..), SectionView (..), conditionData, formPage, problemsPage, questionKind, renderPage, renderQuestion)
+import Mondo.Public.Pages qualified as Pages
+import Mondo.Public.Wording qualified as Wording
 import Mondo.Response.Answer (Answer (..), AnswerProblem (..))
 import Mondo.Response.Path (Path (..), PathStep (..), computePath)
 import System.Directory (doesDirectoryExist)
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
-import Test.QuickCheck
+import Test.QuickCheck hiding (label)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
 import Text.Blaze.Html.Renderer.Text (renderHtml)
@@ -44,6 +47,7 @@ main = do
   verifyConversion
   verifyEscaping
   verifySections
+  verifyWording
   putStrLn "Form controls and the form decoder agree."
   verifyConditionCases
 
@@ -117,7 +121,7 @@ identifier = either (error "identifier") id (parseQuestionId "question_01h455vb4
 prop_controlRoundTrip :: Case -> Property
 prop_controlRoundTrip (Case question answer) =
   let view = QuestionView question False False (answerFormValues answer) Nothing
-      markup = Lazy.toStrict (renderHtml (renderQuestion view))
+      markup = Lazy.toStrict (renderHtml (renderQuestion (Wording.wordingFor English) view))
       sent = browserSubmission markup
       decoded = decodeFormBody (Definition [question] "Consent") sent
    in counterexample (Text.unpack markup) $
@@ -227,7 +231,7 @@ verifyEscaping = do
   let hostile = "<script>alert(1)</script>\"></textarea><b x='"
       question = Question identifier hostile (SingleChoice [Option hostile hostile]) True Nothing Nothing
       textual = Question identifier hostile (FreeText 100) True Nothing Nothing
-      markup view = Lazy.toStrict (renderHtml (renderQuestion view))
+      markup view = Lazy.toStrict (renderHtml (renderQuestion (Wording.wordingFor English) view))
       condition = Equals identifier (toJSON hostile)
       conditional = textual {rule = Just (Conditional condition)}
       conditionalPage = markup (QuestionView conditional False True [hostile] Nothing)
@@ -268,7 +272,7 @@ verifySections = do
             notice = Nothing,
             workBits = Nothing
           }
-      markup = Lazy.toStrict (renderHtml (formPage page))
+      markup = Lazy.toStrict (renderHtml (formPage English page))
       parts = drop 1 (Text.splitOn "<section " markup)
       expected title value = [part | part <- parts, title `Text.isInfixOf` part, value `Text.isInfixOf` part]
   check "sections and their questions appear in order, escaping the heading" $
@@ -280,6 +284,84 @@ verifySections = do
      in pairs == [(questionIdText question.questionId, value) | (question, value) <- views]
   check "navigation starts hidden and the unprotected form can be sent" $
     all (`Text.isInfixOf` markup) ["class=\"progress\" hidden", "class=\"back\" hidden", "class=\"next\" hidden", "<button type=\"submit\">"]
+
+verifyWording :: IO ()
+verifyWording = do
+  check "every known problem code is covered" (map fst problemFields == Wording.problemCodes)
+  forM_ supportedLocales $ \locale -> do
+    let wording = Wording.wordingFor locale
+        checkRendered label expected markup = do
+          let rendered = Text.decodeUtf8 (Bytes.toStrict markup)
+          check (label <> " declares its locale") (("<html lang=\"" <> localeTag locale <> "\">") `Text.isInfixOf` rendered)
+          forM_ expected $ \sentence ->
+            check (label <> " contains " <> Text.unpack sentence) $
+              not (Text.null (Text.strip sentence)) && sentence `Text.isInfixOf` rendered
+        form days notice =
+          formPage locale $
+            FormPage
+              { action = "/form",
+                consentText = "Owner consent",
+                retentionDays = days,
+                sections = [SectionView (Just "Owner heading") [QuestionView (Question identifier "Owner prompt" YesNo True Nothing Nothing) True False [] Nothing]],
+                token = "fixture",
+                revision = 1,
+                notice = Just notice,
+                workBits = Just 8
+              }
+        baseFields =
+          [ wording.pageTitle,
+            wording.attribution,
+            wording.requiredMarker,
+            wording.yesLabel,
+            wording.noLabel,
+            wording.submitLabel,
+            wording.backLabel,
+            wording.nextLabel,
+            wording.progressTemplate,
+            wording.decoyLabel,
+            wording.workPending,
+            wording.workNeedsScript
+          ]
+    forM_ [(1, wording.expiredNotice), (30, wording.changedNotice)] $ \(days, notice) ->
+      checkRendered "form wording" (notice : wording.retention days : baseFields) (renderPage (form days notice))
+    forM_
+      [ ("not allowed", Pages.fixedPage locale 403, [wording.notAllowedTitle, wording.notAllowed]),
+        ("not available", Pages.fixedPage locale 404, [wording.notAvailableTitle, wording.notAvailable]),
+        ("too large", Pages.fixedPage locale 413, [wording.tooLargeTitle, wording.tooLarge]),
+        ("rate limit", Pages.fixedPage locale 429, [wording.tooManyTitle, wording.tooMany]),
+        ("unavailable", Pages.fixedPage locale 503, [wording.unavailableTitle, wording.unavailable]),
+        ("unreadable", Pages.fixedPage locale 400, [wording.badRequestTitle, wording.badRequest]),
+        ("confirmation", Pages.confirmationPage locale, [wording.confirmationTitle, wording.confirmation]),
+        ("token required", Pages.tokenRequiredPage locale, [wording.badRequestTitle, wording.tokenRequired]),
+        ("conflict", Pages.conflictPage locale, [wording.conflictTitle, wording.conflict]),
+        ("stale", Pages.stalePage locale, [wording.staleTitle, wording.stale]),
+        ("unknown field", Pages.unknownFieldPage locale, [wording.problemsTitle, wording.problemsIntro, wording.unknownField, wording.goBack])
+      ]
+      (\(label, markup, expected) -> checkRendered label expected markup)
+    forM_ problemFields $ \(code, expected) -> do
+      let actual = Wording.problemSentence wording code
+          label = "problem " <> Text.unpack code
+      check label $
+        actual == expected wording
+          && actual /= wording.generalProblem
+          && (locale == English || actual /= Wording.problemSentence (Wording.wordingFor English) code)
+      checkRendered label [actual] (renderPage (problemsPage locale [("Owner prompt", code)]))
+    check "unknown problems select the fallback" $
+      Wording.problemSentence wording "unlisted" == wording.generalProblem
+        && not (Text.null (Text.strip wording.generalProblem))
+    checkRendered "unknown problem" [wording.generalProblem] (renderPage (problemsPage locale [("Owner prompt", "unlisted")]))
+    check "progress placeholders are unique" $
+      all (\name -> Text.count name wording.progressTemplate == 1) ["{page}", "{pages}"]
+  where
+    problemFields :: [(Text, Wording.Wording -> Text)]
+    problemFields =
+      [ ("answer_required", (.answerRequired)),
+        ("answer_wrong_kind", (.answerWrongKind)),
+        ("answer_out_of_bounds", (.answerOutOfBounds)),
+        ("answer_unknown_option", (.answerUnknownOption)),
+        ("answer_bad_format", (.answerBadFormat)),
+        ("unknown_field", (.unknownField))
+      ]
 
 -- Condition parity --------------------------------------------------------------
 
