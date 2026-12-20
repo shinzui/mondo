@@ -2,6 +2,15 @@
 
 ## 2026-12-20
 
+* **Update**: ADR-28 records the rate-usage grants and adds the publisher risk to the pre-exposure review.
+
+
+* **Update**: ADR-23 records the optional usage pseudonyms and the effect of losing their derivation key.
+
+
+* **Addition**: ADR-32 records the opt-in public rate usage exchange, its data lifetime and measured limits.
+
+
 * **Update**: Update ADR-19 and ADR-25 for the stored locale and localized pages.
 
 

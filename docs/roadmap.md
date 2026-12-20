@@ -44,7 +44,9 @@ These belong to work that is otherwise complete. Nothing new is built for them.
   requested changes, and
   [a later plan](plans/14-close-the-boundary-review-findings-before-first-exposure.md)
   closed its findings. A second review by a different model decides the gate. The gate is
-  in the public endpoint MasterPlan's Progress.
+  in the public endpoint MasterPlan's Progress. The next review also covers the
+  opt-in usage exchange's pseudonyms and the effect of a compromised publisher.
+  [ADR-32](adr/32-exchange-limiter-usage-between-public-replicas.md) records the boundary.
 - **Japanese form wording.** Before any instrument is served in Japanese, a fluent
   reader reviews every sentence in the rendered pages and the corrections are applied.
   The gate is in the
@@ -61,17 +63,6 @@ These belong to work that is otherwise complete. Nothing new is built for them.
 - **The public defaults are starting values.** Section 16, decision 2, approves the rate
   limits, token ages, proof-of-work cost and daily cap as defaults to revisit once the
   first public instrument has run. No instrument has.
-
-
-## Planned
-
-These have a plan, and no plan has started.
-
-- **Rate limits that hold across replicas.** Today each `mondo-public` process counts
-  alone, so two replicas give a client twice the allowance.
-  [The plan](plans/15-share-the-public-rate-limiter-s-usage-between-replicas.md) has
-  replicas exchange their usage through an interface with one PostgreSQL implementation,
-  chosen by a setting and off by default.
 
 
 ## First release, not yet planned
@@ -153,9 +144,10 @@ None of these waits on a decision. Each is small enough for one plan.
 - **An export of responses to a spreadsheet format.** Owners read responses as JSON.
 - **The drop memory shared between replicas.** `mondo-public` remembers a discarded
   submission so that a retry is answered the same way. That memory is per process. The
-  rate-limiter plan above shares the limiter's usage and deliberately leaves this out.
+  exchange covers only rate usage. [ADR-32](adr/32-exchange-limiter-usage-between-public-replicas.md)
 - **A second implementation of the usage exchange**, on Redis or Valkey, for a deployment
-  that has one. The rate-limiter plan builds the interface it would implement.
+  that has one. The backend would use the existing `RateExchange` interface.
+  [ADR-32](adr/32-exchange-limiter-usage-between-public-replicas.md)
 - **More languages for the form's fixed wording.** The form supports English and
   Japanese. Each further language needs a complete wording record and fluent review.
 

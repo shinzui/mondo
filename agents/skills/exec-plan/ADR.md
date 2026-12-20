@@ -28,10 +28,11 @@ the `adopt-architecture-decisions` Seihou blueprint from `okf-profiles`.
 
 The shared `documentation.architectureDecisions` profile requires one decision per Markdown
 file at the bundle root and the frontmatter fields `type`, `title`, `docId`, `status`, and
-`date`. Strict OKF authoring also requires a one-sentence `description` and a `timestamp` for
-the last meaningful revision. Its type is `Architecture Decision Record`; its stable document
-handle is a unique, positive, unpadded `ADR-N`. `index.md` and `log.md` are reserved OKF files
-and are not concepts.
+`date`. Supply a one-sentence `description` and follow the bundle's profile and OKF version
+for authorship metadata. In OKF 0.2, use `generated.by` and `generated.at` for the author
+and time of the last meaningful revision. Preserve `timestamp` where an older bundle uses
+it. The type is `Architecture Decision Record` and the stable document handle is a unique,
+positive, unpadded `ADR-N`. OKF reserves `index.md` and `log.md`.
 
 Preserve a valid existing `docId`. Before creating a record, inspect allocated handles and ask
 OKF for the next unused one:
@@ -58,7 +59,7 @@ okf validate docs/adr \
 
 Mori's observation-time profile diagnostics are useful but advisory; they do not replace this
 failing repository check. Maintain the bundle's reserved `log.md` with `okf log add` whenever
-an ADR timestamp advances. If the repository uses a different ADR profile or descriptor path,
+an ADR has a meaningful revision. If the repository uses a different ADR profile or descriptor path,
 follow that local contract and its declared ID prefix instead of hard-coding this example.
 
 

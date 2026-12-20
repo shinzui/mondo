@@ -1,14 +1,13 @@
 ---
 type: Architecture Decision Record
 title: Confine the public role per row and accept the residual boundary risks
-description: After the first boundary review, the public role may write only a new response stream, its visitor event, its two links and a one-step advance of $all, and may read only open instruments. A dropped submission's token is remembered so that a replay answers as an acceptance's would. The remaining risks are accepted and named.
+description: Row-level policies confine the public role's response and rate-usage writes, and the public process remembers dropped submissions to answer replays consistently.
 docId: ADR-28
 status: Accepted
 date: 2026-12-17
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-17T18:32:33Z
-timestamp: 2026-12-17T18:32:33Z
+  by: codex-cli/gpt-6.2-sol
+  at: 2026-12-20T04:14:57Z
 originatingPlan: docs/plans/14-close-the-boundary-review-findings-before-first-exposure.md
 ---
 
@@ -52,6 +51,9 @@ row-level security, column grants and one trigger:
 - On `mondo.command_receipts` it may delete only expired receipts.
 - It reads `instrument_state`, revisions and question domains only for
   instruments whose public access is on.
+- On `mondo.public_rate_usage` it may read batches, insert valid payloads under a
+  database-set publication time and delete rows at least two minutes old.
+  [ADR-32](32-exchange-limiter-usage-between-public-replicas.md)
 
 The public process keeps, for each dropped submission, its token's key and
 a fingerprint of its answers until the token could no longer be accepted.
@@ -80,7 +82,8 @@ These risks are accepted:
   default, and the README tells owners what they give up.
 - **Many addresses together.** No per-process limit can tell a distributed
   sender from many visitors. Many addresses can use up the process-wide
-  submission rate. The README asks for a per-network limit at the proxy.
+  submission rate or the fleet target with usage sharing enabled. The README
+  asks for a per-network limit at the proxy.
 - **A compromised public process** can still do what a submission does: add
   visitor responses to open instruments up to their caps, inflate a day's
   accepted count (which fills the cap the same way), advance `$all` by one
@@ -113,5 +116,8 @@ The intake counters can now hold 2,000 identifiers in one interval, 1,000 of
 each kind, instead of the 1,000 in
 [ADR-24](24-cap-a-public-instruments-daily-intake-and-announce-the-full-cap.md).
 
-A second boundary review by another model confirms these fixes before the
-endpoint is exposed.
+A second boundary review by another model is required before the endpoint is
+exposed. It must also cover the short-lived pseudonyms and a compromised
+publisher's ability to send false spends repeatedly and keep peers refusing a
+client, network or all submissions. The debt floor limits recovery time after
+the last debit. [ADR-32](32-exchange-limiter-usage-between-public-replicas.md)

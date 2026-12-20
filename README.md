@@ -173,8 +173,11 @@ Its other settings, with their defaults:
 | `MONDO_PUBLIC_TRUSTED_PROXIES` | empty | Comma-separated networks of the reverse proxies in front of it. `X-Forwarded-For` is then read from the right: trusted proxies are passed over, and the first other address is the client. Nothing to its left is read. A hop that is not an address puts the request in one shared bucket. A value that does not parse stops startup. |
 | `MONDO_PUBLIC_RATE_CLIENT_SUBMISSIONS_PER_MINUTE` | 6 | Submissions one client may send in a minute. |
 | `MONDO_PUBLIC_RATE_CLIENT_READS_PER_MINUTE` | 60 | Form reads and preflights one client may send in a minute. |
-| `MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND` | 20 | Submissions the process accepts in a second from all clients. |
-| `MONDO_PUBLIC_RATE_TRACKED_CLIENTS` | 100000 | Clients held in memory; past it, new clients share one bucket per class. |
+| `MONDO_PUBLIC_RATE_GLOBAL_SUBMISSIONS_PER_SECOND` | 20 | Target submissions per second across all clients. The target applies to one process in local mode and to the fleet with sharing enabled. |
+| `MONDO_PUBLIC_RATE_TRACKED_CLIENTS` | 100000 | Client and network buckets held in memory. New keys at capacity share overflow buckets by scope and request class. |
+| `MONDO_PUBLIC_RATE_EXCHANGE` | `none` | Use `postgres` to share admitted usage with other public replicas through their database. |
+| `MONDO_PUBLIC_RATE_EXCHANGE_SECONDS` | 2 | Seconds between exchange rounds, from 1 to 30. |
+| `MONDO_PUBLIC_RATE_EXCHANGE_ENTRIES` | 20000 | Maximum bucket entries per publication, from 100 to 100000. |
 | `MONDO_PUBLIC_FORM_TOKEN_KEY` | required | At least 32 bytes; signs the token issued with each form read. |
 | `MONDO_PUBLIC_PREVIOUS_FORM_TOKEN_KEYS` | none | Previous token keys, one per line, still accepted while rotating. |
 | `MONDO_PUBLIC_FORM_TOKEN_MINIMUM_SECONDS` | 2 | A submission sent sooner after its form read is discarded. |
@@ -191,10 +194,26 @@ instrument. An IPv4 address is one client, and so is an IPv6 /64. The /64s of
 one /48 also share a budget of four clients, so one site cannot take a fresh
 budget for each of its networks.
 
-The process-wide submission rate protects the database, not the forms: many
-addresses together can use it up and delay every visitor's submission. Limit
-requests per network at the proxy as well, and keep the process-wide rate for
-what the database can take.
+Use `none` for a single process or independent allowances. Use `postgres`
+for replicas that should share allowance. Configure the same database, rate
+settings, trusted proxy handling and current `MONDO_PUBLIC_FORM_TOKEN_KEY`
+on every replica, and synchronize their clocks. Client and IPv6 network
+digests change at each UTC hour. Different current keys split named buckets
+even when previous keys still verify tokens. Global and overflow counts still
+travel between replicas.
+
+Replicas admit requests in memory. With healthy exchanges it can take close
+to two intervals, plus database time, for one replica's admission to affect
+another. Replicas can spend their own bursts during that delay. Longer
+intervals, backlogs, capped debt, restarts and outages can increase aggregate
+admissions. While the exchange is unavailable each replica continues to
+enforce its in-memory balances. The daily intake cap is still enforced by
+PostgreSQL in the append transaction.
+
+The submission-rate target protects database capacity. Many addresses
+together can use up the available rate and delay every visitor's submission.
+Keep per-network limits at the proxy and set the global rate for what the
+database can sustain.
 
 A page reads the form with `GET /f/{instrumentId}` and submits
 `{"revision":1,"token":"<token from the read>","answers":[{"question":"<question id>","answer":{"kind":"boolean","value":true}}]}`

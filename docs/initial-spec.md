@@ -329,7 +329,7 @@ a write, so the boundary is narrow.
 - The public endpoint is a separate origin. It receives no session cookies. It offers two
   operations, reading the form and submitting it, and no read of any response or result.
 - Limits on rate, size, and number of fields apply before storage and before any other work.
-  A refused submission creates nothing in the store (section 17.4).
+  A refused submission creates no response in the store (section 17.4).
   A caller over a limit gets the same refusal whether or not the instrument exists.
 - A submission carries an idempotency key. A replay is recorded once.
 - A submission that fails the automation check is dropped and counted. It becomes no response
@@ -357,13 +357,20 @@ The endpoint is settled as a separate process
 reads the form and accepts a JSON submission. An unknown, malformed, draft, closed or
 withdrawn form is one refusal on every method. A browser's origin must be one the owner
 allowed. The size and field limits are checked before any lookup. Its database role may
-write only a new response stream with its one visitor event, and read only open
-instruments
+write a new response stream with its one visitor event and read only open instruments.
+Its additional writes include short-lived rate usage when exchange is enabled
 ([ADR-28](adr/28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md)).
 
 The limits and the automation check are settled. Each process limits submissions and reads
 per client, per IPv6 /48 and submissions in total, in memory and before any lookup; a
 client is named by `X-Forwarded-For`, read from the right, only behind a configured proxy.
+This accounting is local by default. Replicas can opt in to exchanging admitted usage
+through an unlogged PostgreSQL table. The table holds temporary keyed client and network
+pseudonyms and counts, with no form identifier or raw address. Equal digests link activity
+within the hour. A running worker or exchanger can delete rows once they are two minutes
+old. Removal depends on successful cleanup and backlog. Replicas continue to admit
+in memory and can overshoot their shared targets during exchange delays or outages.
+[ADR-32](adr/32-exchange-limiter-usage-between-public-replicas.md) describes the exchange.
 Each form read issues a signed, single-use token, and a submission that fills the hidden
 decoy field, comes sooner than the minimum fill time or lacks a required proof of work is
 answered as accepted and stores nothing; a retry of its token is answered as a retry of an
@@ -578,8 +585,10 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    instrument is built before this is settled.
 2. **The public boundary.** The automation check is built in and calls no third party,
    approved on 2026-12-16 (section 10). It costs a visitor no cookie and no account, and
-   keeps no record of who read a form. The rate limits, token ages, proof of work and daily
-   cap are configurable, and their defaults are provisional until the first public
+   stores no record tying a reader to a form. Opt-in sharing keeps short-lived, hourly
+   client and network pseudonyms without form identifiers as described in section 10.
+   The rate limits, exchange settings, token ages, proof of work and daily cap are
+   configurable, and their defaults are provisional until the first public
    instrument runs. Whether a visitor's submission may ever cause a model call remains
    open. The answers below were built under
    `docs/masterplans/2-serve-landing-pages-public-instruments-behind-an-abuse-resistant-endpoint.md`

@@ -1,5 +1,11 @@
 # Bundle Update Log
 
+## 2026-12-20
+
+* **Update**: FRIC-11 resolved: Corrected the ADR workflow guidance and validated the updated decision records.
+
+* **Addition**: FRIC-11 records detour documentation friction with mori://shinzui/mondo: The ADR authoring guide calls for legacy timestamp metadata
+
 ## 2026-12-17
 
 * **Update**: FRIC-7 resolved: pg-migrate 1.3.0.0 delivered IR-1 and Mondo adopted it under ADR-27.

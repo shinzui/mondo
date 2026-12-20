@@ -6,9 +6,8 @@ docId: ADR-23
 status: Accepted
 date: 2026-12-17
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-17T02:21:37Z
-timestamp: 2026-12-17T18:58:00Z
+  by: codex-cli/gpt-6.2-sol
+  at: 2026-12-20T04:14:57Z
 originatingPlan: docs/plans/10-bound-public-intake-with-limits-and-a-built-in-automation-check.md
 ---
 
@@ -88,8 +87,9 @@ A foreign origin still wins over everything after the rate limit.
 
 ## Consequences
 
-A visitor's browser keeps nothing. Nothing is stored about who read a form,
-and a token carries no client address. The proof of work costs a visitor's
+A visitor's browser keeps nothing, and a token carries no client address.
+The optional rate exchange stores hourly client and network pseudonyms with
+counts and no form identifier. The proof of work costs a visitor's
 device a fraction of a second at sixteen bits. It is off unless the owner
 turns it on.
 
@@ -103,8 +103,9 @@ results. The owner's hourly intake report shows dropped and refused
 submissions by kind.
 
 The form token key is a secret of the public process alone. Losing it lets
-anyone mint tokens, which defeats the decoy and time checks but none of the
-limits.
+anyone mint tokens, bypassing the decoy and time checks. Where sharing is
+enabled, the key also lets a holder match stored usage digests to candidate
+addresses. [ADR-32](32-exchange-limiter-usage-between-public-replicas.md)
 
 ## Evidence
 
