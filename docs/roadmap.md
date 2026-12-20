@@ -78,8 +78,9 @@ These have a plan, and no plan has started.
   - [the form's fixed wording in the owner's language](plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md),
     English and Japanese first.
 
-Each plan records provisional decisions for the owner to confirm before the milestone that
-depends on them.
+The owner confirmed the plans' design decisions on 2026-12-19, so no milestone waits on
+one. The Japanese wording ships as a checked draft; a fluent reader reviews it before any
+instrument is served in Japanese, and that gate is in the MasterPlan's Progress.
 
 
 ## First release, not yet planned

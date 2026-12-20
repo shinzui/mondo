@@ -10,6 +10,12 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-19T23:49:13Z
+  revisions:
+    - model: "claude-fable-5-2"
+      harness: "claude-code"
+      at: 2026-12-20T00:13:15Z
+      mode: "discuss"
+      note: "Owner confirmed the provisional decisions; added the Japanese review gate before first use"
 ---
 
 # Improve the public form: live conditions, pages and translated wording
@@ -248,7 +254,7 @@ page runs in a visitor's browser, so its script and its content security policy 
 that review if it is still open when EP-1 completes, and need a review of their own
 otherwise.
 
-Two gates span the initiative.
+Three gates span the initiative.
 
 - [ ] One instrument with a condition, three sections and Japanese wording is answered in a
       real browser through `tests/api/browser-check.ts` with `MONDO_BROWSER` set: the
@@ -258,6 +264,11 @@ Two gates span the initiative.
 - [ ] A reviewer who did not write the code reads the script and the content security
       policy of the served form and files a review under `docs/reviews/`. Findings are
       fixed or recorded as accepted in a decision record.
+- [ ] Before any instrument is served in Japanese to visitors: a fluent reader of
+      Japanese reads every sentence of the Japanese wording in the rendered pages, the
+      corrections are applied, and this line records who reviewed and when. EP-3
+      completes without this review and says in the README that the Japanese is
+      unreviewed.
 
 
 ## Surprises & Discoveries
@@ -279,7 +290,7 @@ Two gates span the initiative.
   Rationale: Given under Decomposition Strategy.
   Date: 2026-12-19
 
-- Decision (provisional): The browser shows and hides questions and pages; the server
+- Decision (confirmed by the owner on 2026-12-19): The browser shows and hides questions and pages; the server
   receives one post and stays the authority. Nothing is saved between pages.
   Rationale: One submission is one command that creates one response
   ([ADR-20](../adr/20-accept-a-visitor-response-as-one-command-without-an-invitation.md)),
@@ -287,28 +298,37 @@ Two gates span the initiative.
   carried between requests for someone with no identity.
   Date: 2026-12-19
 
-- Decision (provisional): Sections are part of a revision's definition, as an optional
+- Decision (confirmed by the owner on 2026-12-19): Sections are part of a revision's definition, as an optional
   mark on the question that starts one.
   Rationale: A section groups questions, and questions belong to a revision. A setting
   outside the revision that named question identifiers would dangle when the next revision
   is published. The alternative, a fixed number of questions per page in the public access
-  settings, needs no change to the definition and cuts pages at arbitrary places. The
-  owner should confirm this before EP-2 starts, because it changes a stored value.
+  settings, needs no change to the definition and cuts pages at arbitrary places.
   Date: 2026-12-19
 
-- Decision (provisional): The language is one field of the instrument's public access
+- Decision (confirmed by the owner on 2026-12-19): The language is one field of the instrument's public access
   settings, chosen by the owner, and English and Japanese ship first.
   Rationale: The fixed wording should match the language the owner wrote in. Public access
   already holds how a form is presented to visitors and can change while the instrument is
   open. Japanese proves the mechanism on a second script and a language without plurals.
-  The owner should confirm the languages, and a fluent reader must approve the Japanese
-  sentences before EP-3 completes.
   Date: 2026-12-19
 
-- Decision (provisional): Fixed pages that name no form use one language for the whole
-  process.
+- Decision (confirmed by the owner on 2026-12-19): Fixed pages that name no form use one language
+  for the whole process.
   Rationale: Given under Integration Points, Uniform refusals.
   Date: 2026-12-19
+
+- Decision (owner, 2026-12-19): EP-3 does not wait for a fluent reader of Japanese. The
+  sentences are written as carefully as they can be without one, and the review is a
+  gate before any instrument is served in Japanese.
+  Rationale: The owner chose not to block the mechanism on finding a reviewer. No visitor
+  sees any page before the boundary review of `mondo-public` passes, so the review has
+  time to happen before it matters.
+  Date: 2026-12-19
+
+Revision 2026-12-19. The owner confirmed every provisional decision in this plan and its
+children. The fluent review of the Japanese wording moved from EP-3's completion to a
+third gate in Progress.
 
 
 ## Outcomes & Retrospective

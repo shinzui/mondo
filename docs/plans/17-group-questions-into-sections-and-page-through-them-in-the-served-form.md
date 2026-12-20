@@ -11,6 +11,12 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-19T23:49:17Z
+  revisions:
+    - model: "claude-fable-5-2"
+      harness: "claude-code"
+      at: 2026-12-20T00:13:15Z
+      mode: "discuss"
+      note: "Owner confirmed sections in the definition and browser paging"
 ---
 
 # Group questions into sections and page through them in the served form
@@ -65,12 +71,13 @@ its served form. The page shows the first three questions and a Next button. Nex
 
 ## Decision Log
 
-- Decision (provisional, shared with the MasterPlan): A section is part of a revision's
+- Decision (shared with the MasterPlan, confirmed by the owner on 2026-12-19): A section is part of a revision's
   definition, written as an optional `section` on the question that starts it.
   Rationale: A section groups questions, and questions belong to a revision, so the
   grouping is frozen with them and cannot dangle. Marking the first question of a section
-  keeps the question list as the only statement of order. The owner should confirm this
-  before Milestone 1 starts, because it changes a value stored in events.
+  keeps the question list as the only statement of order. The alternative, a number of
+  questions per page in the public access settings, was set aside: it changes no stored
+  definition, and it cuts pages at arbitrary places without headings.
   Date: 2026-12-19
 
 - Decision: A section changes no path, no validation and no result. It is order and a
@@ -97,6 +104,11 @@ its served form. The page shows the first three questions and a Next button. Nex
   Rationale: The specification asks that a respondent read them before the first
   question. Repeating them above every page pushes the questions down.
   Date: 2026-12-19
+
+Revision 2026-12-19. The owner confirmed sections in the definition, paging in the
+browser with one post, and a Next button that checks only for required answers. The
+Japanese sentences this plan may add no longer wait on a fluent review before the plan
+completes; the review happens before first use.
 
 
 ## Outcomes & Retrospective
@@ -239,9 +251,10 @@ a required question with no answer. Each required question's `div` gains `data-r
 Add the sentences to `Wording.hs`: the two button labels and the progress template. If
 `docs/plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md` is
 already complete, `Wording` is a record with one value per language; add the fields to the
-record and fill them for every language, in which case the Japanese sentences need the
-same fluent review that plan asks for. If it is not, add English constants as the module
-has today. Either way no sentence is written in the script.
+record and fill them for every language. Write the Japanese with the care that plan
+describes under its Milestone 3; the sentences then fall under the review that the
+MasterPlan requires before any instrument is served in Japanese. If it is not, add
+English constants as the module has today. Either way no sentence is written in the script.
 
 Add the few style rules the headings, the progress line and the buttons need to
 `pageStyle`.

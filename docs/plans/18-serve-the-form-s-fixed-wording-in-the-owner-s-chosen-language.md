@@ -11,6 +11,12 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-19T23:49:17Z
+  revisions:
+    - model: "claude-fable-5-2"
+      harness: "claude-code"
+      at: 2026-12-20T00:13:15Z
+      mode: "discuss"
+      note: "Owner confirmed the decisions; fluent review of Japanese moved to a gate before first use"
 ---
 
 # Serve the form's fixed wording in the owner's chosen language
@@ -56,9 +62,10 @@ settings name no language is served in English, exactly as before.
       page reached through a found form use it, the JSON form document names it, a
       language Mondo does not have is refused, and the pages for an unknown, a private and
       a closed instrument stay identical whatever any instrument chose.
-- [ ] Milestone 3: a fluent reader has approved the Japanese sentences, a real browser
-      answers a Japanese form, and the README, the specification and a decision record
-      state what was built. `just check` passes.
+- [ ] Milestone 3: the Japanese sentences have passed the checks a writer can make
+      without a fluent reader, a real browser answers a Japanese form, and the README,
+      the specification and a decision record state what was built, including that the
+      Japanese awaits a fluent reader's review before first use. `just check` passes.
 
 
 ## Surprises & Discoveries
@@ -68,20 +75,27 @@ settings name no language is served in English, exactly as before.
 
 ## Decision Log
 
-- Decision (provisional, shared with the MasterPlan): The owner chooses the language, per
+- Decision (shared with the MasterPlan, confirmed by the owner on 2026-12-19): The owner chooses the language, per
   instrument, as the field `locale` of the public access settings. The visitor's browser
   is not consulted.
   Rationale: The fixed wording should match the language of the questions, which only the
   owner knows. Public access already holds how an instrument is presented to visitors and
   can change while the instrument is open, so a wrong choice is corrected without
-  publishing a revision. The owner should confirm this before Milestone 2, because it
-  changes a value stored in events.
+  publishing a revision.
   Date: 2026-12-19
 
-- Decision (provisional): English (`en`) and Japanese (`ja`) ship.
+- Decision (confirmed by the owner on 2026-12-19): English (`en`) and Japanese (`ja`) ship.
   Rationale: One more language proves the mechanism. Japanese exercises a second script,
-  a language without plural forms and a different sentence order around a number. The
-  owner should confirm the languages.
+  a language without plural forms and a different sentence order around a number.
+  Date: 2026-12-19
+
+- Decision (owner, 2026-12-19): The plan does not wait for a fluent reader of Japanese.
+  The Japanese sentences are written as well as they can be without one, and a fluent
+  reader reviews them before any instrument is served in Japanese to visitors.
+  Rationale: The owner chose not to block the mechanism on finding a reviewer. Nothing
+  is served to a visitor yet: `mondo-public` is deployed nowhere before its boundary
+  review. The review is a gate in the MasterPlan's Progress, and the README says the
+  Japanese is unreviewed until that gate closes.
   Date: 2026-12-19
 
 - Decision: A language is a closed type in the code, and the wording is a record with one
@@ -91,7 +105,7 @@ settings name no language is served in English, exactly as before.
   no owner writes this text.
   Date: 2026-12-19
 
-- Decision: A page that is chosen without a found form uses the process's language, set
+- Decision (confirmed by the owner on 2026-12-19): A page that is chosen without a found form uses the process's language, set
   by `public.locale`, and never an instrument's.
   Rationale: An unknown, a private and a closed instrument must get one identical answer
   ([ADR-22](../adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md)).
@@ -99,8 +113,8 @@ settings name no language is served in English, exactly as before.
   say that the instrument exists.
   Date: 2026-12-19
 
-- Decision: A stored language tag that the running binary does not know is a decoding
-  failure, not English.
+- Decision (confirmed by the owner on 2026-12-19): A stored language tag that the running binary does not
+  know is a decoding failure, not English.
   Rationale: Serving English in place of the owner's choice would hide a deployment
   mistake from everyone. The cost is that adding a language is a forward-only release:
   the workers and `mondo-public` must be upgraded before the `mondo-server` that accepts
@@ -111,6 +125,11 @@ settings name no language is served in English, exactly as before.
   contract, and a page that renders the form itself writes its own sentences.
   Rationale: Translating `title` and `detail` would change what API clients parse and log.
   Date: 2026-12-19
+
+Revision 2026-12-19. The owner confirmed the language as a field of public access,
+English and Japanese, refusals in the process's language, and a decoding failure for an
+unknown tag. Milestone 3 no longer requires a fluent reader's approval; that review moved
+to a MasterPlan gate before first use, and the milestone gained the checks below instead.
 
 
 ## Outcomes & Retrospective
@@ -242,7 +261,8 @@ that a test can check each language against it.
 
 Write the Japanese record. Use plain, polite forms, the wording a visitor meets on a
 well-made Japanese web form. Japanese has no plural, so `retention` writes one sentence
-for any number of days. These sentences are a draft until the review in Milestone 3.
+for any number of days. Milestone 3 checks these sentences, and a fluent reader reviews
+them before first use.
 
 Thread the wording through the renderers. `document` takes the locale and writes its tag
 as `lang`. `formPage`, `messagePage`, `problemsPage` and `renderQuestion` take the
@@ -299,13 +319,31 @@ Extend `tests/api/public-access.hurl`: set `ja` and read it back; send `fr` and 
 problem with `locale_unsupported`; read settings that never named a language and get `en`.
 Extend `tests/api/form.hurl` with a Japanese form.
 
-### Milestone 3: review, a real browser and the documents
+### Milestone 3: a careful draft, a real browser and the documents
 
-Have a fluent reader of Japanese review every sentence in the Japanese record, in the
-rendered pages and not only in the source, including the sentences that take a number.
-Apply the corrections. Record the review in the Decision Log: the date, who reviewed, and
-what changed. Do not mark this milestone complete on machine-written Japanese alone; if no
-reviewer is available, stop here and say so in Progress.
+No fluent reader of Japanese reviews the sentences in this plan; the owner decided that
+on 2026-12-19, and the review happens before first use. Make the draft as good as it can
+be without one, and leave the reviewer little to do:
+
+- Use one register throughout, the polite です・ます form, and no honorific forms beyond
+  what a public web form normally uses.
+- Keep a glossary in a comment at the top of the Japanese record: the one word chosen
+  for send, required, form, answer, question and page. Use each the same way in every
+  sentence.
+- Translate each sentence back into English without looking at the English record, and
+  compare. Rewrite any sentence whose meaning moved.
+- Read every sentence in the rendered pages, not only in the source: the form, the form
+  sent back with each problem code, each notice, the confirmation and every fixed page.
+  Check the retention sentence with 1 day and with 30.
+- Use full-width Japanese punctuation, and no space between a number and its counter.
+
+Write the sentences the checks left doubtful into this plan's Outcomes & Retrospective,
+so that the reviewer starts with them.
+
+The review itself is a gate in the MasterPlan's Progress. When this plan completes, add
+the same gate to `docs/roadmap.md` under "Gates open on finished work": no instrument is
+served in Japanese to visitors until a fluent reader has read every sentence in the
+rendered pages and the corrections are applied.
 
 Add a scenario to `tests/api/browser-check.ts`: an instrument set to Japanese is opened,
 the document's language is `ja`, the submit button carries the Japanese label, a post
@@ -313,7 +351,8 @@ without a required answer shows the Japanese sentence, and a complete post shows
 Japanese confirmation. The existing check that no cookie is set covers it.
 
 Update the documents. In `README.md`, add `locale` to the public access fields with the
-supported tags, add `public.locale` to the settings table, and add an upgrade note: adding
+supported tags and the statement that the Japanese wording has not yet been reviewed by
+a fluent reader, add `public.locale` to the settings table, and add an upgrade note: adding
 a language is a forward-only release, and the workers and every `mondo-public` replica
 must run the new version before `mondo-server` does. In `docs/initial-spec.md`, section
 10 calls the page's wording fixed English; say that the owner chooses its language, that
@@ -460,7 +499,9 @@ Every language is complete. The suite fails on an empty sentence in any record a
 listed problem code that a language answers with another language's sentence, and removing
 a field from the Japanese record does not compile.
 
-The Japanese was read by a person. The Decision Log names the reviewer and the date.
+The Japanese is a checked draft and says so. Every sentence passed the checks of
+Milestone 3, the doubtful ones are listed in Outcomes & Retrospective, the README says the
+Japanese is unreviewed, and the review gate is in `docs/roadmap.md`.
 
 `just check` passes from a clean tree.
 
