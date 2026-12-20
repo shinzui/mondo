@@ -8,7 +8,7 @@ date: 2026-12-16
 generated:
   by: claude-code/claude-opus-5-5
   at: 2026-12-17T00:45:04Z
-timestamp: 2026-12-17T00:45:04Z
+timestamp: 2026-12-20T00:21:40Z
 originatingPlan: docs/plans/8-accept-one-visitor-submission-as-one-response-on-a-public-instrument.md
 ---
 
@@ -43,8 +43,14 @@ and belong to an allowed origin. The daily cap is bounded by
 
 Turning access off, changing origins or publishing a new revision changes the
 authority row that the visitor append guard rechecks, so a submission checked
-against older settings cannot commit. Changing the shape of `PublicAccess` is
-a codec version change and must keep older documents decodable.
+against older settings cannot commit.
+
+Mondo has no deployment or live data yet. The planned
+[form language](../plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md)
+belongs to the initial version-one codec. An omitted language means English
+regardless of the public process's language. After the first release, changing
+the shape of `PublicAccess` requires a codec version change and must keep
+older documents decodable.
 
 ## Status note
 

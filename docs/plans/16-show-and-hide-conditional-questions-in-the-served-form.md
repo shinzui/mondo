@@ -11,6 +11,18 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-12-19T23:49:17Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-20T00:17:07Z
+      verdict: "changes-requested"
+      note: "Match the form decoder's numeric limits and exponent syntax, test restored dependent answers, and update existing single-script assertions."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-20T00:22:59Z
+      mode: "update"
+      note: "Match decoder limits and exponent syntax, test chained restoration and both scripts, and preserve the proof-of-work exception."
 ---
 
 # Show and hide conditional questions in the served form
@@ -37,7 +49,8 @@ After this change the served form hides a question as soon as an earlier answer 
 and shows it again if the answer changes. A required question that is shown is marked
 required. The page decides with a small script of its own, which applies the same rule as
 the server, and the two are proved to agree on a shared set of generated cases. With
-scripts off the page is what it is today and still works.
+scripts off all questions remain visible. Visitors can send the form unless the owner
+requires proof of work, in which case Send stays disabled and the page explains why.
 
 To see it working, open the served form of an instrument whose second question depends on
 the first. Choose the answer that skips the second question and it disappears; choose the
@@ -49,12 +62,12 @@ hidden, and the owner's read of the response shows that question as skipped.
 
 - [ ] Milestone 1: the script's rule and the server's rule agree. `just conditions-check`
       runs the script's pure functions over the generated cases in
-      `tests/api/condition-cases.json` and reports every case equal, and
-      `cabal test mondo-server-form` fails when the checked-in cases are out of date.
+      `tests/api/condition-cases.json`, including conversion limits and exponent cases.
+      Every case agrees. `cabal test mondo-server-form` fails on a stale corpus.
 - [ ] Milestone 2: the served form carries the script and the data it reads. The page's
-      content security policy allows exactly its two scripts, a model browser with the
-      script sees skipped questions hidden and disabled, and a model browser without it
-      sees the page as before.
+      content security policy allows exactly its two scripts, a browser model verifies that hidden
+      controls are disabled and restored across chained conditions, and the no-script
+      page preserves the proof-of-work requirement.
 - [ ] Milestone 3: the browser check drives a real browser through a conditional form, the
       README, the specification and the decision records state what was built, and
       `just check` passes.
@@ -71,8 +84,8 @@ hidden, and the owner's read of the response shows that question as skipped.
   Rationale: The server already drops an answer to a skipped question and reports every
   other problem
   ([ADR-21](../adr/21-drop-answers-to-skipped-questions-in-one-step.md)). Keeping that
-  rule unchanged means a script that is wrong, old or switched off can never store a wrong
-  answer; the worst case is a question shown that did not need to be.
+  rule unchanged protects stored answers. A browser that hides an asked question
+  could still prevent a visitor from completing the form, so test the rendered page too.
   Date: 2026-12-19
 
 - Decision: Agreement is proved by a corpus of cases generated from the Haskell rule and
@@ -92,6 +105,10 @@ hidden, and the owner's read of the response shows that question as skipped.
   Rationale: A value typed before the question was hidden should not travel. The server
   would drop it anyway, and the visitor gets it back if the question returns.
   Date: 2026-12-19
+
+Revision 2026-12-19. The review found that the decoder limits numeric inputs and that
+existing checks assume one script. Cover both, exercise restored answers through chained
+conditions and preserve the proof-of-work exception when scripts are off.
 
 
 ## Outcomes & Retrospective
@@ -131,10 +148,9 @@ of steps that say for each question whether it was asked.
 **How a form post becomes answers.** `mondo-server/public/Mondo/Public/FormBody.hs` reads a
 form-encoded body. `decodeFormBody` converts the values sent for each question by its
 domain: `yes` and `no` for a yes or no question, an option key, a set of option keys, a
-whole number for a scale, a plain decimal for a number, an ISO date. A value that is empty
-after trimming is no answer, and a value that cannot be read for its domain is unreadable
-and is no answer for the path. The post
-handler in `mondo-server/public/Mondo/Public/Handler.hs`, in its local function
+whole number for a scale, a decimal with an optional exponent for a number, an ISO date.
+An empty value after trimming and an unreadable value both contribute no answer to
+the path. The post handler in `mondo-server/public/Mondo/Public/Handler.hs`, in its local function
 `validated`, then calls `computePath` over the values that converted, and
 `normalizeSubmission` drops answers to skipped questions.
 
@@ -190,23 +206,30 @@ the questions in order, each with its identifier, its domain kind and its condit
 has one, and the fields of a form as name and value pairs, and answers for each question
 whether it is asked, exactly as `decodeFormBody` followed by `computePath` does.
 
-Numbers need care. A bound in a condition and a value in a number field are decimals of
-any length. The script keeps them as text and compares them exactly, with `BigInt`
-arithmetic on a mantissa and an exponent. The data the page gives the script therefore
-never holds a bound as a JSON number: the renderer writes it as a string of decimal
-digits, marked so that it cannot be mistaken for an option key. Choose the marking once,
-in the function that renders a condition for the page, and use the same function to write
-the corpus.
+Keep numeric bounds and inputs exact. In `FormBody.hs`, `integer` allows an optional
+minus and one to eighteen digits. `decimal` accepts at most 64 characters after trimming,
+including any sign, decimal point and optional exponent. Match the parser in that file.
+An unreadable value contributes no answer to the path. A readable value outside the
+domain still contributes to the path until server validation reports the problem.
+
+Use decimal text for all numeric condition values, including scale points and equality
+tests. Give them a distinct JSON tag so an option key that looks numeric stays a string.
+Use the same `conditionData` function for the corpus and the page. Compare signs,
+significant digits and decimal exponents exactly, without converting through a JavaScript
+floating-point number or expanding a large exponent into a string of zeroes.
 
 Extend `mondo-server/test/FormTest.hs` to produce the corpus. From a fixed seed it
 generates a few hundred definitions of two to six questions over the six closed domains,
 with conditions of every kind nested up to three deep, and for each a set of form fields:
 valid answers, missing answers, unreadable values, answers to questions that end up
 skipped, and decimals chosen to sit on and beside a bound, such as `0.1`, `0.10` and
-`0.1000000000000000001`. For each case it records the questions as the page would describe
-them, the fields, and the asked flags from `decodeFormBody` and `computePath`. The suite
-compares this with `tests/api/condition-cases.json` and fails when they differ. When the
-environment variable `MONDO_WRITE_CASES` is set, it writes the file instead. Add a `just`
+`0.1000000000000000001`. Include deterministic cases at 18 and 19 scale digits and 64
+and 65 decimal characters, signed values, equivalent exponent forms such as `1e-1` and
+`0.1`, malformed exponents and a readable out-of-range value. Exercise `Answered` as
+well as comparisons so a dropped value is observable. Record each case's questions as
+the page describes them, its fields and the asked flags from `decodeFormBody` and
+`computePath`. Compare these cases with `tests/api/condition-cases.json` and fail on
+any difference. When `MONDO_WRITE_CASES` is set, write the file instead. Add a `just`
 recipe `condition-cases` that sets the variable and runs the suite.
 
 Add `tests/api/conditions-check.ts`. It loads `form.js` the way `work-check.ts` loads
@@ -236,9 +259,12 @@ and on every `input` and `change` event it collects the current values of the qu
 controls, calls `path`, and applies the result. A question that is not asked gets the
 `hidden` attribute and its controls are disabled; the script marks the controls it
 disabled so that it re-enables only those. A question that is asked loses both, and its
-hidden required marker is revealed. The script runs once when the page loads, so a form
-that the server sent back with entered values starts in the right state. Whenever the set
-of asked questions changes, and once at load, the script dispatches an event named
+hidden required marker is revealed. Read checked choices and text values from the
+question controls even when disabled by this script. Walk them in definition order.
+Only asked answers influence later questions. This lets one change restore a saved
+choice and its dependents immediately. Collecting only enabled controls would lose
+that choice for one pass. Run once at load to honor values returned by the server.
+At load and whenever the asked set changes, the script dispatches the event
 `mondo:path` on the form element, with the asked identifiers in its detail. The next child
 plan listens for it. The script never reads or changes the fields named `mondo_token`,
 `mondo_revision`, `mondo_work`, `mondo_key` or `website`.
@@ -246,27 +272,34 @@ plan listens for it. The script never reads or changes the fields named `mondo_t
 `servedForm` in `Handler.hs` fills the new flag. The handlers do not otherwise change, and
 the server's validation does not change at all.
 
-Extend the tests. In `FormTest.hs`, a rendered conditional question carries the three
-attributes, and its marker is hidden. In `verifyFormPage` in `PublicTest.hs`, the policy
-names two script hashes that equal the SHA-256 of the two embedded scripts, and the page
-holds both. Add a check that posts a form as a browser without the script would, with an
-answer to a question its path skips, and is accepted with that answer dropped; if an
-equivalent check exists already, name it in Progress instead of duplicating it. Extend `tests/api/conditions-check.ts` with a small document model, or run the
-document half against the browser in Milestone 3 only, whichever keeps the script check
-free of a browser dependency.
+In `FormTest.hs`, check the conditional attributes and hidden marker. In
+`mondo-server/test/PublicTest.hs`, update the one-script assertions for the initial
+form, the hostile definition and the returned 422 form. In `verifyFormPage`, compare
+the policy's two script hashes with the hashes of the actual inline texts. Keep the
+escaping assertions. Update both script counts in `tests/api/form.hurl` to two.
+Reuse the existing served-post check in `PublicTest.hs` that inspects the stored event
+to prove the skipped answer was dropped.
+
+In `tests/api/conditions-check.ts`, run the document code against a small model of
+three questions. A yes on the first reveals the second, and a yes on the second
+reveals a required third. Fill all three, change the first to no, then back to yes.
+Check that both dependents are hidden, disabled and omitted from the post while
+skipped. Both must return with their values and the correct required marker on the
+first change back. Verify the asked identifiers in each `mondo:path` event.
 
 ### Milestone 3: a real browser, the documents and the decision record
 
-Add a scenario to `tests/api/browser-check.ts`. It creates an instrument with a yes or no
-question and a required text question that is asked only when the first is answered yes.
-It opens the served form, chooses no and checks that the second question is not displayed
-and its control is disabled. It chooses yes and checks that the question is displayed with
-its required marker. It chooses no again, sends the form, and reads the response through
-the owner's API: one submitted response whose path marks the second question as not asked.
-The existing check that no cookie is set covers this page too.
+Repeat the three-question scenario in `tests/api/browser-check.ts` with real control
+events. Verify that the restored third answer is present, then choose no on the first
+question again. Wait out the fixture's minimum fill time before clicking
+`form button[type="submit"]`. Through the owner's API verify one response with both
+dependents marked unasked and neither answer stored.
+Run the cookie check after the scenario. If translation has already landed, read the
+marker from the active wording when rendering it.
 
 Update the documents. In `README.md` under "Public forms", say that the served form hides
-skipped questions when scripts run and shows everything when they do not. In
+skipped questions when scripts run. Explain that without scripts every question is
+visible and forms requiring proof of work cannot be sent. In
 `docs/initial-spec.md`, section 10 describes the HTML form; add one sentence. In
 `docs/roadmap.md`, remove this item from the public form list.
 
@@ -274,8 +307,8 @@ Record the decision. Following `agents/skills/exec-plan/ADR.md`, allocate the ne
 with `okf id next docs/adr --profile docs/adr/profile.dhall ADR` and write a record titled
 "Mirror the response path in the served form's script": the browser mirrors, the server
 decides, the corpus proves agreement, numbers travel as text, and a page without the
-script is the page as it was. Amend ADR-25, whose decision names one inline script, present
-only for proof of work.
+script retains the current behavior. Amend ADR-25 to describe both inline scripts.
+Every form already embeds `work.js`. It runs the solver only for proof of work.
 
 At the end, `just check` passes, and with `MONDO_BROWSER` set the browser check's result
 file reports the new scenario.
@@ -339,12 +372,14 @@ The plan is accepted when each of these holds.
 
 The two rules agree. `just conditions-check` reports every generated case equal, the
 corpus holds at least one case for each condition kind, for each closed domain, for an
-unreadable value, and for a decimal on, just above and just below a bound, and
+unreadable value, every numeric boundary and exponent case in Milestone 1, and decimals
+on, just above and just below a bound. The command
 `cabal test mondo-server-form` fails if the corpus is stale.
 
 The page reacts. In a real browser, choosing the answer that skips a question removes it
 from view and disables its control, choosing the other answer brings it back marked
-required, and the page sets no cookie and requests nothing.
+required, and both dependent answers return in the same update. The page sets no
+cookie and requests nothing.
 
 The server is still the authority. A form sent with a skipped question hidden is accepted
 and stores a path that marks the question as not asked. A form sent by a client that
@@ -354,7 +389,10 @@ sentence beside that question, as today.
 
 The page without the script is unchanged in behavior. `mondo-server-public` passes with
 its existing form checks, every question is present in the markup, and no conditional
-question shows a required marker unless the script reveals it.
+question shows a required marker unless the script reveals it. With proof of work off,
+a no-script submission is accepted. With it on, the rendered form includes the
+`noscript` explanation and disabled Send button. The existing browser scenario checks
+that solving the proof of work enables Send.
 
 The policy is exact. The form page's `Content-Security-Policy` names two script hashes,
 each the SHA-256 of an embedded script, and the fixed pages that hold no form still allow
@@ -372,8 +410,8 @@ the upgrade.
 
 The script and the page change together. A change to `form.js` changes its hash, and the
 policy is computed from the embedded text, so the two cannot drift. If a build serves a
-page whose script a browser refuses, the page still works as the page without a script;
-that is the fallback the design relies on.
+page whose condition script a browser refuses, all questions remain visible. If the
+proof-of-work script cannot run either, forms requiring it remain disabled.
 
 Nothing is stored differently, so there is nothing to migrate and nothing to roll back in
 the database.

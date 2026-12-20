@@ -16,6 +16,17 @@ provenance:
       at: 2026-12-20T00:13:15Z
       mode: "discuss"
       note: "Owner confirmed the provisional decisions; added the Japanese review gate before first use"
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-20T00:22:59Z
+      mode: "update"
+      note: "Apply review for the unused service. Scope retries to current requests, qualify script-free submission and assign the combined browser and final script checks."
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-20T00:17:07Z
+      verdict: "changes-requested"
+      note: "Keep the split. Preserve existing command retries across both schema additions, qualify the no-script gate for proof of work, and assign the combined browser check and final script review."
 ---
 
 # Improve the public form: live conditions, pages and translated wording
@@ -53,8 +64,9 @@ When this initiative is complete:
   buttons, notices, error sentences and its statements about attribution and retention are
   shown in that language, and the page declares it to browsers and screen readers. English
   and Japanese ship first.
-- A visitor whose browser runs no script still gets a form that works: every question and
-  every section on one page, as today, in the chosen language.
+- With scripts off, visitors see every question and section on one page in the chosen
+  language. They can submit unless the owner requires proof of work. In that case the
+  page explains why JavaScript is needed and keeps Send disabled.
 
 Everything the public boundary promises today still holds. The page loads nothing from
 anywhere, sets no cookie and escapes every value. An unknown, a private and a closed
@@ -94,19 +106,14 @@ and the proof that the script and the server agree. The second adds sections to 
 definition and pages to the served form. The third replaces the fixed English wording with
 a wording chosen per instrument.
 
-The work was not split by layer. A plan for "the script", another for "the renderer" and a
-third for "the settings" would each be unverifiable alone, because every behavior crosses
-all three. It was also not merged into one plan. The three behaviors need different
-decisions from the owner, touch different stored values, and the third has nothing to do
-with scripts.
+Each child delivers an observable behavior across the layers it needs. Conditions and
+paging share `form.js`. Paging uses the set of asked questions to skip empty sections
+and check required answers, so live conditions come first. The existing proof-of-work
+script stays separate.
 
-Live conditions come before pages. Paging has to know which questions are visible in order
-to pass over an empty page and to check a page before leaving it, and both features live in
-the one script the page may run. Building pages first would mean writing that script twice.
-
-Translation is independent of the other two in behavior. It shares one module with them,
-the fixed wording, so the order in which they land decides only who adapts to whom. The
-rule in Integration Points makes either order safe.
+Translation can ship independently. It shares the renderer, handlers, tests and
+documentation with conditions and paging. The wording contract below lets the children
+land in either order.
 
 These decision records constrain the initiative.
 
@@ -116,15 +123,15 @@ These decision records constrain the initiative.
   content security policy. It states that there is no locale and that translations would
   need one per instrument. Every child amends it or records its own decision beside it.
 - [ADR-21](../adr/21-drop-answers-to-skipped-questions-in-one-step.md) checks a whole
-  submission in one step and drops an answer to a question its path skips. That rule is why
-  the form works without a script, and it does not change.
+  submission in one step and drops an answer to a question its path skips. That rule
+  applies even when all questions are visible.
 - [ADR-14](../adr/14-validate-answers-against-the-pinned-revision.md) and
   [ADR-10](../adr/10-freeze-reviewed-revisions-and-question-domains.md) fix how a revision's
   definition is validated and frozen. Sections become part of that definition.
 - [ADR-19](../adr/19-store-public-access-on-the-instrument.md) stores public access as one
   versioned settings value on the instrument, in which a field absent from a stored
   document takes a fixed default and never the running process's configuration. The
-  language becomes a field of it.
+  language belongs to the initial version-one codec. Omission means English.
 - [ADR-22](../adr/22-serve-visitors-from-a-separate-process-under-a-restricted-role.md) and
   [ADR-28](../adr/28-confine-the-public-role-per-row-and-accept-the-residual-boundary-risks.md)
   keep refusals uniform. A page that names no form must not depend on any instrument,
@@ -165,11 +172,11 @@ EP-3 needs neither. It can be implemented first, last or between the other two. 
 dependencies say only that it shares the wording module and the page renderer with them,
 and that whichever lands later adapts, as Integration Points describes.
 
-EP-1 and EP-3 can proceed in parallel if two contributors are available. They both edit
-`mondo-server/public/Mondo/Public/Html.hs`, so the second to merge resolves a textual
-conflict there. With one contributor, the registry order is the execution order.
+EP-1 and EP-3 can proceed in parallel. The second contributor to merge reconciles the
+renderer, handlers, tests and documentation described below. With one contributor, use
+registry order.
 
-No milestone interleaving is needed.
+Each child completes its own milestones in order.
 
 
 ## Integration Points
@@ -201,28 +208,43 @@ through `data-` attributes that the renderer fills from the wording. If EP-3 lan
 EP-2, it moves the sentences EP-2 added into the record. If it lands before, EP-2 adds its
 sentences as fields of the record, and the compiler refuses a language that lacks one.
 
-**Stored values and replay.** Two values that are stored in events change shape. EP-2 adds
-an optional `section` to a question in `mondo-core/src/Mondo/Instrument/Definition.hs`.
-EP-3 adds `locale` to `mondo-core/src/Mondo/Instrument/PublicAccess.hs`. Both types are
-declared `mapped opaque` in `domain/mondo/shared.keiro`, which means the event stores them
-as one JSON value through the Haskell codec. Each child follows the same rule: a stored
-document without the new field decodes to the old meaning, a value with the old meaning
-encodes without the new field, the type's fixtures gain a case with the field, and
-`just keiro-check`, `just keiro-diff` and `just keiro-conformance` show that no stored
-event changes. A language tag that an older binary does not know cannot be decoded by it,
-so EP-3 records that adding a language is a forward-only release.
+**Stored values and retries.** EP-2 owns `section` in
+`mondo-core/src/Mondo/Instrument/Definition.hs` and EP-3 owns `locale` in
+`mondo-core/src/Mondo/Instrument/PublicAccess.hs`. The enclosing types `Definition`
+and `PublicAccess` are `mapped opaque` in
+`domain/mondo/shared.keiro`. The Haskell codecs determine their JSON. Exercise values
+with and without each field in the fixtures and round-trip tests. Run the Keiro coverage,
+diff and conformance checks and investigate unexpected replay impact. A neutral DSL diff
+alone cannot establish what those codecs do.
+
+EP-2 and EP-3 also share `mondo-api/src/Mondo/Instrument/AuthoringApi.hs` and
+`mondo-server/src/Mondo/Instrument/AuthoringHandler.hs`. EP-2 owns the draft request and
+its fingerprint. EP-3 owns the public access request and its fingerprint. Each child
+proves that an identical retry succeeds and changing its field under the same key
+conflicts. The service has never been deployed or used. There are no live receipts or
+production events to migrate and no mixed-version rollout to plan.
 
 **The API documents.** `docs/openapi.json` and `docs/openapi-public.json` are generated by
 `just openapi` and checked by `just openapi-check`. EP-2 adds `section` to a draft
 question. EP-3 adds `locale` to the public access request and response and to the public
 form document. Each child regenerates both files.
 
-**Shared tests.** `mondo-server/test/FormTest.hs` (cabal suite `mondo-server-form`),
+**Shared tests.** EP-1 owns the condition scenarios, EP-2 the paging scenarios and
+EP-3 the language scenarios. `mondo-server/test/FormTest.hs` (cabal suite `mondo-server-form`),
 `mondo-server/test/PublicTest.hs` (`mondo-server-public`), the Hurl suite
-`tests/api/form.hurl` and the browser check `tests/api/browser-check.ts` are extended by
-every child. EP-1 adds a corpus of generated cases, `tests/api/condition-cases.json`, and
+`tests/api/form.hurl` and the browser check `tests/api/browser-check.ts` cover the
+served form. EP-1 adds a corpus of generated cases, `tests/api/condition-cases.json`, and
 the script check that reads it. EP-2 regenerates the corpus when it adds sections to the
-generated definitions.
+generated definitions. EP-1 updates the script counts on both initial and returned
+forms. EP-2 makes the browser checks select Send by its submit type when adding Back
+and Next. EP-3 owns the combined browser scenario in registry order. If translation
+lands before paging, EP-2 takes that scenario instead. The second of those two children
+to land runs it during Milestone 3 and records the evidence in Progress.
+
+**Shared documentation.** EP-1 updates the public form description in `README.md`,
+`docs/initial-spec.md`, `docs/roadmap.md` and ADR-25 for conditions. EP-2 owns the
+section and paging changes and EP-3 the language changes in those same documents.
+Preserve the other children's changes and the open review gates in either order.
 
 **Uniform refusals.** A page that is built without finding a form, or that is the same
 fixed page for every form, must be byte-identical whatever any instrument's settings are:
@@ -231,10 +253,11 @@ unreadable, a refused origin and an unavailable store. EP-3 owns the rule that t
 use the process's language and never an instrument's, and the test that proves it. EP-1
 and EP-2 add nothing to these pages.
 
-**The form without a script.** Every child keeps the served form usable with scripts off:
-all questions and sections visible, the server's validation and its dropping of skipped
-answers unchanged. Each child's acceptance includes a check of the page as a model browser
-without scripts sees it.
+**The form without a script.** EP-1 checks that all questions remain visible and a
+submission drops skipped answers when proof of work is off. With proof of work on,
+Send stays disabled and the page explains the script requirement. EP-2 preserves both
+behaviors across sections and hides navigation. EP-3 checks the explanation in each
+language.
 
 These cross-plan decisions should become decision records, each written by the child that
 makes it: that the browser mirrors the server's path and the server stays the authority,
@@ -246,24 +269,26 @@ child where its statements stop being true.
 
 ## Progress
 
-No child plan has started. All three are drafted and none is reviewed.
+All three plans were reviewed and revised. No implementation has started. EP-1 and EP-3
+are ready to start. EP-2 waits for EP-1 to finish.
 
-`mondo-public` has not passed its boundary review and is deployed nowhere; that gate
-belongs to the landing-page MasterPlan and stays open. This initiative changes what the
-page runs in a visitor's browser, so its script and its content security policy fall under
-that review if it is still open when EP-1 completes, and need a review of their own
-otherwise.
+The landing-page MasterPlan's boundary review still blocks deployment. The coordinator
+must arrange an independent review of the final script and policy after EP-2 implements
+paging. The boundary review can cover both if it examines that version. If it ran earlier,
+obtain a separate review. Recheck any subsequent changes to the reviewed script or policy.
 
 Three gates span the initiative.
 
-- [ ] One instrument with a condition, three sections and Japanese wording is answered in a
-      real browser through `tests/api/browser-check.ts` with `MONDO_BROWSER` set: the
-      skipped question is hidden, a section with no visible question is passed over, the
-      buttons are Japanese, the submission is accepted once, and no cookie is set. The
-      same instrument is answered with scripts off and accepted.
-- [ ] A reviewer who did not write the code reads the script and the content security
-      policy of the served form and files a review under `docs/reviews/`. Findings are
-      fixed or recorded as accepted in a decision record.
+- [ ] EP-3 (EP-2 if paging lands last) records the `browser-check.json` evidence from
+      `tests/api/browser-check.ts` with `MONDO_BROWSER` set. On a Japanese form with three
+      sections and proof of work off, a first-page answer hides the entire middle section,
+      Next skips it, and the Japanese controls and progress show page two of two. Repeat
+      with scripts disabled and a fresh token. Every question is visible, navigation is
+      hidden, and an answer to the skipped question is dropped. Verify one new response
+      per run through the owner's API and no cookies.
+- [ ] After paging lands, a reviewer who did not write the code examines the final
+      scripts and content security policy and files a review under `docs/reviews/`.
+      Fix findings or record their acceptance in a decision record.
 - [ ] Before any instrument is served in Japanese to visitors: a fluent reader of
       Japanese reads every sentence of the Japanese wording in the rendered pages, the
       corrections are applied, and this line records who reviewed and when. EP-3
@@ -329,6 +354,11 @@ Three gates span the initiative.
 Revision 2026-12-19. The owner confirmed every provisional decision in this plan and its
 children. The fluent review of the Japanese wording moved from EP-3's completion to a
 third gate in Progress.
+
+Revision 2026-12-19. The owner confirmed that the service is new and unused. The review's
+legacy retry concern therefore falls outside this initiative. The plans retain current
+retry and codec checks, distinguish the proof-of-work exception and assign the combined
+browser check and independent review to the point when paging can be exercised.
 
 
 ## Outcomes & Retrospective

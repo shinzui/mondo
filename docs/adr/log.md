@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-20
+* **Update**: Clarify ADR-19 so the planned locale belongs to the initial public access codec before first deployment.
+
 ## 2026-12-17
 
 * **Update**: Amend ADR-23: answers are checked before a drop takes effect, and a dropped token's retry answers as an acceptance's would.
