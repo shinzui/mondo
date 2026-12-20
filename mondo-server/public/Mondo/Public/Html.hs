@@ -8,6 +8,8 @@
 module Mondo.Public.Html
   ( QuestionView (..),
     renderQuestion,
+    conditionData,
+    questionKind,
     controlName,
     problemId,
     FormPage (..),
@@ -16,6 +18,7 @@ module Mondo.Public.Html
     problemsPage,
     renderPage,
     workScript,
+    formScript,
     pageStyle,
     contentSecurityPolicy,
     messagePolicy,
@@ -24,15 +27,17 @@ where
 
 import Control.Monad (forM_, unless, when)
 import Crypto.Hash (Digest, SHA256, hash)
+import Data.Aeson (Value (..), encode, object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.FileEmbed (embedStringFile)
 import Data.Maybe (isJust)
+import Data.Scientific (base10Exponent, coefficient)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Data.Time.Format.ISO8601 (iso8601Show)
-import Mondo.Instrument.Definition (AnswerDomain (..), Option (..), Question (..), TextFormat (..), questionIdText)
+import Mondo.Instrument.Definition (AnswerDomain (..), BranchRule (..), Condition (..), Option (..), Question (..), QuestionId, TextFormat (..), questionIdText)
 import Mondo.Public.Wording qualified as Wording
 import Numeric.Natural (Natural)
 import Text.Blaze.Html.Renderer.Utf8 (renderHtml)
@@ -48,6 +53,7 @@ import "ram" Data.ByteArray.Encoding qualified as Ram
 data QuestionView = QuestionView
   { question :: !Question,
     markRequired :: !Bool,
+    requiredWhenAsked :: !Bool,
     entered :: ![Text],
     problem :: !(Maybe Text)
   }
@@ -64,8 +70,39 @@ problemId question = controlName question <> "-problem"
 maximumScalePoints :: Int
 maximumScalePoints = 11
 
+-- | The closed domain names understood by the form script.
+questionKind :: AnswerDomain -> Maybe Text
+questionKind = \case
+  YesNo -> Just "yesNo"
+  SingleChoice {} -> Just "singleChoice"
+  MultipleChoice {} -> Just "multipleChoice"
+  Scale {} -> Just "scale"
+  NumberRange {} -> Just "numberRange"
+  DateRange {} -> Just "dateRange"
+  FreeText {} -> Nothing
+  FormattedText {} -> Nothing
+
+-- | Condition literals cross the HTML boundary without a floating-point
+-- conversion. The number tag keeps decimal text distinct from option keys.
+conditionData :: Condition -> Value
+conditionData = \case
+  All conditions -> tagged "all" ["conditions" .= map conditionData conditions]
+  Any conditions -> tagged "any" ["conditions" .= map conditionData conditions]
+  Not condition -> tagged "not" ["condition" .= conditionData condition]
+  Equals identifier expected -> test "equals" identifier ["value" .= literal expected]
+  Includes identifier key -> test "includes" identifier ["option" .= key]
+  AtLeast identifier expected -> test "atLeast" identifier ["value" .= literal expected]
+  AtMost identifier expected -> test "atMost" identifier ["value" .= literal expected]
+  Answered identifier -> test "answered" identifier []
+  where
+    tagged kind fields = object (("kind" .= (kind :: Text)) : fields)
+    test kind identifier fields = tagged kind (("question" .= questionIdText (identifier :: QuestionId)) : fields)
+    literal (Number value) =
+      object ["decimal" .= (show (coefficient value) <> "e" <> show (base10Exponent value))]
+    literal value = value
+
 renderQuestion :: QuestionView -> Html
-renderQuestion view = H.div ! A.class_ "question" $ case view.question.domain of
+renderQuestion view = container $ case view.question.domain of
   YesNo -> choices "radio" [("yes", Wording.yesLabel), ("no", Wording.noLabel)]
   SingleChoice options -> choices "radio" [(option.key, option.label) | option <- options]
   MultipleChoice options _ _ -> choices "checkbox" [(option.key, option.label) | option <- options]
@@ -98,6 +135,14 @@ renderQuestion view = H.div ! A.class_ "question" $ case view.question.domain of
       Url -> H.input ! A.type_ "url" ! A.autocomplete "url" ! value
       Telephone -> H.input ! A.type_ "tel" ! A.autocomplete "tel" ! value
   where
+    container =
+      optionalData "when" (conditionAttribute <$> view.question.rule) $
+        optionalData "kind" (questionKind view.question.domain) $
+          H.div ! A.class_ "question" ! H.dataAttribute "question" (H.toValue name)
+    optionalData attribute = maybe id (\text element -> element ! H.dataAttribute attribute (H.toValue text))
+    conditionAttribute (Conditional condition) =
+      Text.decodeUtf8 (Lazy.toStrict (encode (conditionData condition)))
+
     name = controlName view.question
     value = A.value (H.toValue (firstEntered view))
     number :: Int -> Text
@@ -105,9 +150,11 @@ renderQuestion view = H.div ! A.class_ "question" $ case view.question.domain of
 
     prompt = do
       H.toHtml view.question.prompt
-      when view.markRequired $ do
+      when (view.markRequired || view.requiredWhenAsked) $ do
         " "
-        H.span ! A.class_ "required" $ H.toHtml Wording.requiredMarker
+        let marker = H.span ! A.class_ "required"
+        (if view.requiredWhenAsked then marker ! H.customAttribute "hidden" "hidden" else marker) $
+          H.toHtml Wording.requiredMarker
 
     -- One text-like control with its label.
     single control = do
@@ -196,7 +243,7 @@ formPage page = document $ do
     -- With proof of work required the button stays disabled until the
     -- script has found the counter.
     (if isJust page.workBits then (! A.disabled "disabled") else id) (H.button ! A.type_ "submit") $ H.toHtml Wording.submitLabel
-  H.script $ H.preEscapedText workScript
+  forM_ formScripts (H.script . H.preEscapedText)
   where
     withWork element = case page.workBits of
       Just bits -> element ! H.dataAttribute "work-bits" (H.toValue bits)
@@ -235,10 +282,16 @@ document body = H.docTypeHtml ! A.lang "en" $ do
 renderPage :: Html -> Lazy.ByteString
 renderPage = renderHtml
 
--- | The form's one script, embedded from @public/assets/work.js@ so that a
--- test can load the same search function.
+-- | The proof-of-work script.
 workScript :: Text
 workScript = Text.pack $(embedStringFile "public/assets/work.js")
+
+-- | The script that shows and hides questions.
+formScript :: Text
+formScript = Text.pack $(embedStringFile "public/assets/form.js")
+
+formScripts :: [Text]
+formScripts = [workScript, formScript]
 
 pageStyle :: Text
 pageStyle =
@@ -260,7 +313,7 @@ pageStyle =
     ]
 
 -- | The policy of a page that belongs to one form: only its own style and
--- script, posts to itself or to the owner's success page, and framing by
+-- scripts, posts to itself or to the owner's success page, and framing by
 -- the allowed origins alone.
 contentSecurityPolicy :: [Text] -> Maybe Text -> ByteString
 contentSecurityPolicy ancestors successOrigin =
@@ -268,7 +321,7 @@ contentSecurityPolicy ancestors successOrigin =
     [ "default-src 'none'",
       "base-uri 'none'",
       "style-src " <> styleSource,
-      "script-src " <> scriptSource,
+      Text.unwords ("script-src" : map hashSource formScripts),
       Text.unwords ("form-action" : "'self'" : maybe [] pure successOrigin),
       Text.unwords ("frame-ancestors" : if null ancestors then ["'none'"] else ancestors)
     ]
@@ -281,9 +334,8 @@ messagePolicy =
   Text.encodeUtf8 . Text.intercalate "; " $
     ["default-src 'none'", "base-uri 'none'", "style-src " <> styleSource, "form-action 'none'", "frame-ancestors *"]
 
-styleSource, scriptSource :: Text
+styleSource :: Text
 styleSource = hashSource pageStyle
-scriptSource = hashSource workScript
 
 hashSource :: Text -> Text
 hashSource text =

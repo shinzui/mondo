@@ -74,7 +74,7 @@ xpath "count(//input[@name='{{times}}'])" == 1
 xpath "count(//textarea[@name='{{remark}}'])" == 1
 xpath "string(//input[@name='mondo_revision']/@value)" == "1"
 xpath "string(//input[@name='website']/@tabindex)" == "-1"
-xpath "count(//script)" == 1
+xpath "count(//script)" == 2
 xpath "string(//p[@class='consent-text'])" == "The team reads these answers."
 body not contains "Form suite title"
 body contains "Anything &lt;else&gt;?"
@@ -96,7 +96,7 @@ xpath "string(//p[@id='{{visited}}-problem'])" == "This question needs an answer
 xpath "string(//p[@id='{{times}}-problem'])" == "This answer is not in the expected form."
 xpath "string(//input[@name='{{times}}']/@value)" == "ten"
 xpath "string(//input[@name='mondo_token']/@value)" == "{{token}}"
-xpath "count(//script)" == 1
+xpath "count(//script)" == 2
 body contains "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"
 
 # Corrected, the same token is accepted, and a retry creates nothing more.

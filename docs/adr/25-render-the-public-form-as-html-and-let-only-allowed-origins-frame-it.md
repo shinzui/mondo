@@ -8,7 +8,7 @@ date: 2026-12-17
 generated:
   by: claude-code/claude-opus-5-5
   at: 2026-12-17T03:20:10Z
-timestamp: 2026-12-17T03:20:10Z
+timestamp: 2026-12-20T03:21:52Z
 originatingPlan: docs/plans/11-serve-the-embeddable-html-form-and-accept-plain-form-posts.md
 ---
 
@@ -29,12 +29,13 @@ value the visitor did not write, and only pages the owner allowed
 `GET /f/{instrumentId}/form` is an HTML page rendered on the server with
 `blaze-html` from fixed English text: the consent text, the attribution and
 retention sentences, one control per question, a hidden token and revision,
-a decoy field, and, when proof of work is on, an inline script. Every value is
-escaped, and the instrument's title is never shown. There is no template
-language, no locale and no styling hook. The page loads nothing.
+a decoy field and two inline scripts. One updates the visible questions as
+answers change. The other runs the solver when proof of work is enabled.
+Every value is escaped, and the instrument's title is never shown. There is
+no template language, locale or styling hook. The page loads nothing.
 
 Each page carries `Content-Security-Policy: default-src 'none'; base-uri 'none'`,
-with the inline style and script allowed by hash. `form-action` allows
+with the inline style and each inline script allowed by its exact hash. `form-action` allows
 `'self'`, plus the success page's origin when the owner set one, and
 `frame-ancestors` lists the allowed origins, or `'none'` when the list is
 empty. The form page sends `Referrer-Policy: same-origin`, so the browser
@@ -74,6 +75,11 @@ consent, attribution, retention and hidden revision together; a stale copy is
 refused with `409`. Plain posts give up the token's minimum fill time and
 single use. The receipt window is their only replay protection, so they are
 off by default.
+
+The form script follows the revision's conditions
+([ADR-29](29-mirror-the-response-path-in-the-served-form-s-script.md)).
+Without scripts, every question is visible and the form explains when
+proof of work requires JavaScript.
 
 The page cannot be restyled. The owner's control is the frame's size and the
 surrounding page. Translations would need a locale per instrument, which no

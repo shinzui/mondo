@@ -243,7 +243,11 @@ in the instrument's public access, then add:
 
 The page shows the consent text, who reads the answers and how long they
 are kept, then one control per question. The form posts to the same address
-with its own token, and the browser sends the endpoint's origin, which
+with its own token. As visitors change answers, the form hides questions
+their answers skip and marks required follow-ups as they appear. Without
+JavaScript, all questions are visible and the server drops skipped answers.
+When proof of work is required, the form explains why JavaScript is needed
+and keeps Send disabled. The browser sends the endpoint's origin, which
 `MONDO_PUBLIC_BASE_URL` names. Its content security policy lets only the
 allowed origins frame it; anywhere else the frame stays empty and the
 browser's console names `frame-ancestors`. Wrong answers come back in the

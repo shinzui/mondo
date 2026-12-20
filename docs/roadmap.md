@@ -70,11 +70,8 @@ These have a plan, and no plan has started.
   chosen by a setting and off by default.
 - **A better public form.**
   [The MasterPlan](masterplans/3-improve-the-public-form-live-conditions-pages-and-translated-wording.md)
-  has three children:
-  - [questions that hide and reappear](plans/16-show-and-hide-conditional-questions-in-the-served-form.md)
-    as earlier answers change;
-  - [sections and pages](plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md),
-    which needs the first;
+  tracks the remaining work.
+  - [Sections and pages](plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md).
   - [the form's fixed wording in the owner's language](plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md),
     English and Japanese first.
 

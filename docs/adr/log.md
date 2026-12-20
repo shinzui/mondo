@@ -1,6 +1,12 @@
 # Bundle Update Log
 
 ## 2026-12-20
+
+* **Update**: Record the browser response path and parity corpus.
+
+
+* **Update**: Document the two inline scripts and script-free conditions fallback.
+
 * **Update**: Clarify ADR-19 so the planned locale belongs to the initial public access codec before first deployment.
 
 ## 2026-12-17

@@ -1,3 +1,5 @@
+{-# LANGUAGE PackageImports #-}
+
 -- | The public application in process against an isolated store: the form
 -- read, a visitor's submission and its refusals in their contract order,
 -- the response headers, and the routes the process does not have.
@@ -6,6 +8,7 @@ module Main (main) where
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (throwIO)
 import Control.Monad (forM, forM_, unless, when)
+import Crypto.Hash (Digest, SHA256, hash)
 import Crypto.Random (getRandomBytes)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -62,6 +65,8 @@ import System.Environment (setEnv)
 import System.Exit (ExitCode (..))
 import System.Process (readProcessWithExitCode)
 import Text.Read (readMaybe)
+import "ram" Data.ByteArray qualified as Ram
+import "ram" Data.ByteArray.Encoding qualified as Ram
 
 allowed, other :: ByteString
 allowed = "https://www.example.com"
@@ -613,6 +618,12 @@ verifyFormPage config owner caller app limited = do
         && header "Referrer-Policy" page == Just "same-origin"
     )
     (fail ("The form's policy is not as specified: " <> show page.simpleHeaders))
+  let scripts = [fst (Text.breakOn "</script>" rest) | rest <- drop 1 (Text.splitOn "<script>" body)]
+      hashScript script =
+        "'sha256-" <> Ram.convertToBase Ram.Base64 (Ram.convert (hash (Text.encodeUtf8 script) :: Digest SHA256) :: ByteString) <> "'"
+      declared = [drop 1 (Char8.words directive) | directive <- Char8.split ';' policy, take 1 (Char8.words directive) == ["script-src"]]
+  unless (length scripts == 2 && declared == [map hashScript scripts]) $
+    fail "Only the two rendered inline scripts should be allowed."
   unless
     ( all (\needle -> at needle < firstControl) ["The team reads these answers.", "read by the owner of this form", "kept for 30 days"]
         && not ("Distinct landing title" `Text.isInfixOf` body)
@@ -626,7 +637,7 @@ verifyFormPage config owner caller app limited = do
         && "class=\"decoy\" aria-hidden=\"true\"" `Text.isInfixOf` body
         && "action=\"/f/" `Text.isInfixOf` body
         && "novalidate" `Text.isInfixOf` body
-        && Text.count "<script" body == 1
+        && Text.count "<script" body == 2
         && not ("data-work-bits=" `Text.isInfixOf` body)
     )
     (fail ("The served form is not as specified: " <> Text.unpack body))
@@ -640,6 +651,7 @@ verifyFormPage config owner caller app limited = do
         && header "X-Frame-Options" unframed == Just "DENY"
         && bodyHas "data-work-bits=\"8\"" unframed
         && bodyHas "<button type=\"submit\" disabled=\"disabled\">" unframed
+        && bodyHas "<noscript><p class=\"notice\">This form needs JavaScript to be sent." unframed
     )
     (fail ("An unframed form is not as specified: " <> show unframed.simpleHeaders))
   -- No value of a definition becomes markup.
@@ -655,7 +667,7 @@ verifyFormPage config owner caller app limited = do
   expectStatus 200 hostilePage
   let hostileBody = Lazy.toStrict hostilePage.simpleBody
   unless
-    (countInfix "<script" hostileBody == 1 && countInfix "<img" hostileBody == 0 && countInfix "</textarea>" hostileBody == 1)
+    (countInfix "<script" hostileBody == 2 && countInfix "<img" hostileBody == 0 && countInfix "</textarea>" hostileBody == 1)
     (fail ("A definition's text became markup: " <> show hostileBody))
   -- Every unavailable form is the same fixed page.
   draft <- createInstrument config caller "Draft page"
@@ -708,7 +720,7 @@ verifyServedPosts url config owner caller public unlimited app = do
       Definition
         [ Question q1 "Did you visit before?" YesNo True Nothing,
           Question qn "How many times?" (NumberRange 0 100) True Nothing,
-          Question qs "Why not?" (FreeText 200) False (Just (Conditional (Equals q1 (Bool False)))),
+          Question qs "Why not?" (FreeText 200) True (Just (Conditional (Equals q1 (Bool False)))),
           Question q3 "Anything else?" (FreeText 200) False Nothing
         ]
         "The team reads these answers."
@@ -740,13 +752,18 @@ verifyServedPosts url config owner caller public unlimited app = do
         && bodyHas ("aria-describedby=\"" <> Text.encodeUtf8 (questionIdText qn) <> "-problem\"") invalid
         && bodyHas "value=\"ten\"" invalid
         && bodyHas "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</textarea>" invalid
-        && countBody "<script" invalid == 1
+        && countBody "<script" invalid == 2
         && bodyHas (Text.encodeUtf8 second) invalid
     )
     (fail ("The invalid form is not as specified: " <> show invalid.simpleBody))
   (`expectCount` "1") =<< responses
   -- After correcting it, the same token is accepted.
-  corrected <- post (answers second [(questionIdText q1, "no"), (questionIdText qn, "0")])
+  let asksFollowUp = [(questionIdText q1, "no"), (questionIdText qn, "0")]
+  missingFollowUp <- post (answers second asksFollowUp)
+  expectStatus 422 missingFollowUp
+  unless (bodyHas ("id=\"" <> Text.encodeUtf8 (questionIdText qs) <> "-problem\">This question needs an answer.") missingFollowUp) $
+    fail "A required question on the active path did not get a problem."
+  corrected <- post (answers second (asksFollowUp <> [(questionIdText qs, "First visit")]))
   expectConfirmation corrected
   (`expectCount` "2") =<< responses
   -- Drops: too soon, or the decoy filled, answered as received.
@@ -760,7 +777,7 @@ verifyServedPosts url config owner caller public unlimited app = do
   -- The dropped token again: its answers are confirmed, other answers meet
   -- the conflict page, and nothing is stored.
   post (answers decoyToken valid) >>= expectConfirmation
-  post (answers decoyToken [(questionIdText q1, "no"), (questionIdText qn, "4")]) >>= expectStatus 409
+  post (answers decoyToken [(questionIdText q1, "no"), (questionIdText qn, "4"), (questionIdText qs, "First visit")]) >>= expectStatus 409
   (`expectCount` "2") =<< responses
   -- A forged or expired token: the form again with a new token, the values
   -- and the notice; sending it again is accepted.

@@ -6,20 +6,30 @@
 module Main (main) where
 
 import Control.Monad (unless)
+import Data.Aeson (encode, object, toJSON, (.=))
+import Data.ByteString.Lazy qualified as Bytes
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Scientific (scientific)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Time (Day, addDays, fromGregorian)
+import Mondo.App.Settings (Limits (..))
 import Mondo.Instrument.Definition
+import Mondo.Instrument.Identity (IdentityPolicy (..))
 import Mondo.Public.FormBody
-import Mondo.Public.Html (QuestionView (..), renderQuestion)
+import Mondo.Public.Html (QuestionView (..), conditionData, questionKind, renderQuestion)
 import Mondo.Response.Answer (Answer (..), AnswerProblem (..))
+import Mondo.Response.Path (Path (..), PathStep (..), computePath)
+import System.Directory (doesDirectoryExist)
+import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
 import Test.QuickCheck
+import Test.QuickCheck.Gen (unGen)
+import Test.QuickCheck.Random (mkQCGen)
 import Text.Blaze.Html.Renderer.Text (renderHtml)
 
 main :: IO ()
@@ -34,6 +44,7 @@ main = do
   verifyConversion
   verifyEscaping
   putStrLn "Form controls and the form decoder agree."
+  verifyConditionCases
 
 -- Round trip -------------------------------------------------------------------
 
@@ -104,7 +115,7 @@ identifier = either (error "identifier") id (parseQuestionId "question_01h455vb4
 
 prop_controlRoundTrip :: Case -> Property
 prop_controlRoundTrip (Case question answer) =
-  let view = QuestionView question False (answerFormValues answer) Nothing
+  let view = QuestionView question False False (answerFormValues answer) Nothing
       markup = Lazy.toStrict (renderHtml (renderQuestion view))
       sent = browserSubmission markup
       decoded = decodeFormBody (Definition [question] "Consent") sent
@@ -216,9 +227,149 @@ verifyEscaping = do
       question = Question identifier hostile (SingleChoice [Option hostile hostile]) True Nothing
       textual = Question identifier hostile (FreeText 100) True Nothing
       markup view = Lazy.toStrict (renderHtml (renderQuestion view))
-      pages = [markup (QuestionView question True [hostile] (Just hostile)), markup (QuestionView textual True [hostile] (Just "answer_required"))]
+      condition = Equals identifier (toJSON hostile)
+      conditional = textual {rule = Just (Conditional condition)}
+      conditionalPage = markup (QuestionView conditional False True [hostile] Nothing)
+      pages = [markup (QuestionView question True False [hostile] (Just hostile)), conditionalPage]
+      container = Text.takeWhile (/= '>') (Text.drop 4 conditionalPage)
+  check "conditional data is accessible without becoming markup" $
+    lookup "data-when" (attributeList container) == Just (Text.decodeUtf8 (Bytes.toStrict (encode (conditionData condition))))
+      && "<span class=\"required\" hidden=\"hidden\">" `Text.isInfixOf` conditionalPage
   check "no definition or entered value becomes markup" $
     all (\page -> not (any (`Text.isInfixOf` page) ["<script", "<b ", "<b>"]) && Text.count "</textarea>" page <= 1) pages
 
 check :: String -> Bool -> IO ()
 check name passed = unless passed (putStrLn ("FAIL: " <> name) >> exitFailure)
+
+-- Condition parity --------------------------------------------------------------
+
+-- One case per line keeps regenerated fixtures practical to inspect in a diff.
+verifyConditionCases :: IO ()
+verifyConditionCases = do
+  let cases = boundaryCases <> unGen (vectorOf 400 generatedCase) (mkQCGen 718321) 12
+      expected = "[\n" <> Bytes.intercalate ",\n" (map encodeCase cases) <> "\n]\n"
+  fromRoot <- doesDirectoryExist "tests/api"
+  let filename = (if fromRoot then "" else "../") <> "tests/api/condition-cases.json"
+  writeCases <- lookupEnv "MONDO_WRITE_CASES"
+  case writeCases of
+    Just _ -> Bytes.writeFile filename expected
+    Nothing -> do
+      actual <- Bytes.readFile filename
+      check "the condition cases are current (regenerate with just condition-cases)" (expected == actual)
+      putStrLn "The condition cases are current."
+
+type ConditionCase = ([Question], [(Text, Text)])
+
+encodeCase :: ConditionCase -> Bytes.ByteString
+encodeCase (questions, fields) =
+  case validateDefinition (Limits 200 100 10000 1000 1048576 1000 100000 10000) Attributed definition of
+    Left problems -> error ("Invalid condition fixture: " <> show problems)
+    Right valid ->
+      let decoded = decodeFormBody definition fields
+          known = Map.mapMaybe (\case Converted answer -> Just answer; _ -> Nothing) decoded.results
+          path = computePath valid known
+       in encode (object ["questions" .= map describe questions, "fields" .= fields, "asked" .= map (.asked) path.steps])
+  where
+    definition = Definition questions "Consent"
+    describe question =
+      object
+        [ "id" .= questionIdText question.questionId,
+          "kind" .= questionKind question.domain,
+          "when" .= fmap (\(Conditional condition) -> conditionData condition) question.rule
+        ]
+
+caseIdentifiers :: [QuestionId]
+caseIdentifiers =
+  [ either (error . show) id (parseQuestionId ("question_01h455vb4pex5vsknk084sn02" <> Text.singleton suffix))
+  | suffix <- "012345"
+  ]
+
+conditionQuestion :: QuestionId -> AnswerDomain -> Maybe Condition -> Question
+conditionQuestion questionId domain condition =
+  Question questionId "Prompt" domain True (Conditional <$> condition)
+
+generatedCase :: Gen ConditionCase
+generatedCase = do
+  count <- chooseInt (2, 6)
+  domains <- vectorOf count (elements closedDomains)
+  questions <-
+    sequence
+      [ conditionQuestion questionId domain <$> condition earlier
+      | (index, (questionId, domain)) <- zip [0 ..] (zip caseIdentifiers domains),
+        let earlier = take index (zip caseIdentifiers domains)
+      ]
+  fields <- concat <$> traverse answers questions
+  pure (questions, fields)
+  where
+    condition [] = pure Nothing
+    condition earlier = frequency [(1, pure Nothing), (4, Just <$> nested 3 earlier)]
+    nested :: Int -> [(QuestionId, AnswerDomain)] -> Gen Condition
+    nested depth earlier
+      | depth == 0 = leaf
+      | otherwise =
+          frequency
+            [ (4, leaf),
+              (1, Not <$> child),
+              (1, All <$> vectorOf 2 child),
+              (1, Any <$> vectorOf 2 child)
+            ]
+      where
+        child = nested (depth - 1) earlier
+        leaf = do
+          (identifier', domain) <- elements earlier
+          elements (testsFor identifier' domain)
+    answers question = do
+      values <- elements ([] : ["?"] : answerFields question.domain)
+      pure [(questionIdText question.questionId, value) | value <- values]
+
+closedDomains :: [AnswerDomain]
+closedDomains =
+  [ YesNo,
+    SingleChoice sampleOptions,
+    MultipleChoice sampleOptions 0 3,
+    Scale (-10) 10 "Low" "High",
+    NumberRange (-10) 10,
+    DateRange (fromGregorian 1990 1 1) (fromGregorian 2050 12 31)
+  ]
+
+sampleOptions :: [Option]
+sampleOptions = [Option "0.1" "Numeric key", Option "b" "B", Option "c" "C"]
+
+testsFor :: QuestionId -> AnswerDomain -> [Condition]
+testsFor question domain =
+  Answered question : case domain of
+    YesNo -> [Equals question (toJSON False), Equals question (toJSON True)]
+    SingleChoice {} -> [Equals question (toJSON ("0.1" :: Text))]
+    MultipleChoice {} ->
+      [Includes question "c", Equals question (toJSON (["b", "0.1"] :: [Text]))]
+    Scale {} -> numeric (toJSON (1 :: Int))
+    NumberRange {} -> numeric (toJSON (scientific 1 (-1)))
+    DateRange {} -> numeric (toJSON (fromGregorian 2024 2 29))
+    _ -> []
+  where
+    numeric bound = [Equals question bound, AtLeast question bound, AtMost question bound]
+
+answerFields :: AnswerDomain -> [[Text]]
+answerFields = \case
+  YesNo -> [["yes"], ["no"], ["yes", "no"]]
+  SingleChoice {} -> [["0.1"], ["b"], ["unknown"], ["\x00a0\&b "]]
+  MultipleChoice {} -> [["0.1"], ["0.1", "b"], ["c", "0.1"], ["0.1", " 0.1 "], [" "]]
+  Scale {} -> map pure ["-9", "1", "2", "+1", "2.5", " 1 "]
+  NumberRange {} -> map pure ["-1", "0.09", "0.1", "0.10", "+0.1E+0", "0.1000000000000000001", "1e-1", ".1", "1.", "1e-", "11"]
+  DateRange {} -> map pure ["2024-02-28", "2024-02-29", "2024-03-01", "2026-02-30", "2024-2-29"]
+  _ -> []
+
+boundaryCases :: [ConditionCase]
+boundaryCases =
+  [ (source : dependents, [(questionIdText identifier', value) | value <- values])
+  | (domain, inputs) <- map (\domain -> (domain, [] : answerFields domain)) closedDomains <> numericLimits,
+    identifier' : remaining <- [caseIdentifiers],
+    let source = conditionQuestion identifier' domain Nothing
+        dependents = zipWith (\next test -> conditionQuestion next YesNo (Just test)) remaining (testsFor identifier' domain),
+    values <- inputs
+  ]
+  where
+    numericLimits =
+      [ (Scale (-10) 10 "Low" "High", map pure [Text.replicate 18 "1", Text.replicate 19 "1", "-" <> Text.replicate 18 "1", "-" <> Text.replicate 19 "1"]),
+        (NumberRange (-10) 10, map pure ["0." <> Text.replicate 61 "0" <> "1", "0." <> Text.replicate 62 "0" <> "1", "1e9223372036854775807", "1e9223372036854775808", "0e99999999999999999999", "0.0999999999999999999"])
+      ]

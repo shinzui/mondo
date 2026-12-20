@@ -374,7 +374,8 @@ owner reads hourly counts of every outcome.
 
 The HTML form is settled. The endpoint serves each public form as a page rendered from fixed
 English text that loads nothing, sets no cookie and escapes every value. Its content
-security policy lets only the allowed origins frame it. The page posts form-encoded answers
+security policy lets only the allowed origins frame it. The form hides skipped questions as
+answers change when scripts run. The page posts form-encoded answers
 with the endpoint's own origin. A static page on an allowed origin may post its own form
 without a token when the owner turns plain posts on; its key is `mondo_key` or its answers
 within the hour. Invalid answers come back as the form, with a message beside each question

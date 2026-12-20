@@ -10,7 +10,9 @@ author: Nadeem Bitar
 maintainer: nadeem@gmail.com
 copyright: 2026 Nadeem Bitar
 build-type: Simple
-extra-source-files: public/assets/work.js
+extra-source-files:
+  public/assets/form.js
+  public/assets/work.js
 
 common warnings
   ghc-options:
@@ -312,9 +314,12 @@ test-suite mondo-server-form
   main-is: FormTest.hs
   build-depends:
     QuickCheck,
+    aeson,
     base,
     blaze-html,
+    bytestring,
     containers,
+    directory,
     mondo-core,
     mondo-server:public-endpoint,
     scientific,
@@ -363,6 +368,7 @@ test-suite mondo-server-public
     mondo-server:public-endpoint,
     network,
     process,
+    ram,
     relay-pagination,
     servant-health,
     text,

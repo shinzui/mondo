@@ -50,25 +50,34 @@ async function ownerCall(method: string, path: string, body?: unknown, key?: str
   return text ? JSON.parse(text) : null;
 }
 
-async function fixture(name: string, access: object): Promise<{ id: string; visited: string; email: string }> {
+type DraftQuestion = { id?: string; prompt: string; domain: object; required: boolean; rule?: object };
+const defaultQuestions: DraftQuestion[] = [
+  { prompt: "Did you visit before?", domain: { kind: "yesNo" }, required: true },
+  { prompt: "Your email", domain: { kind: "formattedText", format: "email" }, required: true },
+];
+
+async function fixture(name: string, access: object, questions = defaultQuestions) {
   const created = await ownerCall("POST", "/instruments", { title: `Browser ${name}`, identityPolicy: "attributed" }, `browser-${name}-create`);
   const id: string = created.instrumentId;
   await ownerCall("PUT", `/instruments/${id}/draft`, {
     consentText: "We use these details to contact you about the waitlist.",
-    questions: [
-      { prompt: "Did you visit before?", domain: { kind: "yesNo" }, required: true },
-      { prompt: "Your email", domain: { kind: "formattedText", format: "email" }, required: true },
-    ],
+    questions,
   }, `browser-${name}-draft`);
   const revision = await ownerCall("POST", `/instruments/${id}/revisions`, { draftSequence: 1, expectedCurrentRevision: 0 }, `browser-${name}-publish`);
-  await ownerCall("PUT", `/instruments/${id}/settings`, { voluntary: false, retentionDays: 30 }, `browser-${name}-settings`);
+  await ownerCall("PUT", `/instruments/${id}/settings`, { voluntary: false, minimumGroupSize: 1, retentionDays: 30 }, `browser-${name}-settings`);
   await ownerCall("POST", `/instruments/${id}/open`, {}, `browser-${name}-open`);
   await setAccess(id, `browser-${name}-access`, access);
-  return { id, visited: revision.definition.questions[0].id, email: revision.definition.questions[1].id };
+  const ids: string[] = revision.definition.questions.map((question: { id: string }) => question.id);
+  return { id, visited: ids[0], email: ids[1] };
 }
 
 async function setAccess(id: string, key: string, access: object): Promise<void> {
   await ownerCall("PUT", `/instruments/${id}/public-access`, { enabled: true, ...access }, key);
+}
+
+async function responses(id: string) {
+  const page = await ownerCall("GET", `/instruments/${id}/responses?revision=1`);
+  return page.responses.edges.map((edge: { node: { path: { questionId: string; asked: boolean }[]; answers: Record<string, unknown> } }) => edge.node);
 }
 
 async function received(id: string): Promise<number> {
@@ -324,6 +333,48 @@ try {
   await until(() => staticTab, `location.href === "https://www.example.com/thanks"`, "the owner's success page");
   check((await received(plain.id)) === 2, "The post that reached the success page was not counted.");
   results.static = "confirmation from the allowed origin; Not allowed from another; the decoy confirmed and not counted; the success URL reached; two counted";
+
+  const firstId = "question_01h455vb4pex5vsknk084sn020";
+  const secondId = "question_01h455vb4pex5vsknk084sn021";
+  const thirdId = "question_01h455vb4pex5vsknk084sn022";
+  const whenYes = (question: string) => ({ kind: "condition", when: { kind: "equals", question, value: true } });
+  const conditional = await fixture("conditional", {}, [
+    { id: firstId, prompt: "Open the follow-ups?", domain: { kind: "yesNo" }, required: true },
+    { id: secondId, prompt: "One more follow-up?", domain: { kind: "yesNo" }, required: true, rule: whenYes(firstId) },
+    { id: thirdId, prompt: "What did you find?", domain: { kind: "text", maxLength: 200 }, required: true, rule: whenYes(secondId) },
+  ]);
+  const conditionalTab = await openTab();
+  const conditionalUrl = `${publicUrl}/f/${conditional.id}/form`;
+  const conditionalRequests: string[] = [];
+  devtools.on((message) => {
+    if (message.sessionId === conditionalTab && message.method === "Network.requestWillBeSent") {
+      conditionalRequests.push(message.params.request.url);
+    }
+  });
+  await navigate(conditionalTab, conditionalUrl);
+  const choose = (id: string, value: string) => `document.querySelector('input[name="${id}"][value="${value}"]').click()`;
+  const questionHidden = (id: string) => `document.querySelector('[data-question="${id}"]').hidden`;
+  const control = (id: string) => `document.querySelector('[name="${id}"]')`;
+  check(await evaluate(conditionalTab, `${questionHidden(secondId)} && ${questionHidden(thirdId)}`), "Conditional questions started visible.");
+  await evaluate(conditionalTab, choose(firstId, "yes"));
+  await evaluate(conditionalTab, choose(secondId, "yes"));
+  await evaluate(conditionalTab, `${control(thirdId)}.value = "Saved follow-up"`);
+  await evaluate(conditionalTab, choose(firstId, "no"));
+  check(await evaluate(conditionalTab, `${questionHidden(secondId)} && ${questionHidden(thirdId)} && ${control(secondId)}.disabled && ${control(thirdId)}.disabled`), "The dependents were not hidden and disabled.");
+  await evaluate(conditionalTab, choose(firstId, "yes"));
+  check(await evaluate(conditionalTab, `!${questionHidden(secondId)} && !${questionHidden(thirdId)} && ${control(secondId)}.checked && ${control(thirdId)}.value === "Saved follow-up" && !document.querySelector('[data-question="${thirdId}"] .required').hidden`), "Both dependents and the required marker did not return in one update.");
+  check(conditionalRequests.every((url) => url === conditionalUrl), `The form requested another resource: ${conditionalRequests.join(", ")}`);
+  await evaluate(conditionalTab, choose(firstId, "no"));
+  await sleep(1100);
+  await evaluate(conditionalTab, `document.querySelector('form button[type="submit"]').click()`);
+  await until(() => conditionalTab, `(${bodyText}).includes("Your answers were received.")`, "the conditional form confirmation");
+  const conditionalResponses = await responses(conditional.id);
+  check(conditionalResponses.length === 1 && (await received(conditional.id)) === 1, "The conditional form did not create exactly one response.");
+  for (const skipped of [secondId, thirdId]) {
+    check(conditionalResponses[0].path.some((step: { questionId: string; asked: boolean }) => step.questionId === skipped && !step.asked)
+      && !(skipped in conditionalResponses[0].answers), "A skipped follow-up was stored.");
+  }
+  results.conditions = "two dependent answers restored together; skipped path and absent answers verified in one owner response; no external requests";
 
   // No host set a cookie.
   const { cookies } = await devtools.send("Storage.getCookies");

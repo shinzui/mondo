@@ -23,6 +23,11 @@ provenance:
       at: 2026-12-20T00:22:59Z
       mode: "update"
       note: "Match decoder limits and exponent syntax, test chained restoration and both scripts, and preserve the proof-of-work exception."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-20T03:21:26Z
+      mode: "implement"
+      note: "Implement live form conditions and verify parity and browser submission"
 ---
 
 # Show and hide conditional questions in the served form
@@ -60,22 +65,25 @@ hidden, and the owner's read of the response shows that question as skipped.
 
 ## Progress
 
-- [ ] Milestone 1: the script's rule and the server's rule agree. `just conditions-check`
-      runs the script's pure functions over the generated cases in
-      `tests/api/condition-cases.json`, including conversion limits and exponent cases.
-      Every case agrees. `cabal test mondo-server-form` fails on a stale corpus.
-- [ ] Milestone 2: the served form carries the script and the data it reads. The page's
-      content security policy allows exactly its two scripts, a browser model verifies that hidden
-      controls are disabled and restored across chained conditions, and the no-script
-      page preserves the proof-of-work requirement.
-- [ ] Milestone 3: the browser check drives a real browser through a conditional form, the
-      README, the specification and the decision records state what was built, and
-      `just check` passes.
+- [x] Milestone 1 (2026-12-20). The script and the server agree on all 450
+      cases, including scale and decimal limits. Changing one fixture flag in an
+      isolated copy produces a failure naming case 1.
+- [x] Milestone 2 (2026-12-20). The rendered page has two exact script hashes.
+      The model confirms that hiding a question disables its controls and
+      switching back restores both dependent answers in one update. The public
+      suite verified markup, escaping, the script-free proof-of-work notice and
+      the dropped answer on a script-free post.
+- [x] Milestone 3 (2026-12-20). `just check` passed with Chrome enabled. The
+      report at `.artifacts/http-conformance/run.52HRFH/browser-check.json`
+      records the chained restoration, one stored response with both follow-ups
+      skipped, no external requests, and no cookies.
 
 
 ## Surprises & Discoveries
 
-(None yet.)
+The decimal decoder reads the exponent as a signed machine integer. The
+browser fixture includes the boundary and the wraparound on 64-bit builds.
+The comparator uses the decoded exponent and significant digits directly.
 
 
 ## Decision Log
@@ -113,7 +121,12 @@ conditions and preserve the proof-of-work exception when scripts are off.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+The served form now follows the server's path as input changes, and the
+conditional controls keep their values when skipped. The same form can be
+submitted without scripts when proof of work is off. The parity fixtures,
+browser run and exact CSP checks establish the contract inherited by the
+paging plan. [ADR-29](../adr/29-mirror-the-response-path-in-the-served-form-s-script.md)
+records that contract. No friction entries were logged.
 
 
 ## Context and Orientation

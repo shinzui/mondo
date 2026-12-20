@@ -21,6 +21,11 @@ provenance:
       at: 2026-12-20T00:22:59Z
       mode: "update"
       note: "Apply review for the unused service. Scope retries to current requests, qualify script-free submission and assign the combined browser and final script checks."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-20T03:17:40Z
+      mode: "implement"
+      note: "Coordinate implementation and verify the integration gates"
   reviews:
     - model: "gpt-6.3-astra"
       harness: "codex-cli"
@@ -148,7 +153,7 @@ the same finding.
 
 | # | Title | Path | Hard Deps | Soft Deps | Status |
 |---|-------|------|-----------|-----------|--------|
-| 1 | Show and hide conditional questions in the served form | docs/plans/16-show-and-hide-conditional-questions-in-the-served-form.md | None | None | Not Started |
+| 1 | Show and hide conditional questions in the served form | docs/plans/16-show-and-hide-conditional-questions-in-the-served-form.md | None | None | Complete |
 | 2 | Group questions into sections and page through them in the served form | docs/plans/17-group-questions-into-sections-and-page-through-them-in-the-served-form.md | EP-1 | None | Not Started |
 | 3 | Serve the form's fixed wording in the owner's chosen language | docs/plans/18-serve-the-form-s-fixed-wording-in-the-owner-s-chosen-language.md | None | EP-1, EP-2 | Not Started |
 
@@ -269,8 +274,8 @@ child where its statements stop being true.
 
 ## Progress
 
-All three plans were reviewed and revised. No implementation has started. EP-1 and EP-3
-are ready to start. EP-2 waits for EP-1 to finish.
+EP-1 is complete. Chrome verified restoration across chained conditions and
+confirmed one stored response containing only asked answers. EP-2 is ready.
 
 The landing-page MasterPlan's boundary review still blocks deployment. The coordinator
 must arrange an independent review of the final script and policy after EP-2 implements

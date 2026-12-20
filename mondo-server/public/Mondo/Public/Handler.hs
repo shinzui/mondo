@@ -470,6 +470,7 @@ servedForm automation instrument current token notice entered problems =
         [ QuestionView
             { question,
               markRequired = question.required && isNothing question.rule,
+              requiredWhenAsked = question.required && not (isNothing question.rule),
               entered = Map.findWithDefault [] question.questionId entered,
               problem = Map.lookup question.questionId problems
             }

@@ -119,7 +119,13 @@ diagrams:
 diagrams-check:
     cabal run -v0 mondo-diagrams -- --check
 
+condition-cases:
+    MONDO_WRITE_CASES=1 cabal test mondo-server-form --test-show-details=direct
+
+conditions-check:
+    bun tests/api/conditions-check.ts
+
 http-conformance:
     ./scripts/http-conformance
 
-check: ports-boundary-check keiro-check build keiro-conformance migration-plan test diagrams-check openapi-check test-tools api-validate api-render fixture-plan http-conformance fmt-check okf-check
+check: ports-boundary-check keiro-check build keiro-conformance migration-plan test diagrams-check openapi-check test-tools api-validate api-render fixture-plan conditions-check http-conformance fmt-check okf-check
