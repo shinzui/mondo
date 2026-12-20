@@ -20,3 +20,4 @@ db/
 .bin/
 .artifacts/
 __pycache__/
+.mina/
