@@ -7,8 +7,8 @@ status: Accepted
 date: 2026-12-16
 generated:
   by: codex-cli/gpt-6.2-sol
-  at: 2026-12-16T19:28:00Z
-timestamp: 2026-12-16T19:28:00Z
+  at: 2026-12-27T04:30:00Z
+timestamp: 2026-12-27T04:30:00Z
 originatingPlan: docs/plans/6-serve-results-and-progress-under-the-identity-policy.md
 ---
 
@@ -36,3 +36,11 @@ visitor submissions are a separate total disclosed under the same minimum
 group rule. Return the response subscription cursor on
 the projected reads. Scope pagination to the instrument, read, and revision
 selection. A program must supply the selected revision on subsequent pages.
+
+For the direct read and paged program read, look up the recipient reference
+through the live reservation and pinned invitation in the same snapshot.
+Disclose it on attributed link-holder submissions with a retained reference,
+including submissions stored before this field was introduced. The signed-in
+subject stays null. Aggregate results, answer history, progress, webhook facts
+and respondent reads omit the reference. Apply the same visibility checks to the
+reference and the rest of the submission.

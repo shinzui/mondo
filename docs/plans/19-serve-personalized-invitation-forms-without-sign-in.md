@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-27T03:59:43Z
       mode: "update"
       note: "Align resume and race recovery with the API, isolate private browser checks, and specify attribution, precision and route evidence."
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-27T04:28:23Z
+      mode: "implement"
+      note: "Implement attributed owner reads and the private invitation form with browser conformance."
 ---
 
 # Serve personalized invitation forms without sign-in
@@ -49,7 +54,7 @@ expires or rely on the service default.
 
 ## Progress
 
-- [ ] Milestone 1. An owner can connect each submitted link response to the supplied recipient reference through both owner reads, with disclosure and removal rules intact.
+- [x] Milestone 1 (2026-12-27). Both owner reads return the submitted link’s recipient reference, including across pagination. Focused schema and definition tests, schema regeneration, and HTTP conformance verified visibility and removal with the worker paused and after cleanup.
 - [ ] Milestone 2. A real browser can open an emailed link, preview without starting, and submit a simple private form without a login. The owner sees the expected reference.
 - [ ] Milestone 3. The browser supports every current answer type, conditional follow-ups, editing, resumption and safe recovery from conflicts and unavailable links.
 - [ ] Milestone 4. The documented cancellation workflow passes the two-member browser exercise, expiry and privacy checks, and the repository gate.

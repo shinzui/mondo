@@ -144,6 +144,7 @@ renderOwnerResponse position row =
     position
     row.respondentKind
     row.subject
+    row.recipientReference
     row.collectionMode
     row.runReference
     row.submittedAt

@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Decision**: Disclose the retained recipient reference on attributed link-holder submissions in owner response reads.
+
 ## 2026-12-20
 
 * **Update**: ADR-28 records the rate-usage grants and adds the publisher risk to the pre-exposure review.

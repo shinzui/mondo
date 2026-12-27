@@ -185,6 +185,7 @@ data OwnerResponse = OwnerResponse
     throughPosition :: !(Maybe Natural),
     respondentKind :: !Text,
     subject :: !(Maybe Text),
+    recipientReference :: !(Maybe Text),
     collectionMode :: !Text,
     runReference :: !(Maybe Text),
     submittedAt :: !UTCTime,

@@ -74,7 +74,42 @@ def nodes(connection):
     return [edge["node"] for edge in connection["edges"]]
 
 
+def recipient_references():
+    instrument, definition = setup("results-recipient-references", {"consentText": "The owner reads your response.", "questions": [
+        {"prompt": "Would you recommend it?", "domain": {"kind": "yesNo"}, "required": True},
+    ]})
+    question = definition["questions"][0]["id"]
+    references = ["results-cancellation-first", "results-cancellation-second"]
+    targets = [issue_link(instrument, reference, recipientReference=reference) for reference in references]
+    draft = open_for(targets[0], "results-reference-pending", 1)
+    command("GET", f"/responses/{draft['responseId']}", 404, code="response_not_found")
+    expected = {}
+    for index in (1, 0):
+        reference = references[index]
+        entry = answer(question, "boolean", index == 0)
+        identifier = complete(targets[index], reference + "-response", 1, [entry])
+        expected[identifier] = (reference, entry["answer"])
+    visible(instrument, 1, 2)
+
+    def check(row):
+        reference, entry = expected[row["responseId"]]
+        assert row.get("recipientReference") == reference
+        assert row["respondentKind"] == "link-holder" and row["subject"] is None
+        assert row["answers"] == {question: entry}
+
+    for identifier in expected:
+        check(command("GET", f"/responses/{identifier}", 200))
+        command("GET", f"/responses/{identifier}", 404, token=OTHER, code="response_not_found")
+    first = read(instrument, "responses", revision=1, first=1)["responses"]
+    second = read(instrument, "responses", revision=1, first=1, after=first["pageInfo"]["endCursor"])["responses"]
+    assert len(first["edges"]) == len(second["edges"]) == 1
+    assert {row["responseId"] for row in nodes(first) + nodes(second)} == expected.keys()
+    for row in nodes(first) + nodes(second):
+        check(row)
+
+
 def threshold(directory):
+    recipient_references()
     definition = {"consentText": "The owner reads your response.", "questions": [
         {"prompt": "Recommendation", "domain": {"kind": "yesNo"}, "required": True},
         {"prompt": "Comment", "domain": {"kind": "text", "maxLength": 100}, "required": False},

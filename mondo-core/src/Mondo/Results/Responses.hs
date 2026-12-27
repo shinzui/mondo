@@ -38,6 +38,7 @@ data AttributedResponse = AttributedResponse
     revision :: !Natural,
     respondentKind :: !Text,
     subject :: !(Maybe Text),
+    recipientReference :: !(Maybe Text),
     collectionMode :: !Text,
     runReference :: !(Maybe Text),
     submittedAt :: !UTCTime,
@@ -57,7 +58,7 @@ data ResponsePage = ResponsePage
 
 instrumentResponses :: AppConfig -> Caller -> InstrumentId -> Maybe Natural -> PageRequest -> IO (Either ResultsError ResponsePage)
 instrumentResponses config caller instrument explicit page =
-  readSnapshot config responseGroups $
+  readSnapshot config ("invitation_authority" : responseGroups) $
     instrumentReader caller instrument $ \authority disclosure -> do
       let revision = maybe authority.currentRevision id explicit
           visible = submittedResponses instrument (Just revision)
@@ -77,7 +78,7 @@ instrumentResponses config caller instrument explicit page =
 
 responseResult :: AppConfig -> Caller -> ResponseId -> IO (Either ResultsError (Maybe Natural, AttributedResponse))
 responseResult config caller response =
-  readSnapshot config responseGroups $ do
+  readSnapshot config ("invitation_authority" : responseGroups) $ do
     let responseKey = responseIdText response
     known <-
       Tx.statement response $
@@ -100,6 +101,7 @@ responseResult config caller response =
 responseRows :: Snippet -> Snippet -> Snippet
 responseRows scope predicate =
   "SELECT scoped.response_id,scoped.instrument_id,scoped.revision,scoped.respondent_kind,scoped.subject_ref,"
+    <> " CASE WHEN scoped.respondent_kind='link-holder' AND invitation.identity_policy='attributed' THEN invitation.recipient_ref END AS recipient_ref,"
     <> " scoped.collection_mode,scoped.run_reference,scoped.submitted_at,revision.definition,scoped.submitted_path,"
     <> " coalesce((SELECT jsonb_object_agg(answer.question_id,answer.answer)"
     <> " FROM mondo.response_answers answer WHERE answer.response_id=scoped.response_id),'{}'::jsonb) AS answers"
@@ -107,6 +109,10 @@ responseRows scope predicate =
     <> scope
     <> ") scoped JOIN mondo.revisions revision"
     <> " ON (revision.instrument_id,revision.number)=(scoped.instrument_id,scoped.revision)"
+    <> " LEFT JOIN mondo.response_identity reservation"
+    <> " ON (reservation.response_id,reservation.instrument_id,reservation.revision)=(scoped.response_id,scoped.instrument_id,scoped.revision)"
+    <> " LEFT JOIN mondo.invitation_identity invitation"
+    <> " ON (invitation.invitation_id,invitation.instrument_id,invitation.revision)=(reservation.invitation_id,scoped.instrument_id,scoped.revision)"
     <> predicate
 
 responseRow :: Decode.Row AttributedResponse
@@ -116,6 +122,7 @@ responseRow =
     <*> requiredColumn (Decode.refine parseInstrumentId Decode.text)
     <*> naturalColumn
     <*> requiredColumn Decode.text
+    <*> optionalColumn Decode.text
     <*> optionalColumn Decode.text
     <*> requiredColumn Decode.text
     <*> optionalColumn Decode.text

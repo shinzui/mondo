@@ -33,6 +33,18 @@ def form(prompt):
     ]}
 
 
+def check_reference(instrument, identifier, reference):
+    path = f"/responses/{identifier}"
+    page = read(instrument, "responses", revision=1)["responses"]
+    rows = [edge["node"] for edge in page["edges"] if edge["node"]["responseId"] == identifier]
+    if reference is None:
+        command("GET", path, 404, code="response_not_found")
+        assert not rows
+    else:
+        assert command("GET", path, 200).get("recipientReference") == reference
+        assert len(rows) == 1 and rows[0].get("recipientReference") == reference
+
+
 def prepare(directory):
     instrument, authored = setup("removal-erasures", form("Feedback"))
     question = authored["questions"][0]["id"]
@@ -41,8 +53,12 @@ def prepare(directory):
     response = complete((invitation, None), "erase-subject-first", 1, [answer(question, "text", MARKER)], token=ACTOR)
     survivor_invitation = issue_link(instrument, "erase-surviving-link")
     survivor = complete(survivor_invitation, "erase-keep-second", 1, [answer(question, "text", "A surviving response")])
-    visible(instrument, 1, 2)
-    assert read(instrument, "results")["responses"] == 2
+    link = issue_link(instrument, "erase-attributed-invite", recipientReference="erase-attributed-reference")
+    attributed = complete(link, "erase-attributed-response", 1, [answer(question, "text", MARKER)])
+    visible(instrument, 1, 3)
+    check_reference(instrument, attributed, "erase-attributed-reference")
+    assert read(instrument, "results")["responses"] == 3
+    (directory / "link-erasure-fixture.json").write_text(json.dumps((link[0], attributed)))
     (directory / "erasure-fixture.json").write_text(json.dumps((instrument, invitation, response, survivor)))
 
 
@@ -55,6 +71,13 @@ def erase(directory):
     command("GET", f"/operator/removals/{job}", 403, code="forbidden")
     command("GET", f"/responses/{response}", 404, code="response_not_found")
     command("GET", f"/responses/{survivor}", 200)
+    link_invitation, attributed = json.loads((directory / "link-erasure-fixture.json").read_text())
+    link_job = command("POST", "/operator/erasures", 202, token=OPERATOR, key="erase-attributed-active",
+                       body={"invitationId": link_invitation})["removalId"]
+    assert command("GET", f"/operator/removals/{link_job}", 200, token=OPERATOR)["state"] == "pending"
+    check_reference(instrument, attributed, None)
+    assert not sql(f"SELECT invitation_id FROM mondo.invitation_identity WHERE invitation_id='{link_invitation}'")
+    (directory / "link-erasure-job").write_text(link_job)
     assert read(instrument, "results")["responses"] == 1
     assert read(instrument, "progress") == {"asked": 1, "started": 1, "submitted": 1, "visitorSubmissions": 0}
     assert not command("GET", "/my/invitations", 200, token=ACTOR)["edges"]
@@ -70,6 +93,10 @@ def erase(directory):
 def finished(directory):
     instrument, invitation, response, survivor = json.loads((directory / "erasure-fixture.json").read_text())
     job = (directory / "erasure-job").read_text()
+    link_invitation, attributed = json.loads((directory / "link-erasure-fixture.json").read_text())
+    wait_complete((directory / "link-erasure-job").read_text())
+    check_reference(instrument, attributed, None)
+    assert sql(f"SELECT count(*) FROM kiroku.streams WHERE stream_name IN ('invitation-{link_invitation}','response-{attributed}')") == "0"
     path = f"/operator/removals/{job}"
     eventually(lambda: command("GET", path, 200, token=OPERATOR)["state"] == "complete", "The erasure job did not complete.")
     assert command("GET", path, 200, token=OPERATOR)["streamCount"] == 2
@@ -87,10 +114,12 @@ def withdrawal_setup(directory):
     question = definition["questions"][0]["id"]
     targets = {}
     for name in ("success", "priority", "budget"):
-        target = issue_link(instrument, f"withdrawal-{name}-invite")
+        target = issue_link(instrument, f"withdrawal-{name}-invite", recipientReference=f"withdrawal-reference-{name}")
         response = complete(target, f"withdrawal-{name}", 1, [answer(question, "text", MARKER)])
         targets[name] = (target, response)
     visible(instrument, 1, 3)
+    for name, (_, identifier) in targets.items():
+        check_reference(instrument, identifier, f"withdrawal-reference-{name}")
     (directory / "withdrawal-fixtures.json").write_text(json.dumps((instrument, question, targets)))
 
 
@@ -125,7 +154,7 @@ def withdrawal_paused(directory):
     assert read(instrument, "results")["responses"] == 2
     assert read(instrument, "progress") == {"asked": 3, "started": 2, "submitted": 2, "visitorSubmissions": 0}
     assert len(read(instrument, "responses")["responses"]["edges"]) == 2
-    command("GET", f"/responses/{response}", 404, code="response_not_found")
+    check_reference(instrument, response, None)
     respond("GET", target, 404, code="link_not_found")
     respond("POST", target, 404, key="withdrawal-success-open", body={"acknowledgedRevision": 1}, code="link_not_found")
     save(target, "withdrawal-success-save", 0, [answer(question, "text", MARKER)], 404, code="link_not_found")
@@ -140,10 +169,11 @@ def wait_complete(job):
 
 
 def withdrawal_finished(directory, artifacts):
-    _, question, targets = json.loads((directory / "withdrawal-fixtures.json").read_text())
+    instrument, _, targets = json.loads((directory / "withdrawal-fixtures.json").read_text())
     target, response = targets["success"]
     job = (directory / "withdrawal-job").read_text()
     wait_complete(job)
+    check_reference(instrument, response, None)
 
     def notices(identifier):
         return [row for line in (artifacts / "webhook.jsonl").read_text().splitlines()
@@ -151,7 +181,7 @@ def withdrawal_finished(directory, artifacts):
 
     rows = notices(response)
     assert len(rows) == 1 and rows[0]["applied"]
-    assert not {"answer", "answers", "path", "subject"} & rows[0]["fact"].keys()
+    assert not {"answer", "answers", "path", "subject", "recipientReference"} & rows[0]["fact"].keys()
     assert sql(f"SELECT disposition FROM mondo.removal_notices WHERE removal_id='{job}'") == "delivered"
     respond("POST", target, 404, key="withdrawal-fresh-open", body={"acknowledgedRevision": 1}, code="link_not_found")
 
@@ -208,7 +238,7 @@ def withdrawal_without_webhook(directory):
 def retention_setup(directory):
     instrument, definition = setup("removal-retention", form("Retention feedback"))
     question = definition["questions"][0]["id"]
-    submitted = issue_link(instrument, "retention-submitted-invite")
+    submitted = issue_link(instrument, "retention-submitted-invite", recipientReference="retention-submitted-reference")
     response = complete(submitted, "retention-submitted", 1, [answer(question, "text", MARKER)])
     unfinished = issue_link(instrument, "retention-unfinished-invite")
     working = open_for(unfinished, "retention-unfinished", 1)["responseId"]
@@ -234,6 +264,7 @@ def retention_setup(directory):
     current = issue_link(instrument, "retention-current-invite")
     survivor = complete(current, "retention-current", 1, [answer(question, "text", "Within retention")])
     visible(instrument, 1, 2)
+    check_reference(instrument, response, "retention-submitted-reference")
     (directory / "retention-fixtures.json").write_text(json.dumps((instrument, question, submitted, response, unfinished, working, expired, survivor)))
 
 
@@ -243,7 +274,7 @@ def retention_paused(directory):
     assert read(instrument, "results")["responses"] == 1
     assert command("GET", f"/responses/{survivor}", 200)["responseId"] == survivor
     for target, identifier in ((submitted, response), (unfinished, working)):
-        command("GET", f"/responses/{identifier}", 404, code="response_not_found")
+        check_reference(instrument, identifier, None)
         respond("GET", target, 404, code="link_not_found")
         save(target, f"retention-expired-save-{identifier}", 1, [answer(question, "text", MARKER)], 404, code="link_not_found")
         submit(target, f"retention-expired-submit-{identifier}", 1, 404, code="link_not_found")
@@ -254,6 +285,7 @@ def retention_finished(directory):
     streams = f"SELECT count(*) FROM kiroku.streams WHERE stream_name IN ('response-{response}','response-{working}','response-{expired}')"
     eventually(lambda: sql(streams) == "0", "Retention did not remove the three response histories.")
     eventually(lambda: sql("SELECT count(*) FROM mondo.removal_audit WHERE cause='retention' AND completed_at IS NOT NULL") == "3", "Retention did not finalize its audits.")
+    check_reference(instrument, response, None)
     for target in (submitted, unfinished):
         assert command("GET", "/link/invitation", 200, token=None, link=target[1])["participation"] == "unavailable"
     assert command("GET", f"/responses/{survivor}", 200)["responseId"] == survivor
