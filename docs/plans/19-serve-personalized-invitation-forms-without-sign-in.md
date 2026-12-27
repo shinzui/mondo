@@ -10,6 +10,18 @@ provenance:
     model: "gpt-6.3-astra"
     harness: "codex-cli"
     at: 2026-12-27T02:44:57Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-27T03:59:43Z
+      verdict: "changes-requested"
+      note: "Resume bypasses revision acknowledgement. Browser navigation can leak fragments on timeout, and the HTTP log check rejects /link/form."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-27T03:59:43Z
+      mode: "update"
+      note: "Align resume and race recovery with the API, isolate private browser checks, and specify attribution, precision and route evidence."
 ---
 
 # Serve personalized invitation forms without sign-in
@@ -45,6 +57,11 @@ expires or rely on the service default.
 
 ## Surprises & Discoveries
 
+2026-12-26. In `tests/api/browser-check.ts`, `navigate` waits for the original
+URL even after the form has removed the fragment. On timeout `until` reports the
+URL and page text. An otherwise successful invitation load would fail the test and
+could put the credential or answers in the evidence. Use a separate private wait.
+
 
 ## Decision Log
 
@@ -67,6 +84,10 @@ This preserves the expiry guarantee in section 6 of [the specification](../initi
 2026-12-26. Use a small JavaScript page that sends the credential in the existing
 header. This requires JavaScript and lets email preview tools fetch the page without
 starting a response. The person must explicitly start before any answer can be saved.
+
+2026-12-26. Require the same revision acknowledgement on Resume as on Start.
+Section 13 of [the specification](../initial-spec.md) requires both. The open
+operation already returns an existing draft without changing its answers.
 
 
 ## Outcomes & Retrospective
@@ -93,15 +114,18 @@ request alone receives a token. Mondo keeps a digest, a value used to recognize 
 token without retaining the secret. `mondo-core/src/Mondo/Invitation/Link.hs` defines
 the token format, reference validation and `effectiveLinkExpiry`.
 `mondo-core/src/Mondo/Invitation/Precondition.hs` checks whether an invitation can
-still be used. `mondo-core/src/Mondo/Invitation/Persistence.hs` checks the active
-link number, revocation and expiry against the database clock.
+still be used for outstanding work. `mondo-core/src/Mondo/Invitation/Persistence.hs`
+checks the active link number, revocation and expiry against the database clock.
 
 [Invited responses](5-collect-responses-along-condition-paths.md) already work over
 JSON. `mondo-server/src/Mondo/Response/Handler.hs` resolves the `Mondo-Link` header,
 previews consent and implements open, read, save and submit. The contracts are in
 `mondo-api/src/Mondo/Response/Api.hs`. Preview in
-`mondo-core/src/Mondo/Response/Preview.hs` leaves participation untouched. Opening in
-`mondo-core/src/Mondo/Response/Opening.hs` requires the revision the respondent saw.
+`mondo-core/src/Mondo/Response/Preview.hs` leaves participation untouched.
+Opening or resuming in `mondo-core/src/Mondo/Response/Opening.hs` requires the
+revision the respondent saw.
+`mondo-core/src/Mondo/Response/Participation.hs` distinguishes `not_started`,
+`in_progress`, `submitted`, `expired` and `unavailable` in the preview.
 A **reservation** is the durable association from invitation to response. It survives
 a rebuild of query tables. The **path** records which questions the answers made
 applicable. The server returns only currently asked questions with their prompts and
@@ -133,7 +157,8 @@ links on voluntary invitations.
 [ADR-14](../adr/14-validate-answers-against-the-pinned-revision.md) requires typed
 answers, explicit optional blanks and clearing answers that leave the path.
 [ADR-15](../adr/15-reserve-one-response-per-invitation.md) protects the single
-reservation. [ADR-16](../adr/16-disclose-results-from-submitted-response-projections.md)
+reservation and requires acknowledgement on open and resume.
+[ADR-16](../adr/16-disclose-results-from-submitted-response-projections.md)
 restricts individual and list reads to visible submissions under the identity policy.
 [ADR-17](../adr/17-suppress-and-hard-delete-responses-from-a-worklist.md) removes
 visibility immediately, before physical deletion. A removed response leaves the
@@ -145,8 +170,13 @@ keep the visitor process and its database role isolated.
 [ADR-25](../adr/25-render-the-public-form-as-html-and-let-only-allowed-origins-frame-it.md)
 provides a precedent for escaping content and limiting browser resources.
 [ADR-29](../adr/29-mirror-the-response-path-in-the-served-form-s-script.md) describes
-the visitor page's local path calculation. The invited page can use the server's
-updated questions after each save, avoiding a second implementation of those rules.
+the visitor page's local path calculation. The invited page uses the server's
+updated questions after each save.
+[ADR-30](../adr/30-group-a-revision-s-questions-into-sections-and-page-through-them-in-the-browser.md)
+leaves section headings out of the invited endpoint.
+[ADR-31](../adr/31-select-form-wording-by-instrument-and-fixed-pages-by-process.md)
+selects the visitor form's language through public access. The private page needs
+neither public access nor its settings.
 
 
 ## Plan of Work
@@ -159,23 +189,34 @@ Start with a failing case in `tests/api/results-acceptance.py`. Use its `setup`,
 answers in reverse order, and wait for the worker. Check both
 `GET /responses/{responseId}` and `GET /instruments/{instrumentId}/responses?revision=1`.
 Today the reference is absent. The test should pass only when the two associations are
-correct on both reads, including pagination.
+correct on both reads. Request `first=1`, then pass the first page's
+`responses.pageInfo.endCursor` as `after` with the same revision. Match each
+`responses.edges[].node` by response ID to the reference and answer expected for
+that invitation. Run the case from the existing `threshold` phase.
 
 Add nullable `recipientReference` to `AttributedResponse` in
 `mondo-core/src/Mondo/Results/Responses.hs` and `OwnerResponse` in
 `mondo-api/src/Mondo/Results/Api.hs`. In `responseRows`, after the existing visibility
 filter, left join `mondo.response_identity` on response, instrument and revision, then
 `mondo.invitation_identity` on invitation, instrument and revision. Select
-`recipient_ref` only for an attributed link holder. Qualify projected names or wrap
-the joined rows so pagination keys stay unambiguous. Update `responseRow` and
-`renderOwnerResponse` in `mondo-server/src/Mondo/Results/Handler.hs`. Keep
+`recipient_ref` only when `scoped.respondent_kind` is `link-holder` and the
+invitation's `identity_policy` is `attributed`. Keep the projected columns
+qualified and decode the nullable column in the same position in `responseRow`
+in `mondo-core/src/Mondo/Results/Responses.hs`. Pass it through the positional
+constructor in `renderOwnerResponse` in `mondo-server/src/Mondo/Results/Handler.hs`. Keep
 `respondentKind` equal to `link-holder` and `subject` null. This read also works for
 existing retained invitations with a reference. Document that disclosure on upgrade.
 
 Keep the reference out of answer history, progress, aggregates, webhooks, respondent
 JSON and public pages. Leave the reference null for visitors, people, agents and
-unreferenced links. Extend `tests/api/removal-acceptance.py` to verify that withdrawal,
-retention and operator erasure suppress the association along with the response.
+unreferenced links. In `tests/api/removal-acceptance.py`, add references to the
+withdrawal and retention fixtures. Add a separate link-holder erasure using
+`POST /operator/erasures` with `invitationId` since the current subject erasure
+leaves the link holder intact. Check each association before removal. While the
+worker is paused, require a direct 404 and absence from the list as soon as
+withdrawal or erasure is accepted or retention falls due. Check again after
+cleanup. Withdrawal and retention leave the surviving invitation spent. Operator
+erasure also removes the invitation.
 Preserve voluntary non-participation privacy, the list's minimum group size and the
 owner's direct read of one submitted response. Regenerate the authenticated schema
 and run the API and HTTP checks below. Verify that a different owner still gets 404
@@ -188,7 +229,11 @@ Add `invitationFormPath :: LinkIssueResponse -> Maybe Text` in
 `mondo-client/src/Mondo/Client.hs`. Return `/link/form#` followed by the newly disclosed
 token only when both the link and its token are present. Test initial issue, replacement,
 replay and duplicate recipient in `mondo-client/test/InstrumentClientTest.hs` against the
-running service. Other languages can use the same concatenation. The sender prepends
+running service. Use an open, non-voluntary fixture and run this once under
+`MONDO_RESULTS_FIXTURE` in `tests/api/run-instruments`. The suite invokes the
+client several times and only the first issue discloses a token.
+
+Other languages can use the same concatenation. The sender prepends
 its configured, trusted HTTPS origin, the scheme and host serving the link routes.
 Never derive the host from the incoming request. Keep the resulting URL as private as
 the original token.
@@ -198,20 +243,31 @@ Expose `GET /link/form` as a fixed HTML document in `ServiceApi` in
 `mondo-api/src/Mondo/Public/Api.hs` without importing the public server library. Wire
 both server records in `mondo-server/src/Mondo/Server/App.hs`, the fixed route label
 in `mondo-server/src/Mondo/Server/RequestLog.hs` and the operation `getInvitationForm`
-in `mondo-api/src/Mondo/Api/OpenApi.hs`. Test the type and route separation in
+in `mondo-api/src/Mondo/Api/OpenApi.hs`. Add `/link/form` to the permitted server
+routes in the final log assertion in `tests/api/run-instruments`. Make an
+uncredentialed request in `tests/api/invitation-acceptance.py` using `request`
+with `token=None` and `raw_response=True` for HTML. Require a logged
+`GET /link/form` with status 200 even on runs without a browser. Test the
+HTML content type, absence of credential requirements and route separation in
 `mondo-api/test/OpenApiTest.hs`. Regenerate `docs/openapi.json`. There must be no
 change to `docs/openapi-public.json` or `mondo-migrations/public-grants.sql`.
 
 Add `mondo-server/src/Mondo/Invitation/Form.hs` and
 `mondo-server/assets/invitation-form.js`. Register the module and embedded source in
-`mondo-server/mondo-server.cabal`, following the existing public HTML module's method
-of including the script at build time. Serve identical HTML without looking up any
-invitation. Keep the existing `no-store` protection. Add `Referrer-Policy: no-referrer`,
+`mondo-server/mondo-server.cabal`. Put the script in `extra-source-files` and add
+`file-embed` to the main library's `build-depends` using the existing public
+component's declaration. Follow `embedStringFile` in the public HTML module.
+
+Serve identical HTML without looking up any invitation. Keep the existing
+`no-store` protection. Add `Referrer-Policy: no-referrer`,
 `X-Content-Type-Options: nosniff` and a Content Security Policy, the browser rule
 that restricts executable code and network destinations. Deny resources by default,
 allow only the exact hashes of the bundled script and style, restrict connections to
 the same origin, and forbid framing, base URL changes and native form posts. Use
 plain text for all supplied content. Include a clear JavaScript-required message.
+Check the response headers and identical document bytes with and without a
+query string. Verify that a frame cannot display it and that the top-level page
+can execute the bundled script.
 
 The part after `#` is a [URL fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment).
 The browser keeps it out of the request to the server. Capture it in memory, immediately
@@ -222,19 +278,28 @@ credential or user choice from query parameters. Send the secret only as `Mondo-
 to fixed same-origin link API paths with cookies omitted and redirects refused. Keep
 it out of page content, browser storage, diagnostics and test artifacts. Clear state
 when leaving the page and prevent a restored page from showing an old response.
-After refresh, direct the person to reopen the email for access.
+After refresh, include advice to reopen the email in the generic unavailable
+message. Handle a second link opened in the same tab even when only the fragment
+changes. Clear the previous form, ignore late replies for the old invitation and
+preview the new credential before allowing any action.
 
 Build the first browser test before expanding controls. Extend `tests/api/browser-check.ts`
 with a private, one-question yes/no instrument using its owner helpers without the
-public-access step. Navigate in a fresh browser context to the URL made from the real
-issue response. Read `GET /link/invitation` for title, consent, attribution, retention,
-voluntary status and any disclosed deadline. Show these before Start. Verify that
-loading twice leaves participation `not_started`. Only Start calls
-`POST /link/response` with the preview revision and collection mode `form`. Save one
-answer, review and explicitly submit with the contracts below. A successful submission
-shows a confirmation. Reopening a submitted invitation shows confirmation without a
-new open or editable answers. Run the browser check and verify one owner-visible
-response for the expected reference. Use this working path for the next milestone.
+public-access step. Create a fresh, isolated browser context for the invitation.
+Send the real URL only to `Page.navigate`. Wait for the cleaned `/link/form` path,
+empty query and fragment, and the expected screen. Give private waits and owner
+calls fixed failure messages that omit URLs, bodies and browser exceptions. Force
+one timeout and verify its diagnostic contains only the scenario label.
+
+Read `GET /link/invitation` for title, consent, attribution, retention, voluntary
+status and any disclosed deadline. Show these before Start. Verify that opening
+the email twice leaves participation `not_started`. For that state only Start
+calls `POST /link/response` with `invitation.revision` from the preview and
+collection mode `form`. Save one answer, review and explicitly submit with the
+contracts below. A successful submission shows a confirmation. Reopening a
+submitted invitation shows confirmation without a new open or editable answers.
+Run the browser check and verify one owner-visible response for the expected
+reference. Use this working path for the next milestone.
 
 
 ### Milestone 3. Support branching, resumption and recovery
@@ -243,9 +308,12 @@ Expand `mondo-server/assets/invitation-form.js` into a keyboard-accessible form 
 one question at a time, a visible Save and continue action, an explicit Skip for
 optional questions, and a review screen with Edit and Submit. Focus the new prompt
 or its error after each transition. Use the returned `questions`, `nextQuestion`
-and `saveCount` for every step. For `in_progress`, offer Resume after consent and
-load `GET /link/response`. Resume at the next unanswered question or review. A
-saved answer must survive reopening the email on another device.
+and `saveCount` for every step. For `in_progress`, offer Resume after consent.
+Send the same `POST /link/response` as Start with a fresh key and the displayed
+revision. Use the returned draft. Continue at the next unanswered question or
+review when `nextQuestion` is null. Reserve `GET /link/response` for refreshing
+an already acknowledged draft. A saved answer must survive reopening the email
+on another device.
 
 Use `mondo-core/src/Mondo/Instrument/Definition.hs` for question formats,
 `mondo-core/src/Mondo/Response/Answer.hs` for answer formats and
@@ -254,22 +322,41 @@ the changed question on each save. If the member changes an earlier answer, repl
 the displayed path with the save result and discard stale local controls. Do not
 resend answers from a branch the server cleared. Respect labels, bounds and option
 keys. Preserve decimal values exactly on save and resume, including digits beyond
-JavaScript's ordinary number precision. Test raw JSON number text through the full
-round trip and avoid converting precise values through floating point.
+JavaScript's ordinary number precision. Read the response as text and preserve
+numeric tokens for answers and bounds before ordinary JSON parsing can round
+them. Use a text control for decimals. Emit only a validated JSON number as an
+unquoted value, encoding all strings with the JSON encoder. Use the same care
+for large integer scales. In the test, bypass `ownerCall`'s ordinary `JSON.parse`
+for the precision check. Save `0.1234567890123456789` in a zero-to-one range,
+resume, review, submit and compare the owner's raw answer as an exact decimal.
+Equivalent exponent notation is acceptable.
 
 Show validation errors from `errors` beside the relevant control, retaining the
 entered value on 422. Disable repeat clicks while a request is pending. For a
-dropped reply, retry the identical action with its original key. On
-`409 response_changed`, reload the latest response for review and tell the person
-another tab saved changes. Never overwrite the newer save silently. Handle a
-submitted response as final, even after a race. For a missing or invalid token,
-`404 link_not_found`, or unavailable participation, clear the form and display one
-generic unavailable message. Give a retry action for a temporary outage.
+dropped reply, retry the identical action with its original key. A replay in
+`mondo-server/src/Mondo/Response/Handler.hs` reads the current response, so even
+a successful save reply may contain another tab's later changes. Check `state`
+first, then use the returned answers and count for review. Never submit a stale
+review with a newer count.
+
+On `409 response_changed` refresh the acknowledged draft and explain that it
+changed. Require another explicit review before submitting. For a write that
+returns `409 response_ended` or `404 link_not_found`, clear the controls and
+recheck the preview once. A concurrent submission can make an outstanding write
+ineligible in `mondo-core/src/Mondo/Response/Admission.hs`. Show confirmation
+only on an authoritative `submitted` state. Treat a missing or invalid token,
+preview 404, `expired` or `unavailable` participation alike. Clear private data
+and show the generic unavailable message. Offer retry on a temporary outage.
 
 Extend `tests/api/browser-check.ts` with a saved draft reopened in another tab,
 a conflicting edit, a corrected invalid answer, an optional blank and a follow-up
-that is cleared and then reintroduced. Verify every answer type against the owner's
-record. Include a question containing literal markup to prove it remains text.
+that is cleared and then reintroduced. Observe the Resume POST with the pinned
+revision and require the original response ID, answers and save count. Simulate
+a lost save reply after the server accepts it. Check that retry increments the
+count only once. Submit in one tab while another still has an edit open. A late
+save must leave the submission unchanged and the losing tab read-only. Verify
+every answer type against the owner's record. Include a question containing
+literal markup to prove it remains text.
 Run the browser check below. Passing means the member can resume and finish once,
 and the stored answers and path agree with what was reviewed.
 
@@ -287,17 +374,27 @@ For this fixture decline to issue. Record the chosen ID with the cancellation so
 retry uses the same target. Publish a new revision after issuing one link and show
 the original recipient still sees the earlier wording. Try changing the instrument
 or recipient via the URL and submitted JSON. The stored association and questions
-must remain the ones selected at issuance.
+must remain the ones selected at issuance. Also switch between the two email
+links in one tab before Start and verify that only the current invitation's
+consent and questions can be used. Repeat the cancellation event with its
+original key and assert no second email or response.
 
 Extend `tests/api/invitation-acceptance.py` and `tests/api/response-acceptance.py`
-for lifetime and retry cases. Use their database clock helpers or bounded polling
-on a short expiry. Check omitted expiry with and without a deadline, explicit
-expiry earlier than the deadline, and a deadline earlier than an explicit expiry.
+for lifetime and retry cases. `timestamp_in` uses the test host clock. Use
+`sql` to bracket issuance with database timestamps and `eventually` to poll
+`clock_timestamp()` for a short expiry. Use fresh references for each case
+because an existing reference takes the duplicate path before expiry validation.
+Check omitted expiry with and without a deadline. When both dates are supplied,
+check both orderings. The credential keeps its requested expiry in either case.
 A new issuance with a past or over-limit expiry returns `422 invalid_deadline`.
 Exercise rotation, revocation and instrument closure between preview and Start,
-and expiration between save and submit. None can create another response or make
-a stale submission visible. Retain existing rules for reading or withdrawing a
-previously submitted response with a still-valid credential.
+and credential expiry between save and submit while the invitation deadline is
+still in the future. Exercise the reverse order with a later credential expiry.
+Require
+`404 link_not_found` for each blocked operation, no reservation for blocked starts
+and no owner-visible submission for blocked submits. In the browser check the
+same unavailable screen for invalidated links. Retain existing rules for reading
+or withdrawing a previously submitted response with a still-valid credential.
 
 Add a cancellation recipe in `README.md` using the request and email handoff below.
 Cover the sender's choice of questionnaire, secure delivery, handling a missing
@@ -308,9 +405,10 @@ click tracking, redirects and header capture for this flow. Explain that the use
 reference stays private to the sender and authorized owner, while the chosen prompts
 can reveal the selected variant to anyone with the link.
 
-Update sections 6, 7 and 15 of `docs/initial-spec.md` to describe the served invitation
-and its acceptance example. Record the durable delivery and disclosure decisions
-alongside ADR-13 and ADR-16 during implementation. Follow
+Update sections 6, 7, 9 and 15 of `docs/initial-spec.md` to describe the served
+invitation, the reference on attributed submissions and the acceptance example.
+Keep the acknowledgement rule in section 13. Record the durable delivery and
+disclosure decisions alongside ADR-13 and ADR-16 during implementation. Follow
 `agents/skills/exec-plan/ADR.md` for the profiled bundle in `docs/adr/`, including its
 log. Run the final gate below with a browser and retain only redacted evidence.
 
@@ -324,14 +422,15 @@ nix develop
 ```
 
 At milestone 1 and again after adding the HTML route, regenerate the descriptions
-of the API and run the focused checks. The second command must pass. The following
-checks should print no differences for generated files or the public schema.
+of the API and run the focused checks. All four commands must succeed. Expect no
+differences for generated files in `openapi-check` and no change to the public
+schema or grants in the final comparison.
 
 ```bash
 just openapi
 cabal test mondo-api-openapi mondo-core-definition --test-show-details=direct
 just openapi-check
-git diff --exit-code -- docs/openapi-public.json
+git diff --exit-code HEAD -- docs/openapi-public.json mondo-migrations/public-grants.sql
 ```
 
 After milestone 1 run the HTTP suite. It starts a temporary PostgreSQL instance,
@@ -384,20 +483,25 @@ no reservation. The trial member never sees the paid question. The paying member
 who selects Yes sees the price follow-up and can change to No to remove it.
 After submission, wait for the worker and read each instrument's submitted responses
 as the owner. Match the exact reference, instrument, pinned revision, path and
-answer for each link. Confirm collection mode `form`, null subject and one response
-per invitation. A second send or a reopened submitted link leaves the counts unchanged.
+answer for each link. Poll the owner list for up to 15 seconds with the pinned
+revision explicit. The worker updates this list asynchronously and the default
+revision can change. Confirm collection mode `form`, null subject and one response
+per invitation. A repeated issuance or a reopened submitted link leaves the counts unchanged.
 
 With a valid link open in two tabs, let one tab save and confirm the second cannot
 silently replace that answer. A link that expires while the member is filling
 the form cannot submit. Malformed, unknown, expired, replaced and revoked links
-show the same unavailable page. A missing link with JavaScript disabled shows only
-the script requirement. Verify that loading the fixed page from the visitor server
-cannot access an invitation and that neither instrument needs public access enabled.
+show the same unavailable page. Refreshing the cleaned URL or using Back after
+leaving the form must reveal no answers. With JavaScript disabled, a real email
+link shows only the script requirement and makes no API calls. In that case the
+fragment remains in the address bar because no script can clear it. Verify that
+`GET /link/form` on the visitor server returns 404 and that neither instrument
+needs public access enabled.
 
 Inspect browser network events in memory. Only link API requests may carry the
 secret, in their header. Confirm no owner authorization, cookies, credential in
 an HTTP request URL, third-party requests or persisted browser storage. Check
-that the browser address is clean after initialization. Assert that logs, traces
+that the browser address is clean after script initialization. Assert that logs, traces
 and saved browser evidence contain no token, recipient reference or answer marker.
 The existing log checks in `tests/api/invitation-acceptance.py` provide the pattern.
 Keep expected secret values out of failure messages as well.
@@ -422,7 +526,9 @@ with `POST /invitations/{invitationId}/links`, invalidating the previous generat
 For a voluntary invitation the existing replacement refusal stands. Surface the
 delivery failure to the sender without bypassing it or inventing a new reference.
 
-The browser uses a separate fresh key for each open, edit and submission. If it
+Use nonempty printable ASCII keys up to 128 characters as checked by
+`parseRequestKey` in `mondo-core/src/Mondo/Receipt.hs`. The browser uses a
+separate fresh key for each Start, Resume, edit and submission. If it
 loses its in-memory state, the original email can resume saved work while eligible.
 Never write answers on preview or restore a removed response. The plan requires
 no migration, data backfill, or new privileges. Deploy the server before enabling
@@ -465,9 +571,10 @@ function invitationUrl(origin, issued) {
 }
 ```
 
-The browser uses the existing APIs in this order. Substitute the preview's actual
-revision, the question identifier supplied by the server and the last returned
-save count. Each write carries JSON, `Mondo-Link` and its own `Idempotency-Key`.
+The browser uses the existing APIs in this order. Start and Resume both use
+the first POST below. Substitute the preview's actual `invitation.revision`,
+the question identifier supplied by the server and the last returned save count.
+Each write carries JSON, `Mondo-Link` and its own `Idempotency-Key`.
 The reads carry only the link credential for authentication.
 
 ```http
@@ -506,3 +613,10 @@ Use the current Haskell packages, existing PostgreSQL storage and worker, and
 the repository's Bun-driven browser harness. No new identity provider, external
 membership lookup or mail service belongs in the runtime. This standalone plan
 has no pending parent milestone.
+
+
+## Revision Notes
+
+2026-12-26. Corrected Resume to acknowledge consent, separated private browser
+checks from diagnostics that expose form data, and made route, attribution,
+precision and retry checks reproducible against the current service.
