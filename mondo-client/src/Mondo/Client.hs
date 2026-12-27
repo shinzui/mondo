@@ -1,13 +1,13 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
-module Mondo.Client (client, instrumentClient, linkClient, subjectResponseClient, linkResponseClient, resultsClient, operatorRemovalClient, visitorDiscardClient, bearerToken) where
+module Mondo.Client (client, instrumentClient, linkClient, subjectResponseClient, linkResponseClient, invitationFormPath, resultsClient, operatorRemovalClient, visitorDiscardClient, bearerToken) where
 
 import Data.Text (Text)
 import Mondo.Api (ServiceApi (..))
 import Mondo.Api.Auth (Authenticated)
 import Mondo.Instrument.Api (InstrumentApi)
-import Mondo.Invitation.Api (LinkApi, MondoLink)
+import Mondo.Invitation.Api (LinkApi, LinkCredential (..), LinkIssueResponse (..), MondoLink)
 import Mondo.Removal.Api (OperatorRemovalApi)
 import Mondo.Response.Api (ResponseApi, SubjectResponseApi)
 import Mondo.Response.DiscardApi (VisitorDiscardApi)
@@ -27,6 +27,11 @@ instrumentClient = client.instruments
 
 linkClient :: LinkApi (AsClientT ClientM)
 linkClient = client.links
+
+-- | A private relative URL for a newly disclosed token. Resolve it against the
+-- configured HTTPS origin serving the link routes.
+invitationFormPath :: LinkIssueResponse -> Maybe Text
+invitationFormPath issued = ("/link/form#" <>) <$> (issued.link >>= (.token))
 
 subjectResponseClient :: AuthenticatedRequest Authenticated -> Text -> SubjectResponseApi (AsClientT ClientM)
 subjectResponseClient = client.subjectResponse

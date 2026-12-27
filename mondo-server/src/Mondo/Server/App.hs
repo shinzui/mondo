@@ -10,6 +10,7 @@ import Mondo.Instrument.Api (InstrumentApi (..))
 import Mondo.Instrument.AuthoringHandler (refusedAuthoring)
 import Mondo.Instrument.Handler (instrumentHandlers)
 import Mondo.Invitation.Api (AudienceResult (..), MyInvitationPage (..))
+import Mondo.Invitation.Form qualified as Form
 import Mondo.Invitation.Handler (InvitationRuntime (..), myInvitationsHandler)
 import Mondo.Invitation.LinkHandler (declineSubjectHandler, linkHandlers, ownerInvitationHandlers, refusedLink, refusedOwnerInvitation)
 import Mondo.Receipt (makeReceiptKeyring)
@@ -37,6 +38,7 @@ serviceServer liveCheck readyCheck context =
           invitations = ownerInvitationHandlers runtime,
           myInvitations = myInvitationsHandler runtime.config,
           myInvitationDecline = declineSubjectHandler runtime,
+          invitationForm = pure Form.invitationForm,
           links = linkHandlers runtime,
           subjectResponse = subjectResponseHandlers runtime,
           linkResponse = linkResponseHandlers runtime,
@@ -52,6 +54,7 @@ serviceServer liveCheck readyCheck context =
           invitations = \_ _ -> refusedOwnerInvitation Forbidden,
           myInvitations = \_ _ -> pure (MyInvitationPageUnavailable (problemFor DependencyUnavailable)),
           myInvitationDecline = \_ _ _ -> pure (resultFor Forbidden),
+          invitationForm = pure Form.invitationForm,
           links = refusedLink,
           subjectResponse = \_ _ -> refusedSubjectResponse Forbidden,
           linkResponse = \_ -> refusedResponse LinkNotFound,
@@ -73,7 +76,7 @@ serviceServer liveCheck readyCheck context =
 
 mkApp :: ProbeCheck -> ProbeCheck -> IO Application
 mkApp liveCheck readyCheck =
-  pure (serviceApplication (const Nothing) (serviceServer liveCheck readyCheck Nothing))
+  pure (protectPrivateResponses (serviceApplication (const Nothing) (serviceServer liveCheck readyCheck Nothing)))
 
 mkRuntimeApp :: AppConfig -> TokenDirectory -> ProbeCheck -> ProbeCheck -> IO Application
 mkRuntimeApp config tokens liveCheck readyCheck =
@@ -101,9 +104,12 @@ serviceApplication authenticate server =
 
 protectPrivateResponses :: Middleware
 protectPrivateResponses app request reply
-  | privateRoute (pathInfo request) = app request (reply . mapResponseHeaders ((hCacheControl, "no-store") :))
+  | pathInfo request == ["link", "form"] = app request (reply . mapResponseHeaders (formHeaders ++))
+  | privateRoute (pathInfo request) = app request (reply . mapResponseHeaders (noStore :))
   | otherwise = app request reply
   where
+    noStore = (hCacheControl, "no-store")
+    formHeaders = noStore : Form.invitationFormHeaders
     privateRoute ("link" : _) = True
     privateRoute ("my" : "invitations" : _) = True
     privateRoute ("responses" : _) = True

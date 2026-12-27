@@ -65,6 +65,17 @@ main =
           (case props of Object fields -> sort (KM.keys fields); _ -> []) @?= ["check", "failingSince", "status"]
           assertBool "fixed key is required" (case at "required" schema of Array keys -> String "failingSince" `elem` keys; _ -> False)
           assertBool "timestamp permits null" (containsNull (at "failingSince" props)),
+        testCase "the owner response recipient reference permits null" $ do
+          let response = at "OwnerResponse" (at "schemas" (at "components" doc))
+          assertBool "recipientReference is nullable" (containsNull (at "recipientReference" (at "properties" response))),
+        testCase "only the service document serves an uncredentialed invitation form" $ do
+          let form = at "get" (at "/link/form" (at "paths" doc))
+              content = at "content" (at "200" (at "responses" form))
+          at "operationId" form @?= String "getInvitationForm"
+          at "security" form @?= Null
+          at "parameters" form @?= Null
+          assertBool "the form is HTML" (at "text/html;charset=utf-8" content /= Null || at "text/html" content /= Null)
+          at "/link/form" (at "paths" public) @?= Null,
         testCase "the public document has only the probes and the form, with no credential" $ do
           let routes = case at "paths" public of Object fields -> sort (KM.keys fields); _ -> []
               form = at "/f/{instrumentId}" (at "paths" public)

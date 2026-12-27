@@ -5,11 +5,12 @@ import GHC.Generics (Generic)
 import Mondo.Api.Auth (Authenticated)
 import Mondo.Instrument.Api (InstrumentApi)
 import Mondo.Invitation.Api (DeclineSubject, LinkApi, ListMyInvitations, MondoLink, OwnerInvitationApi)
+import Mondo.Public.Api (HTML, HtmlPage)
 import Mondo.Removal.Api (OperatorRemovalApi)
 import Mondo.Response.Api (ResponseApi, SubjectResponseApi)
 import Mondo.Response.DiscardApi (VisitorDiscardApi)
 import Mondo.Results.Api (InstrumentResultsApi, ReadResponseResult)
-import Servant.API (Capture, Header, NamedRoutes, (:>))
+import Servant.API (Capture, Get, Header, NamedRoutes, (:>))
 import Servant.API.Generic ((:-))
 import Servant.Health
 
@@ -19,6 +20,7 @@ data ServiceApi mode = ServiceApi
     invitations :: mode :- "invitations" :> Authenticated :> Capture "invitationId" Text :> NamedRoutes OwnerInvitationApi,
     myInvitations :: mode :- "my" :> ListMyInvitations,
     myInvitationDecline :: mode :- "my" :> DeclineSubject,
+    invitationForm :: mode :- "link" :> "form" :> Get '[HTML] HtmlPage,
     links :: mode :- "link" :> NamedRoutes LinkApi,
     subjectResponse :: mode :- "my" :> "invitations" :> Authenticated :> Capture "invitationId" Text :> NamedRoutes SubjectResponseApi,
     linkResponse :: mode :- "link" :> "response" :> Header "Mondo-Link" MondoLink :> NamedRoutes ResponseApi,

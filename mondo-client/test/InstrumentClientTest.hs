@@ -8,7 +8,7 @@ import Mondo.Client (bearerToken, instrumentClient)
 import Mondo.Client qualified as Service
 import Mondo.Instrument.Api (CreateInstrumentRequest (..), InstrumentApi (..), InstrumentResponse (..))
 import Mondo.Instrument.AuthoringApi (AuthoringApi (..), RevisionPage (..), RevisionResponse (..))
-import Mondo.Invitation.Api (InvitationResponse (..), MyInvitation (..), MyInvitationPage (..))
+import Mondo.Invitation.Api (InvitationResponse (..), LinkCredential (..), LinkInvitationRequest (..), LinkIssueResponse (..), LinkRequest (..), MyInvitation (..), MyInvitationPage (..), OwnerInvitationApi (..))
 import Mondo.Results.Api (InstrumentResultsApi (..), IntakeReport (..), OwnerResponse (..), ProgramResponsePage (..), ResultsPage (..))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Relay.Pagination (Direction (..), Edge (..), PageRequest (..))
@@ -80,6 +80,26 @@ main = do
                     _ -> fail "The results walk skipped, duplicated or reordered a response."
               walkForward fetch 1 >>= verifyWalk
               walkBackward fetch 1 >>= verifyWalk
+              let body = LinkInvitationRequest (Just "typed-client-cancellation") Nothing Nothing
+                  issue key = runClientM (client.inviteLinkHolder auth instrument key body) environment >>= linkIssue
+                  linkIssue = \case
+                    Right (Success issued) -> pure issued
+                    _ -> fail "The typed client could not issue a link."
+                  verifyPath issued =
+                    case issued.link >>= (.token) of
+                      Just raw | Service.invitationFormPath issued == Just ("/link/form#" <> raw) -> pure ()
+                      _ -> fail "The typed client did not build a path for a disclosed link."
+                  verifyNoPath issued
+                    | Service.invitationFormPath issued == Nothing = pure ()
+                    | otherwise = fail "The typed client built a path without a disclosed link."
+              issued <- issue "typed-client-link"
+              verifyPath issued
+              issue "typed-client-link" >>= verifyNoPath
+              issue "typed-client-link-duplicate" >>= verifyNoPath
+              let links = Service.client.invitations auth issued.invitation.invitationId
+                  replace = runClientM (links.replaceLink "typed-client-replace" (LinkRequest Nothing)) environment >>= linkIssue
+              replace >>= verifyPath
+              replace >>= verifyNoPath
               -- An agent acting for the owner reads the intake report.
               now <- getCurrentTime
               runClientM (routes.instrumentIntake (addUTCTime (-86400) now) now) environment >>= \case

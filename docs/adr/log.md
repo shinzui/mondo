@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-27
+
+* **Decision**: ADR-13 records the private invitation page, email handoff and browser credential boundary.
+
 * **Decision**: Disclose the retained recipient reference on attributed link-holder submissions in owner response reads.
 
 ## 2026-12-20

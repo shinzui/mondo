@@ -138,11 +138,67 @@ def timestamp_in(seconds):
     return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)).isoformat()
 
 
+def database_timestamp_in(interval):
+    return datetime.datetime.fromisoformat(sql(f"SELECT clock_timestamp() + interval '{interval}'")).isoformat()
+
+
 def eventually(predicate, label, timeout=15):
     stop = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < stop, label
         time.sleep(0.15)
+
+
+def verify_form_shell():
+    def get(path):
+        return request("GET", path, token=None, raw_response=True, include_headers=True)
+    status, page, headers = get("/link/form")
+    query_status, query_page, query_headers = get("/link/form?instrumentId=ignored&recipientReference=ignored")
+    assert status == query_status == 200 and page == query_page
+    assert b"JavaScript is required" in page
+    for actual in (headers, query_headers):
+        assert actual["content-type"] == "text/html;charset=utf-8"
+        assert actual["cache-control"] == "no-store"
+        assert actual["referrer-policy"] == "no-referrer"
+        assert actual["x-content-type-options"] == "nosniff"
+        policy = actual["content-security-policy"]
+        for directive in ("default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "script-src 'sha256-", "style-src 'sha256-"):
+            assert directive in policy
+        assert "set-cookie" not in actual
+
+
+def verify_link_lifetime():
+    instrument = new_instrument("link-lifetime")
+    publication(instrument, 1)
+    opening(instrument, voluntary=False)
+    before = sql("SELECT clock_timestamp()")
+    default = call(instrument, "POST", "link-invitations", 201, key="link-lifetime-default",
+                   body={"recipientReference": "link-lifetime-default"})
+    after = sql("SELECT clock_timestamp()")
+    expiry = default["link"]["expiresAt"]
+    assert sql(f"""SELECT '{expiry}'::timestamptz BETWEEN
+        '{before}'::timestamptz + interval '720 hours' AND '{after}'::timestamptz + interval '720 hours'""") == "t"
+
+    earlier = database_timestamp_in("2 hours")
+    later = database_timestamp_in("3 hours")
+    call(instrument, "PUT", "deadline", 200, key="link-lifetime-instrument-deadline", body={"deadline": later})
+    for name, settings, actual in (
+        ("inherited", {}, later),
+        ("explicit", {"deadline": earlier}, earlier),
+        ("link-first", {"deadline": later, "expiresAt": earlier}, earlier),
+        ("deadline-first", {"deadline": earlier, "expiresAt": later}, later),
+    ):
+        key = f"link-lifetime-{name}"
+        item = call(instrument, "POST", "link-invitations", 201, key=key, body={"recipientReference": key, **settings})
+        got_expiry = item["link"]["expiresAt"]
+        got_deadline = item["invitation"]["deadline"]
+        deadline = settings.get("deadline", later)
+        assert sql(f"SELECT '{got_expiry}'::timestamptz = '{actual}'::timestamptz AND '{got_deadline}'::timestamptz = '{deadline}'::timestamptz") == "t"
+    for name, interval in (("past", "-1 hour"), ("over-limit", "181 days")):
+        expiry = database_timestamp_in(interval)
+        key = f"link-lifetime-{name}"
+        call(instrument, "POST", "link-invitations", 422, key=key,
+             body={"recipientReference": key, "expiresAt": expiry}, code="invalid_deadline")
 
 
 def verify_links(directory):
@@ -283,5 +339,7 @@ def verify_timers_and_views(directory):
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
     verify_audience()
+    verify_form_shell()
+    verify_link_lifetime()
     verify_links(directory)
     verify_timers_and_views(directory)

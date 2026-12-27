@@ -43,6 +43,7 @@ authenticatedRoute request = case pathInfo request of
   ["invitations", _, "revoke"] -> Just "/invitations/{invitationId}/revoke"
   ["invitations", _, "deadline"] -> Just "/invitations/{invitationId}/deadline"
   ["my", "invitations", _, "decline"] -> Just "/my/invitations/{invitationId}/decline"
+  ["link", "form"] -> Just "/link/form"
   ["link", "invitation"] -> Just "/link/invitation"
   ["link", "decline"] -> Just "/link/decline"
   ["my", "invitations"] -> Just "/my/invitations"

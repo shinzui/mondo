@@ -1,5 +1,11 @@
 # Bundle Update Log
 
+## 2026-12-27
+
+* **Update**: FRIC-12 accepted: Keep the observed shutdown stall with its recovery for future conformance runs.
+
+* **Addition**: FRIC-12 records slowdown tooling friction with mori://shinzui/mondo: The HTTP conformance worker hung during shutdown
+
 ## 2026-12-20
 
 * **Update**: FRIC-11 resolved: Corrected the ADR workflow guidance and validated the updated decision records.

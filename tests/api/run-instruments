@@ -331,7 +331,8 @@ worker = (output / "worker.otlp").read_bytes()
 probe = (output / "server.log").read_text().splitlines()
 records = [json.loads(line) for line in probe if line.startswith("{")]
 assert sum(row["status"] == 201 and row["method"] == "POST" for row in records) >= 50
-assert all(row["route"] in {"/instruments", "<unmatched>", "/my/invitations", "/link/invitation", "/link/decline", "/link/response", "/link/response/answers", "/link/response/submit", "/link/response/withdraw", "/responses/{responseId}", "/operator/erasures", "/operator/removals/{removalId}"}
+assert any(row["method"] == "GET" and row["route"] == "/link/form" and row["status"] == 200 for row in records)
+assert all(row["route"] in {"/link/form", "/instruments", "<unmatched>", "/my/invitations", "/link/invitation", "/link/decline", "/link/response", "/link/response/answers", "/link/response/submit", "/link/response/withdraw", "/responses/{responseId}", "/operator/erasures", "/operator/removals/{removalId}"}
            or row["route"].startswith(("/instruments/{instrumentId}", "/invitations/{invitationId}", "/my/invitations/{invitationId}"))
            for row in records)
 assert b"POST /instruments" in server and trace_id in server

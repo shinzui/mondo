@@ -55,6 +55,10 @@ openApi =
     & paths . ix "/invitations/{invitationId}/deadline" . put . traverse . operationId ?~ "extendInvitationDeadline"
     & paths . ix "/my/invitations" . get . traverse . operationId ?~ "listMyInvitations"
     & paths . ix "/my/invitations/{invitationId}/decline" . post . traverse . operationId ?~ "declineMyInvitation"
+    & paths . ix "/link/form" . get . traverse . operationId ?~ "getInvitationForm"
+    & paths . ix "/link/form" . get . traverse . description ?~ "Fixed HTML for link holders. The browser reads the email link's fragment and uses the Mondo-Link header on the invitation and response routes."
+    & paths . ix "/link/form" . get . traverse . responses . responses . at 200
+      ?~ fixedPageResponse "The fixed invitation form page"
     & paths . ix "/link/invitation" . get . traverse . operationId ?~ "getLinkInvitation"
     & paths . ix "/link/decline" . post . traverse . operationId ?~ "declineLink"
     & paths . ix "/my/invitations/{invitationId}" . get . traverse . operationId ?~ "previewMyInvitation"
@@ -94,6 +98,12 @@ openApi =
     & paths . ix "/instruments/{instrumentId}/visitor-responses/discards/{removalId}" . get . traverse . description
       ?~ "Read a discard of this instrument: pending, waiting_on_lease or complete, and the number of responses. A removal of another instrument or with another cause is 404 removal_not_found."
     & paths . ix "/operator/removals/{removalId}" . get . traverse . operationId ?~ "getRemovalStatus"
+    & components . schemas . ix "OwnerResponse" . properties . ix "recipientReference"
+      .~ Inline
+        ( mempty
+            & anyOf ?~ [Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiString), Inline (mempty & type_ ?~ OpenApiTypeSingle OpenApiNull)]
+            & description ?~ "Opaque reference supplied at issuance, visible for an attributed link-holder submission."
+        )
     & components . schemas . ix "OpenResponseRequest" . required .~ ["acknowledgedRevision"]
     & components . schemas . ix "ResultMetrics" . description ?~ "Counts include zero-valued buckets. For wide scales, zeroRanges gives the inclusive ranges of levels with zero answers."
     & nullableProbeTimestamp

@@ -227,11 +227,21 @@ A closed domain can be counted. An open domain cannot.
   is unavailable for the life of a voluntary invitation.
 - Mondo does not deliver an invitation. It records the invitation, returns the link, and
   publishes a fact. The caller or the binding delivers it and sends reminders.
+- The sender may select a published questionnaire from facts it already holds, such as
+  membership type at cancellation. It can send a link to the service’s fixed `/link/form`
+  page with the credential in the URL fragment. JavaScript removes the fragment and
+  previews the pinned invitation. The visitor service has a separate endpoint.
+- When the sender omits the link expiry, the effective invitation deadline or a configured
+  finite default determines the expiry, subject to the maximum lifetime. Outstanding
+  participation requires both the credential and any invitation deadline to be valid.
+  Possession lets a link holder act for the recipient and does not verify identity.
 
 ## 7. Responses
 
 - A response is saved in part and can be resumed on another device by the same subject or the
-  same link.
+  same link. The served invitation shows consent before Start or Resume. It saves the
+  active question against the server’s current answer path and shows the saved answers
+  for review before an explicit submission.
 - A response can be submitted once. Repeating submission changes nothing. The
   answers and path are then fixed. Withdrawal remains possible.
 - A response that is not submitted by the deadline expires and is left out of results.
@@ -312,6 +322,9 @@ they were.
 - In the invited service, the minimum defaults to 1. Attributed owners can read individual
   submitted responses. A disclosed group may show its true zero counts. Withhold breakdowns
   containing small nonzero cells and any totals that could reveal them.
+- An attributed link-holder submission can expose the supplied recipient reference on
+  authorized individual and paged response reads. The signed-in subject is null. The
+  reference is omitted from aggregates, answer history, progress, facts and respondent reads.
 - Voluntary progress identifies submitters and reports everyone else in one count, subject
   to the same suppression rule.
 - An instrument states whether free-text answers may be quoted to a reader of results under
@@ -555,7 +568,11 @@ to `mori://shinzui/kikan/okf/use-cases/concepts/UC-55`.
    refusal for an instrument that exists and one that does not. A replay is recorded once. The
    served form and a static page's own form are both validated, with an error per field.
 4. A link opens only its own response. It expires. Revoking it stops new visits. An unknown
-   and a revoked link get the same answer.
+   and a revoked link get the same answer. A trial cancellation and a paid cancellation
+   each open an emailed questionnaire without signing in. Preview leaves both invitations
+   unstarted. The paid holder can change an answer to remove the price follow-up. Owner
+   reads show one submitted response per invitation with the correct cancellation reference
+   and pinned revision. Reopening or repeating delivery creates no extra response.
 5. A respondent who scores 9 or 10 is not asked the follow-up for low scores. The same answers
    always produce the same path, and no model call is made.
 6. A free-text answer about a billing problem leads to the authored billing follow-up, and one

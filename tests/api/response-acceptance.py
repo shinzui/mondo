@@ -113,7 +113,56 @@ def interleave(stream, waiting, intervening):
             return pending.result(), winner
 
 
+def invite_admission():
+    instrument = new_instrument("private-form-admission")
+    database_time = invitations["database_timestamp_in"]
+
+    def issue(name, **dates):
+        key = f"private-form-{name}"
+        return issue_link(instrument, key, recipientReference=key, **dates)
+
+    rotated = issue("rotation")
+    revoked = issue("revocation")
+    revoked_invitation = issue("revoked-invitation")
+    for target in (rotated, revoked, revoked_invitation):
+        assert command("GET", "/link/invitation", 200, token=None, link=target[1])["participation"] == "not_started"
+    command("POST", f"/invitations/{rotated[0]}/links", 200, key="private-form-rotate", body={})
+    command("POST", f"/invitations/{revoked[0]}/links/1/revoke", 200, key="private-form-revoke-link")
+    command("POST", f"/invitations/{revoked_invitation[0]}/revoke", 200, key="private-form-revoke-invitation")
+
+    def blocked_start(target, key):
+        open_response(target, key, 404, code="link_not_found")
+        assert not sql(f"SELECT response_id FROM mondo.response_identity WHERE invitation_id='{target[0]}'")
+
+    for index, target in enumerate((rotated, revoked, revoked_invitation)):
+        blocked_start(target, f"private-form-invalidated-start-{index}")
+
+    soon, later = database_time("3 seconds"), database_time("1 minute")
+    link_first = issue("link-first", deadline=later, expiresAt=soon)
+    deadline_first = issue("deadline-first", deadline=soon, expiresAt=later)
+    for index, target in enumerate((link_first, deadline_first)):
+        opened = open_response(target, f"private-form-timed-open-{index}")
+        boolean, single, scale, text = [question["questionId"] for question in opened["questions"]]
+        saved = save(target, f"private-form-timed-save-{index}", 0, [
+            answer(boolean, "boolean", True), {"question": single, "blank": True},
+            answer(scale, "scale", 4), {"question": text, "blank": True},
+        ])
+        assert saved["nextQuestion"] is None
+    eventually(lambda: sql(f"SELECT clock_timestamp() >= '{soon}'::timestamptz") == "t", "Private form expiry did not elapse.")
+    assert sql(f"SELECT clock_timestamp() < '{later}'::timestamptz") == "t"
+    for index, target in enumerate((link_first, deadline_first)):
+        submit(target, f"private-form-timed-submit-{index}", 1, 404, code="link_not_found")
+    assert not command("GET", f"/instruments/{instrument}/responses?revision=1", 200)["responses"]["edges"]
+    assert sql(f"SELECT count(*) FROM mondo.response_state WHERE instrument_id='{instrument}' AND state='submitted'") == "0"
+
+    closed = issue("closure")
+    assert command("GET", "/link/invitation", 200, token=None, link=closed[1])["participation"] == "not_started"
+    call(instrument, "POST", "close", 200, key="private-form-close")
+    blocked_start(closed, "private-form-closed-start")
+
+
 def prepare(directory):
+    invite_admission()
     definition = {
         "consentText": "The owner reads this response.",
         "questions": [

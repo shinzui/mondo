@@ -13,7 +13,7 @@ def sql(statement):
     ).strip()
 
 
-def request(method, path, *, token, headers=None, body=None, wait=10, raw_response=False):
+def request(method, path, *, token, headers=None, body=None, wait=10, raw_response=False, include_headers=False):
     connection = http.client.HTTPConnection(
         "127.0.0.1", int(os.environ["MONDO_HTTP_PORT"]), timeout=wait
     )
@@ -23,7 +23,10 @@ def request(method, path, *, token, headers=None, body=None, wait=10, raw_respon
         connection.request(method, path, body, request_headers)
         response = connection.getresponse()
         data = response.read()
-        return response.status, data if raw_response else json.loads(data)
+        payload = data if raw_response else json.loads(data)
+        if include_headers:
+            return response.status, payload, {key.lower(): value for key, value in response.getheaders()}
+        return response.status, payload
     finally:
         connection.close()
 

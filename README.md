@@ -138,6 +138,67 @@ at `webhook-signing-key` in the worker's `--secrets-dir`. The worker sends
 Receivers can deduplicate retries by event ID. Example bodies are in
 [the contract fixtures](tests/contracts).
 
+### Private cancellation feedback
+
+Publish an open, attributed questionnaire with consent text and retention
+settings. The cancellation service can select one questionnaire for trial
+members and another for paying members using the membership type at the time of
+cancellation. Within each questionnaire, authored conditions control follow-up
+questions. Store the chosen instrument, an opaque cancellation reference, a
+stable idempotency key, and any absolute dates with the cancellation before
+issuing. Use a different reference for each cancellation you want to collect.
+
+As the authorized owner, send `POST /instruments/{instrumentId}/link-invitations`
+with the bearer token, the stored `Idempotency-Key`, and a JSON body.
+
+```json
+{"recipientReference":"cancel_B42"}
+```
+
+Set `expiresAt` to choose when the credential expires. Set `deadline` when
+participation must also end at a fixed time after any replacement. The request
+inherits the instrument deadline when omitted. With no explicit `expiresAt`,
+Mondo uses the effective invitation deadline or `MONDO_LINK_DEFAULT_DAYS`
+(30 days by default). The credential expiry must fall within
+`MONDO_LINK_MAXIMUM_DAYS` (180 days by default). Draft activity must satisfy both
+clocks.
+
+On HTTP 201, build the email URL from the configured HTTPS origin and a newly
+returned `link.token`. Configure the origin as the HTTPS scheme and host without
+a trailing slash.
+
+```javascript
+const token = issued.link?.token;
+const url = token ? configuredOrigin + "/link/form#" + token : null;
+```
+
+The Haskell client exposes the relative path through `invitationFormPath`.
+Keep the first disclosed URL in a protected delivery queue and deduplicate email
+by cancellation. Replaying the same issuance or issuing again for an existing
+reference may return the invitation without a token. Send email only with a
+usable URL. If the first credential was lost before delivery, an owner can
+replace a link for an eligible non-voluntary invitation through
+`POST /invitations/{invitationId}/links`. Replacement invalidates the previous
+credential. Surface other delivery failures to the sender.
+
+Expose `GET /link/form`, `GET /link/invitation`, `GET` and `POST /link/response`,
+`PUT /link/response/answers`, and `POST /link/response/submit` on the configured
+HTTPS origin. Serve these routes from `mondo-server` and keep the owner and
+operator routes behind their existing access controls. Disable email click
+tracking, redirects, and header capture for these links. The URL fragment is a
+credential. The browser needs JavaScript to remove it from the address bar and
+send it in the `Mondo-Link` header.
+
+The recipient sees consent, explicitly starts or resumes, and can review and
+submit without signing in. A forwarded link allows its holder to act for the
+recipient and see the selected questionnaire, whose prompts may reveal the
+membership variant. Keep the cancellation reference in the sender’s records
+and authorized owner reads. After submission, read `GET /responses/{responseId}`
+or the instrument’s paged `/responses?revision=1` with the invitation’s pinned
+revision. Match `recipientReference` to the cancellation. The response records
+`respondentKind: "link-holder"` and a null subject. Existing retained attributed
+submissions with a supplied reference expose it on those reads after upgrade.
+
 ### Public forms
 
 `mondo-public` serves visitors on public instruments. Publish it on a hostname

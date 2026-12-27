@@ -55,9 +55,9 @@ expires or rely on the service default.
 ## Progress
 
 - [x] Milestone 1 (2026-12-27). Both owner reads return the submitted link’s recipient reference, including across pagination. Focused schema and definition tests, schema regeneration, and HTTP conformance verified visibility and removal with the worker paused and after cleanup.
-- [ ] Milestone 2. A real browser can open an emailed link, preview without starting, and submit a simple private form without a login. The owner sees the expected reference.
-- [ ] Milestone 3. The browser supports every current answer type, conditional follow-ups, editing, resumption and safe recovery from conflicts and unavailable links.
-- [ ] Milestone 4. The documented cancellation workflow passes the two-member browser exercise, expiry and privacy checks, and the repository gate.
+- [x] Milestone 2 (2026-12-27). HTTP conformance and Chrome verified the fixed page, clean address, consent preview without a reservation, and one submitted response with the expected recipient reference.
+- [x] Milestone 3 (2026-12-27). Chrome verified all eight question domains, decimal and scale precision, branch clearing, resume with the pinned revision, a lost save reply, concurrent edits and a late save after submission.
+- [x] Milestone 4 (2026-12-27). `just check` passed with Chrome. The trial and paid fixtures each produced one attributed submission on their pinned revision. The HTTP suite verified both expiry orderings, and the browser verified uniform refusals and redacted evidence.
 
 
 ## Surprises & Discoveries
@@ -96,6 +96,23 @@ operation already returns an existing draft without changing its answers.
 
 
 ## Outcomes & Retrospective
+
+The private form uses the existing link response protocol. The same consent
+screen precedes Start and Resume. The browser uses each confirmed server
+response to replace its question path and review state. Both owner reads
+disclose the recipient reference on retained attributed link-holder
+submissions. See [ADR-13](../adr/13-deliver-invitation-links-once.md) and
+[ADR-16](../adr/16-disclose-results-from-submitted-response-projections.md).
+
+The [cancellation recipe](../../README.md#private-cancellation-feedback) covers
+the sender’s questionnaire choice, retry and email delivery. In the final
+`browser-check.json`, `invitationForm` reports two cancellation submissions,
+eight question domains, one lost-reply retry, and passing conflict and privacy
+checks. The HTTP fixture lease was released successfully.
+
+FRIC-12 in `docs/friction-log/` records a fixture worker that stalled at
+shutdown. A second TERM to the fixture worker let that run finish. The
+friction was accepted with the observed recovery.
 
 
 ## Context and Orientation

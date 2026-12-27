@@ -17,6 +17,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { invitationCases } from "./invitation-browser";
 
 const evidence = process.argv[2] ?? ".";
 const base = need("MONDO_BASE_URL");
@@ -56,18 +57,23 @@ const defaultQuestions: DraftQuestion[] = [
   { prompt: "Your email", domain: { kind: "formattedText", format: "email" }, required: true },
 ];
 
-async function fixture(name: string, access: object, questions = defaultQuestions) {
-  const created = await ownerCall("POST", "/instruments", { title: `Browser ${name}`, identityPolicy: "attributed" }, `browser-${name}-create`);
+async function createFixture(name: string, questions: DraftQuestion[], consentText: string, call = ownerCall) {
+  const created = await call("POST", "/instruments", { title: `Browser ${name}`, identityPolicy: "attributed" }, `browser-${name}-create`);
   const id: string = created.instrumentId;
-  await ownerCall("PUT", `/instruments/${id}/draft`, {
-    consentText: "We use these details to contact you about the waitlist.",
+  await call("PUT", `/instruments/${id}/draft`, {
+    consentText,
     questions,
   }, `browser-${name}-draft`);
-  const revision = await ownerCall("POST", `/instruments/${id}/revisions`, { draftSequence: 1, expectedCurrentRevision: 0 }, `browser-${name}-publish`);
-  await ownerCall("PUT", `/instruments/${id}/settings`, { voluntary: false, minimumGroupSize: 1, retentionDays: 30 }, `browser-${name}-settings`);
-  await ownerCall("POST", `/instruments/${id}/open`, {}, `browser-${name}-open`);
-  await setAccess(id, `browser-${name}-access`, access);
+  const revision = await call("POST", `/instruments/${id}/revisions`, { draftSequence: 1, expectedCurrentRevision: 0 }, `browser-${name}-publish`);
+  await call("PUT", `/instruments/${id}/settings`, { voluntary: false, minimumGroupSize: 1, retentionDays: 30 }, `browser-${name}-settings`);
+  await call("POST", `/instruments/${id}/open`, {}, `browser-${name}-open`);
   const ids: string[] = revision.definition.questions.map((question: { id: string }) => question.id);
+  return { id, ids };
+}
+
+async function fixture(name: string, access: object, questions = defaultQuestions) {
+  const { id, ids } = await createFixture(name, questions, "We use these details to contact you about the waitlist.");
+  await setAccess(id, `browser-${name}-access`, access);
   return { id, visited: ids[0], email: ids[1] };
 }
 
@@ -169,7 +175,10 @@ const frames = new Map<string, { sessionId: string; url: string }>();
 const clients = new Map<string, string>();
 let nextClient = 200;
 
+const privateSessions = new Set<string>();
+
 devtools.on((message) => {
+  if (message.sessionId && privateSessions.has(message.sessionId)) return;
   if (message.method === "Log.entryAdded") consoleText.push(message.params.entry.text);
   if (message.method === "Runtime.consoleAPICalled") consoleText.push(message.params.args.map((arg: any) => arg.value ?? "").join(" "));
   if (message.method === "Runtime.exceptionThrown") consoleText.push(message.params.exceptionDetails.text);
@@ -507,6 +516,10 @@ try {
   const { cookies } = await devtools.send("Storage.getCookies");
   check(cookies.length === 0, `Cookies were set: ${JSON.stringify(cookies)}`);
   results.cookies = "none";
+
+  results.invitationForm = await invitationCases({
+    devtools, evaluate, createFixture, privateSessions, base, publicUrl, evidence, allowed,
+  });
 
   writeFileSync(join(evidence, "browser-check.json"), JSON.stringify(results, null, 2) + "\n");
   console.log(JSON.stringify(results, null, 2));
